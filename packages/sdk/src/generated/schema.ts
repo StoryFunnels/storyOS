@@ -1391,6 +1391,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/records/{recordId}/locate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find which workspace and database a record is in from its id alone, so a link that carries only the record id can be opened. Session only. 404 for an unknown id, a trashed record and a record you cannot read alike. */
+        get: operations["RecordLocateController_locate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/backlinks": {
         parameters: {
             query?: never;
@@ -6126,6 +6143,14 @@ export interface components {
             /** Format: uuid */
             database_id: string;
         };
+        LocatedRecordResponseDto: {
+            /** Format: uuid */
+            workspace_id: string;
+            /** Format: uuid */
+            database_id: string;
+            /** Format: uuid */
+            record_id: string;
+        };
         PreferencesPatchDto: {
             myWorkEmail?: {
                 /** @enum {string} */
@@ -10428,6 +10453,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdentifiedRecordResponseDto"];
+                };
+            };
+        };
+    };
+    RecordLocateController_locate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocatedRecordResponseDto"];
                 };
             };
         };
