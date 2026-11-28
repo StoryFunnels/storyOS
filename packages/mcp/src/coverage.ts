@@ -34,6 +34,11 @@ export interface CoverageRule {
  */
 export const EXCLUDED: CoverageRule[] = [
   {
+    match: 'GET /api/v1/records/{recordId}/locate',
+    reason:
+      "ticket #1394 - turns the bare record id in an emailed or Slack link into the workspace and database the web app opens. It answers a signed-in person's browser only: the route refuses every token (personal, agent, connected AI, Runner run credential) with the same 404 as an unknown id, so a tool for it could only ever be refused. An agent already addresses a record by workspace and database, and reads one by identifier with get_record.",
+  },
+  {
     match: 'POST /api/v1/workspaces/{ws}/databases/{db}/publishing/enable',
     reason:
       "ticket #456 - this decides which account the company posts from, and the route refuses any credential that is not a signed-in person (a token, a connected AI or a Runner run credential, even one acting for an admin), so a tool for it could only ever be refused. Reading the setup (get_publishing_setup) and pausing it (pause_publishing, the safe direction) are tools; turning it ON stays a person's click in the app. Same reasoning as approving an approval, which MCP also exposes no tool for.",

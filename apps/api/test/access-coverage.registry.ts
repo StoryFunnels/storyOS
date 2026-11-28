@@ -145,6 +145,7 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'GET /api/v1/workspaces/:ws/databases/:db/records/:rec/branch-name': scoped('assertRecordAccess', 'records/records.controller.ts'),
   'GET /api/v1/workspaces/:ws/databases/:db/records/:rec/watchers': scoped('assertAccess + visibleRecordIds + effectiveForRecord', 'records/records.controller.ts'),
   'GET /api/v1/workspaces/:ws/databases/:db/records/batch-jobs/:id': scoped('assertAccess + visibleRecordIds + effectiveForRecord', 'records/records.controller.ts'),
+  'GET /api/v1/records/:recordId/locate': workspaceLevel('no :ws in the URL, so WorkspaceAccessGuard cannot run: the handler resolves the active membership in the record\'s own workspace and gates on effectiveForRecord itself (records/record-locate.controller.ts); returns three ids only and the same 404 for every refusal'),
   'GET /api/v1/workspaces/:ws/records/by-identifier/:identifier': scoped('assertAccess + effectiveForRecord', 'records/record-identifiers.controller.ts'),
   'GET /api/v1/workspaces/:ws/databases/:db/records/by-number/:number': scoped('assertAccess + visibleRecordIds + effectiveForRecord', 'records/records.controller.ts'),
   'GET /api/v1/workspaces/:ws/databases/:db/records/trash': scoped('assertAccess + visibleRecordIds + effectiveForRecord', 'records/records.controller.ts'),
