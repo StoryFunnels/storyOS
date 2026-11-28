@@ -399,37 +399,54 @@ describe('#1393 through the service: scope and history', () => {
     ]);
   }, 120_000);
 
-  it('a team with more than one page of issues is counted across pages, exactly', async () => {
+  it('the preview reads ONE page of ids per scope: past 250 it says "250 or more", explicitly', async () => {
     const ws = await freshWorkspace();
-    const rows = Array.from({ length: 600 }, (_, i) => issue('SC', i + 1, ST.todo));
-    const fake = makeLinearFetcher([{ id: 'team-SC', key: 'SC', name: 'Scope', data: { ...empty, issues: { nodes: rows as never } } }]);
-    linear.fetcher = fake.fetcher;
-    const res = await inject('POST', `/workspaces/${ws}/integrations/linear/dry-run`);
-    expect(res.statusCode, res.body).toBe(201);
-    expect(res.json().teams[0].issues_by_scope).toEqual({ all: exact(600), open_and_recent: exact(600), open: exact(600), closed_recent: exact(0) });
-    const openWalk = fake.requests.filter((r) => r.name === 'TeamScopeIds' && JSON.stringify(r.variables['filter']).includes('"nin"'));
-    expect(openWalk, '600 ids at 250 a page').toHaveLength(3);
-  }, 120_000);
-
-  it('a count that would need more pages than the cap says "more than N" explicitly: never null, never 0, never a silent N', async () => {
-    const ws = await freshWorkspace();
+    expect(PREVIEW_COUNT_MAX_PAGES * SCOPE_COUNT_PAGE_SIZE, 'the cap is one page of 250').toBe(250);
     const cap = PREVIEW_COUNT_MAX_PAGES * SCOPE_COUNT_PAGE_SIZE;
-    const rows = [...Array.from({ length: cap + 100 }, (_, i) => issue('SC', i + 1, ST.todo)), issue('SC', cap + 200, ST.done, { completedAt: daysAgo(3) })];
+    const rows = [...Array.from({ length: cap + 100 }, (_, i) => issue('SC', i + 1, ST.todo)), ...Array.from({ length: cap + 50 }, (_, i) => issue('SC', 1000 + i, ST.done, { completedAt: daysAgo(3) }))];
     const fake = makeLinearFetcher([{ id: 'team-SC', key: 'SC', name: 'Scope', data: { ...empty, issues: { nodes: rows as never } } }]);
     linear.fetcher = fake.fetcher;
     const res = await inject('POST', `/workspaces/${ws}/integrations/linear/dry-run`);
     expect(res.statusCode, res.body).toBe(201);
     const by = res.json().teams[0].issues_by_scope;
-    expect(by.open, 'the walk stopped at the cap').toEqual({ count: cap, more_than: true });
-    expect(by.closed_recent).toEqual(exact(1));
-    expect(by.open_and_recent, 'a sum that includes a capped count is itself "more than"').toEqual({ count: cap + 1, more_than: true });
-    expect(by.all, 'everything stays on Team.issueCount: exact however large').toEqual(exact(cap + 101));
-    expect(fake.requests.filter((r) => r.name === 'TeamScopeIds' && JSON.stringify(r.variables['filter']).includes('"nin"')), 'it did not read past the cap').toHaveLength(PREVIEW_COUNT_MAX_PAGES);
+    expect(by.open, 'the walk stopped at the cap').toEqual({ count: 250, more_than: true });
+    expect(by.closed_recent, 'the recently closed walk is capped too').toEqual({ count: 250, more_than: true });
+    expect(by.open_and_recent, 'a sum of capped counts is itself "or more"').toEqual({ count: 500, more_than: true });
+    expect(by.all, 'everything stays on Team.issueCount: exact however large').toEqual(exact(cap + 100 + cap + 50));
+    expect(fake.requests.filter((r) => r.name === 'TeamScopeIds'), 'one page for each of the two scopes, never a second').toHaveLength(2);
+  }, 120_000);
+
+  it('exactly 250 is EXACT (no second page exists), and 251 is "250 or more": the boundary is where it says', async () => {
+    const ws = await freshWorkspace();
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => issue('SC', i + 1, ST.todo));
+    linear.fetcher = makeLinearFetcher([{ id: 'team-SC', key: 'SC', name: 'Scope', data: { ...empty, issues: { nodes: rows(250) as never } } }]).fetcher;
+    expect((await inject('POST', `/workspaces/${ws}/integrations/linear/dry-run`)).json().teams[0].issues_by_scope.open).toEqual({ count: 250, more_than: false });
+    linear.fetcher = makeLinearFetcher([{ id: 'team-SC', key: 'SC', name: 'Scope', data: { ...empty, issues: { nodes: rows(251) as never } } }]).fetcher;
+    expect((await inject('POST', `/workspaces/${ws}/integrations/linear/dry-run`)).json().teams[0].issues_by_scope.open).toEqual({ count: 250, more_than: true });
+  }, 120_000);
+
+  it('FIVE teams, each past the cap, preview in under 30 requests, every capped count in the explicit shape', async () => {
+    const keys = ['ISSUE', 'QUA', 'PRO', 'UXC', 'INT'];
+    const ws = await freshWorkspace(keys);
+    const teams = keys.map((key) => ({
+      id: `team-${key}`, key, name: key,
+      data: { ...empty, issues: { nodes: [...Array.from({ length: 300 }, (_, i) => issue(key, i + 1, ST.todo)), ...Array.from({ length: 5 }, (_, i) => issue(key, 400 + i, ST.done, { completedAt: daysAgo(5 + i) }))] as never } },
+    }));
+    const fake = makeLinearFetcher(teams);
+    linear.fetcher = fake.fetcher;
+    const res = await inject('POST', `/workspaces/${ws}/integrations/linear/dry-run`);
+    expect(res.statusCode, res.body).toBe(201);
+    const preview = res.json();
+    expect(preview.requests, 'the acceptance criterion of ticket #1392: five teams in under 30 requests').toBeLessThan(30);
+    expect(fake.requests.length).toBe(preview.requests);
+    for (const team of preview.teams) {
+      expect(team.issues_by_scope).toEqual({ all: exact(305), open: { count: 250, more_than: true }, closed_recent: exact(5), open_and_recent: { count: 255, more_than: true } });
+    }
   }, 120_000);
 
   it('the import\'s completeness count has NO cap: a team past the preview\'s cap still imports, and is counted whole', async () => {
     const ws = await freshWorkspace();
-    const n = PREVIEW_COUNT_MAX_PAGES * SCOPE_COUNT_PAGE_SIZE + 10;
+    const n = PREVIEW_COUNT_MAX_PAGES * SCOPE_COUNT_PAGE_SIZE + 10; // past the preview's cap (one page)
     const rows = Array.from({ length: n }, (_, i) => issue('SC', i + 1, ST.todo));
     linear.fetcher = makeLinearFetcher([{ id: 'team-SC', key: 'SC', name: 'Scope', data: { ...empty, issues: { nodes: rows as never } } }]).fetcher;
     const res = await sync(ws);

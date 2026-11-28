@@ -1307,10 +1307,10 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
   /**
    * Ticket #1393 - what each import scope would bring for one team: Linear's own `Team.issueCount` for everything, and id-only walks for the
    * open issues and the recently closed ones (a count with a filter is not something `Team.issueCount` can do). The two halves cannot overlap,
-   * so their sum is the default scope's count. Every count is `{ count, more_than }`: past the page cap it is "more than N", never null or 0.
+   * so their sum is the default scope's count. Every count is `{ count, more_than }`: past the one-page cap it is "250 or more" ({ count: 250, more_than: true }), never null or 0.
    */
   private async scopeCounts(fetcher: LinearFetcher, apiKey: string, team: LinearTeam, cutoff: string, all: number) {
-    // Team.issueCount takes no filter, so the two halves are id-only walks, each capped: past the cap the answer is "more than N", explicitly.
+    // Team.issueCount takes no filter, so the two halves are id-only walks, each capped at one page: past it the answer is "250 or more" ({ count: 250, more_than: true }), explicitly.
     const open = await countScopeIds(fetcher, apiKey, teamOpenFilter(team.id), `the open issues of ${team.key}`, PREVIEW_COUNT_MAX_PAGES);
     const closedRecent = await countScopeIds(fetcher, apiKey, teamClosedRecentlyFilter(team.id, cutoff), `the recently closed issues of ${team.key}`, PREVIEW_COUNT_MAX_PAGES);
     return {

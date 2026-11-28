@@ -15,8 +15,11 @@ import type { LinearFetcher } from './linear.service';
 
 /** An id-only page of the scope walk (the connection's documented maximum). */
 export const SCOPE_COUNT_PAGE_SIZE = 250;
-/** The PREVIEW stops counting after this many pages and says "more than N": a count of a very large team is not worth an unbounded read. The import's own check has no cap. */
-export const PREVIEW_COUNT_MAX_PAGES = 8;
+/**
+ * The PREVIEW reads ONE page of ids per scope and says "250 or more" past it (ticket #1392's criterion is a five-team preview in under 30
+ * requests, and a team with thousands of open issues would otherwise cost a page per 250). The import's own completeness walk has no cap.
+ */
+export const PREVIEW_COUNT_MAX_PAGES = 1;
 
 /** Linear's workflow state types that mean "closed". Everything else (triage, backlog, unstarted, started) is open. */
 export const CLOSED_STATE_TYPES = ['completed', 'canceled'] as const;
@@ -89,7 +92,7 @@ export function deriveQuery(base: string, replacements: Array<[from: string, to:
 
 /**
  * Counting what a filter matches. `Team.issueCount` takes ONE argument, `includeArchived` (Linear's published schema), so it cannot count a
- * scope. The count is a walk of `issues(filter: { team, ... })` that reads ids only, 250 to a page. `maxPages` bounds it (the preview); with no
+ * scope. The count is a walk of `issues(filter: { team, ... })` that reads ids only, 250 to a page. `maxPages` bounds it (the preview: one page); with no
  * bound it reads to the end (the import's completeness check). Hitting the bound is reported as `more_than: true` with the ids counted so
  * far - never null, never 0.
  */
