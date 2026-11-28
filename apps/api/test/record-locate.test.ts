@@ -117,11 +117,12 @@ describe('what it refuses, and that every refusal is the same', () => {
     expect((await locate(null, openRec)).statusCode).toBe(401);
   });
 
-  it('a personal token is refused, even the owner\'s own admin token, with the same 404', async () => {
+  it('a personal token is refused before any lookup, so its answer cannot depend on the record', async () => {
     const mint = await adm('POST', '/me/tokens', { name: 'locate', workspace_id: ws, scope: 'admin' });
     expect(mint.statusCode).toBe(201);
-    const res = await locate(mint.json().token, openRec);
-    expect(res.statusCode).toBe(404);
-    expect(bytes(res.body)).toBe(bytes((await locate(bob.token, missing)).body));
+    const real = await locate(mint.json().token, openRec);
+    const absent = await locate(mint.json().token, missing);
+    expect(real.statusCode).toBe(403);
+    expect(bytes(real.body)).toBe(bytes(absent.body));
   });
 });

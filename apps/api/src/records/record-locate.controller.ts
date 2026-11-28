@@ -5,6 +5,7 @@ import { createZodDto } from 'nestjs-zod';
 import { and, eq } from 'drizzle-orm';
 import { AccessService } from '../access/access.service';
 import { AuthGuard } from '../auth/auth.guard';
+import { SessionOnly } from '../auth/token-scope.guard';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
@@ -30,8 +31,8 @@ class LocatedRecordResponseDto extends createZodDto(
  * membership in the record's workspace, then `effectiveForRecord`. Nothing here decides access itself.
  *
  * Only a person's own session may ask. A token (personal, agent, OAuth) is minted for one workspace and may be bound to specific spaces
- * or databases; this route cannot know which workspace the record is in until it has found it, so it refuses tokens the same way it
- * refuses everything else, rather than reimplement that boundary here. A session is how the browser opens a link.
+ * or databases; this route cannot know which workspace the record is in until it has found it, so it refuses them before it looks anything up
+ * (`@SessionOnly`), rather than reimplement that boundary here. A session is how the browser opens a link.
  */
 @ApiTags('records')
 @ApiBearerAuth()
@@ -44,6 +45,7 @@ export class RecordLocateController {
   ) {}
 
   @Get(':recordId/locate')
+  @SessionOnly() // #1049: account-level, no :ws, so no workspace binding applies: a person's own session only. Refused before any lookup, so the answer never depends on the id.
   @ApiOperation({
     summary:
       'Find which workspace and database a record is in from its id alone, so a link that carries only the record id can be opened. Session only. 404 for an unknown id, a trashed record and a record you cannot read alike.',
