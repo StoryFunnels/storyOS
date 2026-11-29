@@ -332,7 +332,9 @@ export const TEAM_COMMENTS_SINCE_QUERY = `query TeamCommentsSince($id: ID!, $aft
  * Ticket #1393 — the SAME streams, narrowed to the import scope. They keep their operation names (so a log, a rate-limit trace and every
  * name-based test still reads "TeamIssues" for the issue stream) and differ only in a filter VARIABLE: `$filter` for issues (the scope,
  * plus `updatedAt` on an incremental read), `$issue` for the comment stream (this team's in-scope issues). The shapes follow Linear's
- * documented `IssueFilter`; they were not run against the live API.
+ * documented `IssueFilter`; they were not run against the live API. `CommentFilter.issue` is a `NullableIssueFilter` in Linear's schema, so
+ * `$issue` is declared as that (a plain `IssueFilter!` is rejected with HTTP 400 GRAPHQL_VALIDATION_FAILED); `issues(filter:)` takes an
+ * `IssueFilter`, so `$filter` stays as it is. test/linear-query-variable-types.test.ts pins both.
  */
 export const TEAM_ISSUES_SCOPED_QUERY = deriveQuery(TEAM_ISSUES_QUERY, [
   ['query TeamIssues($id: String!, $after: String)', 'query TeamIssues($id: String!, $after: String, $filter: IssueFilter!)'],
@@ -340,11 +342,11 @@ export const TEAM_ISSUES_SCOPED_QUERY = deriveQuery(TEAM_ISSUES_QUERY, [
 ], 'TEAM_ISSUES_SCOPED_QUERY');
 export const TEAM_ISSUES_SCOPED_SINCE_QUERY = deriveQuery(TEAM_ISSUES_SCOPED_QUERY, [['query TeamIssues(', 'query TeamIssuesSince(']], 'TEAM_ISSUES_SCOPED_SINCE_QUERY');
 export const TEAM_COMMENTS_SCOPED_QUERY = deriveQuery(TEAM_COMMENTS_QUERY, [
-  ['query TeamComments($id: ID!, $after: String)', 'query TeamComments($after: String, $issue: IssueFilter!)'],
+  ['query TeamComments($id: ID!, $after: String)', 'query TeamComments($after: String, $issue: NullableIssueFilter!)'],
   ['filter: { issue: { team: { id: { eq: $id } } } }', 'filter: { issue: $issue }'],
 ], 'TEAM_COMMENTS_SCOPED_QUERY');
 export const TEAM_COMMENTS_SCOPED_SINCE_QUERY = deriveQuery(TEAM_COMMENTS_SINCE_QUERY, [
-  ['query TeamCommentsSince($id: ID!, $after: String, $since: DateTimeOrDuration!)', 'query TeamCommentsSince($after: String, $issue: IssueFilter!, $since: DateTimeOrDuration!)'],
+  ['query TeamCommentsSince($id: ID!, $after: String, $since: DateTimeOrDuration!)', 'query TeamCommentsSince($after: String, $issue: NullableIssueFilter!, $since: DateTimeOrDuration!)'],
   ['filter: { issue: { team: { id: { eq: $id } } }, updatedAt: { gt: $since } }', 'filter: { issue: $issue, updatedAt: { gt: $since } }'],
 ], 'TEAM_COMMENTS_SCOPED_SINCE_QUERY');
 
