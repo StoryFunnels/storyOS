@@ -151,4 +151,48 @@ describe('#1396 the import runs in the background', () => {
     expect(slow.calls()).toBe(0);
     slow.release();
   });
+
+  it('a run that goes on past the lock timeout keeps its lock (its heartbeat is fresh), so a second press and the scheduler cannot start a second run on top of it', async () => {
+    const slow = gatedLinear();
+    linear.fetcher = slow.fetcher;
+    linear.heartbeatMs = 25;
+    try {
+      expect((await raw('POST', SYNC())).statusCode).toBe(202);
+      await waitFor(async () => slow.calls() > 0);
+      // The run "began" 11 minutes ago and its last beat is just as old (only the timer can bring it back): with a lock measured from its start (the old rule: 60 minutes) it would be dead by now.
+      const longAgo = new Date(Date.now() - 11 * 60_000).toISOString();
+      await db.execute(sql`UPDATE workspaces SET settings = jsonb_set(jsonb_set(settings, '{linear,sync_status,running_since}', to_jsonb(${longAgo}::text)), '{linear,sync_status,heartbeat_at}', to_jsonb(${longAgo}::text)) WHERE id = ${ws}`);
+      await new Promise((r) => setTimeout(r, 150)); // several heartbeats
+      expect((await status()).running, 'still running: the heartbeat is fresh').toBe(true);
+      const again = await raw('POST', SYNC());
+      expect(again.statusCode, again.body).toBe(409);
+      expect(await linear.claimRun(ws, new Date(), 1), 'nor can the scheduler claim it').toBe(false);
+      slow.release();
+      await waitFor(async () => !(await status()).running);
+      expect(await lockInDb()).toBeNull();
+      const row = ((await db.execute(sql`SELECT settings->'linear'->'sync_status'->>'heartbeat_at' AS h FROM workspaces WHERE id = ${ws}`)) as unknown as { rows: Array<{ h: string | null }> }).rows[0]!;
+      expect(row.h, 'a released lock leaves no heartbeat behind').toBeNull();
+    } finally {
+      linear.heartbeatMs = 60_000;
+    }
+  });
+
+  it('a lock whose heartbeat stopped (a dead process) is free after the timeout; a lock with a fresh heartbeat is held however old it started', async () => {
+    const setLock = (since: Date, beat: Date | null) =>
+      db.execute(sql`UPDATE workspaces SET settings = jsonb_set(settings, '{linear,sync_status}', (settings->'linear'->'sync_status') || jsonb_build_object('running_since', ${since.toISOString()}::text) ${beat ? sql`|| jsonb_build_object('heartbeat_at', ${beat.toISOString()}::text)` : sql``}) WHERE id = ${ws}`);
+    const ago = (min: number) => new Date(Date.now() - min * 60_000);
+    linear.fetcher = makeLinearFetcher([{ ...TEAM, data: { ...empty, issues: { nodes: manyIssues(3) } } }]).fetcher;
+
+    await setLock(ago(300), ago(1));
+    expect((await status()).running, 'started 5 hours ago, alive a minute ago').toBe(true);
+    expect((await raw('POST', SYNC())).statusCode).toBe(409);
+
+    await setLock(ago(300), ago(11));
+    expect((await status()).running, 'no heartbeat for 11 minutes: dead').toBe(false);
+    expect((await raw('POST', SYNC())).statusCode, 'a dead lock does not block the next run').toBe(202);
+    await waitFor(async () => !(await status()).running);
+
+    await setLock(ago(11), null); // a lock taken before heartbeats existed falls back to when it was taken
+    expect((await status()).running).toBe(false);
+  });
 });
