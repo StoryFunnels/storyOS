@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -17,12 +17,20 @@ import { useDateFormat } from '@/lib/preferences';
 import { ProviderConnectionCard, ProviderPageHeader } from '@/components/settings/provider-card';
 import {
   WRITE_BACK_DISCLOSURE,
+  classifyStart,
   dueIn,
+  importOutcome,
+  lastRunLine,
   intervalOptionsFor,
   intervalWords,
   mirrorHealth,
   previewProblems,
   previewTotals,
+  runNotes,
+  runStart,
+  runSummaryParts,
+  runningLine,
+  shouldPoll,
   timeAgo,
   writeBackProblems,
   type PreviewTeam,
@@ -36,15 +44,6 @@ interface LinearConfig {
   auto_sync: { enabled: boolean; interval_minutes: number };
   write_back: WriteBackStatus;
   sync: SyncStatus;
-}
-
-interface SyncResult {
-  issues: number;
-  sprints: number;
-  projects: number;
-  comments?: { fetched: number; created: number; already_present: number };
-  drift_flagged?: number;
-  left_scope?: number;
 }
 
 /** Re-render now and then so "5 min ago" does not stay 5 min ago on a page left open to watch the mirror. */
@@ -96,11 +95,17 @@ export default function LinearIntegrationPage() {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const { dateTime } = useDateFormat();
-  const now = useNow();
+  // Ticket #1397: a 1 s tick only while a run is going, so its elapsed time moves; 30 s otherwise.
+  const [running, setRunning] = useState(false);
+  const now = useNow(running ? 1000 : 30_000);
   const [apiKey, setApiKey] = useState('');
   const [teamKeys, setTeamKeys] = useState('');
   const [preview, setPreview] = useState<PreviewTeam[] | null>(null);
-  const [imported, setImported] = useState<SyncResult | null>(null);
+  // Ticket #1397: when the run this tab started or joined began (server time once the status shows it), to judge its outcome by.
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [alreadyRunning, setAlreadyRunning] = useState(false);
+  const startedAtRef = useRef<string | null>(null);
+  startedAtRef.current = startedAt;
 
   const config = useQuery({
     queryKey: ['linear-config', ws],
@@ -114,7 +119,7 @@ export default function LinearIntegrationPage() {
       return cfg;
     },
     // While a run is in flight, keep the health block honest instead of showing the state from before it.
-    refetchInterval: (query) => (query.state.data?.sync?.running ? 5000 : false),
+    refetchInterval: (query) => (shouldPoll(query.state.data?.sync, startedAtRef.current, Date.now()) ? 5000 : false),
   });
 
   /** One write path for every setting. Each caller sends ONLY its own part; the API merges the rest. */
@@ -169,26 +174,35 @@ export default function LinearIntegrationPage() {
     },
   });
 
+  /**
+   * Ticket #1397: the POST only STARTS the run (202, or 409 while one is going); the result is read from the status. A
+   * gateway timeout or a network error (an old API holds the request for the whole import) is not a failed import either:
+   * re-read the status and show what the server says.
+   */
   const run = useMutation({
     mutationFn: async () => {
-      const { data, error } = await api.POST('/api/v1/workspaces/{ws}/integrations/linear/sync', {
-        params: { path: { ws } },
-      } as never);
-      if (error) throw error;
-      return data as unknown as SyncResult;
+      const pressed = new Date().toISOString();
+      try {
+        const { data, error, response } = await api.POST('/api/v1/workspaces/{ws}/integrations/linear/sync', {
+          params: { path: { ws } },
+        } as never);
+        return { kind: classifyStart(response?.status ?? null), pressed, startedAtServer: (data as { started_at?: string } | undefined)?.started_at, error };
+      } catch {
+        return { kind: classifyStart(null), pressed, startedAtServer: undefined, error: undefined };
+      }
     },
-    onSuccess: (result) => {
-      setImported(result);
-      void qc.invalidateQueries();
-      toast.success(
-        `Imported ${result.issues} issues, ${result.sprints} sprints, ${result.projects} projects`,
-      );
-    },
-    onError: (error) => {
-      // A failed run is recorded server-side too: show it in Health, not just in a toast that goes away.
-      void qc.invalidateQueries({ queryKey: ['linear-config', ws] });
-      void qc.invalidateQueries({ queryKey: ['integration-facts', ws] });
-      toast.error(apiErrorMessage(error, 'Import failed'));
+    onSuccess: async (r) => {
+      setAlreadyRunning(r.kind === 'already_running');
+      if (r.kind === 'failed') {
+        // The server refused to start: this one IS an error (not a gateway hiccup, not a run in progress).
+        void qc.invalidateQueries({ queryKey: ['linear-config', ws] });
+        toast.error(apiErrorMessage(r.error, 'Import failed'));
+        return;
+      }
+      if (r.kind === 'started') setStartedAt(r.startedAtServer ?? r.pressed);
+      // Pressing again starts a new question ("how did THIS run end"): an earlier run's outcome must not answer it. Once the status shows the run, its own start time replaces this.
+      else setStartedAt(r.pressed);
+      await qc.invalidateQueries({ queryKey: ['linear-config', ws] });
     },
   });
 
@@ -198,6 +212,22 @@ export default function LinearIntegrationPage() {
   const problems = preview ? preview.flatMap((t) => previewProblems(t)) : [];
   const totals = preview ? previewTotals(preview) : null;
   const interval = cfg?.auto_sync.interval_minutes ?? 60;
+  // Ticket #1397: derived from the status, so a reload mid-run still shows it. A run the status shows going is the one to follow.
+  const isRunning = Boolean(cfg?.sync.running);
+  const followed = cfg ? runStart(cfg.sync, startedAt) : startedAt;
+  const outcome = cfg ? importOutcome(cfg.sync, followed) : { kind: 'none' as const };
+  const imported = outcome.kind === 'success';
+  const line = cfg ? runningLine(cfg.sync, startedAt, now) : null;
+  useEffect(() => {
+    setRunning(isRunning);
+    if (isRunning && cfg?.sync) {
+      const server = runStart(cfg.sync, null);
+      if (server && server !== startedAt) setStartedAt(server);
+    }
+  }, [isRunning]);
+  useEffect(() => {
+    if (outcome.kind === 'success') void qc.invalidateQueries();
+  }, [outcome.kind]);
 
   return (
     <div className="mx-auto max-w-3xl p-4 sm:p-8">
@@ -377,23 +407,33 @@ export default function LinearIntegrationPage() {
           size="sm"
           variant={preview ? 'primary' : 'secondary'}
           onClick={() => run.mutate()}
-          disabled={run.isPending || !cfg?.has_key}
+          disabled={run.isPending || isRunning || !cfg?.has_key}
         >
-          {run.isPending ? 'Importing…' : 'Import'}
+          {run.isPending || isRunning ? 'Importing…' : 'Import'}
         </Button>
-        {run.isError && (
+        {alreadyRunning && isRunning && (
+          <p className="mt-3 text-body text-ink-secondary" data-testid="linear-sync-already-running">
+            A sync is already running — following it here.
+          </p>
+        )}
+        {isRunning && line && (
+          <p className="mt-3 text-body text-ink-secondary" data-testid="linear-sync-running" role="status">
+            Importing{line.since ? ` since ${dateTime(line.since)}` : ''}
+            {line.elapsed ? ` (${line.elapsed} so far)` : ''}
+            {line.progress ? ` · ${line.progress}` : ''}. This can take several minutes; you can leave this page and come back.
+          </p>
+        )}
+        {!isRunning && outcome.kind === 'failure' && (
           <div className="mt-3" data-testid="linear-sync-error">
-            <Problem>{apiErrorMessage(run.error, 'Import failed')}</Problem>
+            <Problem>{outcome.error}</Problem>
           </div>
         )}
-        {imported && !run.isError && (
-          <p className="mt-3 text-body text-ink-secondary">
-            Done: <strong>{imported.issues}</strong> issues, <strong>{imported.sprints}</strong> sprints,{' '}
-            <strong>{imported.projects}</strong> projects
-            {imported.comments ? `, ${imported.comments.created} new comments (${imported.comments.fetched} read)` : ''}.
-            {imported.left_scope ? ` ${imported.left_scope} mirrored issues are no longer returned by Linear and were marked, not deleted.` : ''}
-            {imported.drift_flagged ? ` ${imported.drift_flagged} descriptions changed here since the last sync and were flagged.` : ''} Assignee
-            names landed in a text field — invite your team and reassign from there.
+        {!isRunning && outcome.kind === 'success' && (
+          <p className="mt-3 text-body text-ink-secondary" data-testid="linear-sync-done">
+            Done{runSummaryParts(outcome.lastRun).length > 0 ? ': ' : ''}
+            {runSummaryParts(outcome.lastRun).join(', ')}. Finished {dateTime(outcome.at)}.
+            {runNotes(outcome.lastRun).map((n) => ` ${n}`).join('')} Assignee names landed in a text field — invite your team and reassign
+            from there.
           </p>
         )}
       </Section>
@@ -493,10 +533,7 @@ export default function LinearIntegrationPage() {
               <>
                 <dt className="text-muted">Last run</dt>
                 <dd className="text-ink">
-                  {cfg.sync.last_run.issues} issues, {cfg.sync.last_run.comments} comments read, took{' '}
-                  {Math.max(1, Math.round(cfg.sync.last_run.duration_ms / 1000))} s
-                  {cfg.sync.last_run.left_scope ? `, ${cfg.sync.last_run.left_scope} left Linear's scope` : ''}
-                  {cfg.sync.last_run.drift_flagged ? `, ${cfg.sync.last_run.drift_flagged} descriptions flagged` : ''}
+                  {lastRunLine(cfg.sync.last_run) || 'recorded without counts'}
                 </dd>
               </>
             )}

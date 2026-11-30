@@ -530,7 +530,7 @@ const PARITY_ROWS: ReadonlyArray<readonly [string, string, string, number]> = [
   ["Linear#4", "app/w/[ws]/settings/integrations/linear/page.tsx", "ENG, OPS", 1],
   ["Linear#5", "app/w/[ws]/settings/integrations/linear/page.tsx", "Save", 1],
   ["Linear#6", "app/w/[ws]/settings/integrations/linear/page.tsx", "dryRun.isPending ? 'Checking\u2026' : 'Preview import'", 0],
-  ["Linear#7", "app/w/[ws]/settings/integrations/linear/page.tsx", "run.isPending ? 'Importing\u2026' : 'Import'", 0],
+  ["Linear#7", "app/w/[ws]/settings/integrations/linear/page.tsx", "run.isPending || isRunning ? 'Importing\u2026' : 'Import'", 0],
   ["Linear#8", "app/w/[ws]/settings/integrations/linear/page.tsx", "Keep the mirror up to date automatically", 1],
   ["Linear#9", "app/w/[ws]/settings/integrations/linear/page.tsx", "How often", 1],
   ["Linear#10", "app/w/[ws]/settings/integrations/linear/page.tsx", "Post StoryOS comments to Linear", 1],

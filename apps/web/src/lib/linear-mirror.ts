@@ -91,8 +91,34 @@ export interface SyncStatus {
   consecutive_failures: number;
   stale: boolean;
   next_due_at: string | null;
-  last_run: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number } | null;
+  last_run: LastRun | null;
   running: boolean;
+  /** Ticket #1397: when the run that is going now took the lock; absent on an API from before ticket #1396. */
+  running_since?: string | null;
+  /** Ticket #1397: which teams are done so far; null or absent when the server reports none. */
+  progress?: SyncProgress | null;
+}
+
+export interface SyncProgress {
+  started_at?: string;
+  teams_done: string[];
+  teams_total: string[];
+}
+
+/**
+ * What a finished run recorded. `sprints`, `projects` and `comments_created` arrived with ticket #1396, so a run
+ * recorded before it has none of them: every one is optional and is only ever printed when it is a number.
+ */
+export interface LastRun {
+  issues?: number;
+  comments?: number;
+  drift_flagged?: number;
+  left_scope?: number;
+  duration_ms?: number;
+  mode?: string;
+  sprints?: number;
+  projects?: number;
+  comments_created?: number;
 }
 
 export type MirrorHealth = 'off' | 'stale' | 'failing' | 'ok';
@@ -158,3 +184,143 @@ export function writeBackProblems(wb: WriteBackStatus): string[] {
 /** The one sentence that must be on screen next to the write-back switch. */
 export const WRITE_BACK_DISCLOSURE =
   'Turning this on posts comments written in StoryOS on a mirrored ticket into Linear. They are posted under the identity of the API key connected above, with the author named in the first line: "<author> · via StoryOS". Comments only: no ticket field in Linear is ever changed. Only comments written after you switch it on are sent; nothing earlier is replayed.';
+
+// --- Ticket #1397: pressing Import starts a run; the page follows the status, it does not wait on the POST. ---
+
+export type StartKind = 'started' | 'already_running' | 'unknown' | 'failed';
+
+/**
+ * What the answer to POST .../sync means. `null` is a network error (no response at all). A gateway timeout (524, 502, 503,
+ * 504) or a network error says nothing about the run, which may well be going on or finished (an old API holds the request
+ * until the import ends): the page re-reads the status instead of calling it a failed import. 409 is "a run is already
+ * going": follow it. Anything else non-2xx is the server refusing to start.
+ */
+export function classifyStart(status: number | null): StartKind {
+  if (status === null) return 'unknown';
+  if (status >= 200 && status < 300) return 'started';
+  if (status === 409) return 'already_running';
+  if (status === 502 || status === 503 || status === 504 || status === 524) return 'unknown';
+  return 'failed';
+}
+
+export type ImportOutcome =
+  | { kind: 'running' }
+  | { kind: 'success'; at: string; lastRun: LastRun | null }
+  | { kind: 'failure'; error: string; at: string }
+  | { kind: 'none' };
+
+function atOrAfter(iso: string | null | undefined, since: string): boolean {
+  if (!iso) return false;
+  const a = new Date(iso).getTime();
+  const b = new Date(since).getTime();
+  return Number.isFinite(a) && Number.isFinite(b) && a >= b;
+}
+
+/**
+ * How the run we started (or joined) ended, decided by comparing the status to when it started and NOT by `running` turning
+ * false: a status read before the lock showed, or a success from the run before, would otherwise be taken for ours. A failure
+ * is checked first: when both stamps are at or after the start, the later of the two is the end of the run.
+ */
+export function importOutcome(sync: SyncStatus, startedAt: string | null): ImportOutcome {
+  if (sync.running) return { kind: 'running' };
+  if (!startedAt) return { kind: 'none' };
+  const failed = atOrAfter(sync.last_error_at, startedAt);
+  const succeeded = atOrAfter(sync.last_success_at, startedAt);
+  if (failed && succeeded) {
+    const later = new Date(sync.last_error_at as string).getTime() >= new Date(sync.last_success_at as string).getTime();
+    return later
+      ? { kind: 'failure', error: sync.last_error || 'The import failed.', at: sync.last_error_at as string }
+      : { kind: 'success', at: sync.last_success_at as string, lastRun: sync.last_run };
+  }
+  if (failed) return { kind: 'failure', error: sync.last_error || 'The import failed.', at: sync.last_error_at as string };
+  if (succeeded) return { kind: 'success', at: sync.last_success_at as string, lastRun: sync.last_run };
+  return { kind: 'none' };
+}
+
+/** The moment to compare against: the run the server says is going wins over what this tab remembers. */
+export function runStart(sync: SyncStatus, remembered: string | null): string | null {
+  return (sync.running ? sync.running_since || sync.progress?.started_at : null) || remembered;
+}
+
+/** Keep re-reading the status while a run is going, and for a minute after pressing Import until it shows an outcome. */
+export function shouldPoll(sync: SyncStatus | undefined, remembered: string | null, nowMs: number): boolean {
+  if (!sync) return false;
+  if (sync.running) return true;
+  if (!remembered) return false;
+  const since = new Date(remembered).getTime();
+  if (!Number.isFinite(since) || nowMs - since > 60_000) return false;
+  return importOutcome(sync, remembered).kind === 'none';
+}
+
+export function elapsedWords(fromIso: string | null | undefined, now: Date): string | null {
+  if (!fromIso) return null;
+  const ms = now.getTime() - new Date(fromIso).getTime();
+  if (!Number.isFinite(ms)) return null;
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m > 0 ? `${m} min ${s} s` : `${s} s`;
+}
+
+/** "Team 2 of 5": the one being worked on is the one after those done. Null when the server reported no team list. */
+export function progressWords(progress: SyncProgress | null | undefined): string | null {
+  if (!progress || !Array.isArray(progress.teams_total) || progress.teams_total.length === 0) return null;
+  const total = progress.teams_total.length;
+  const done = Array.isArray(progress.teams_done) ? progress.teams_done.length : 0;
+  if (done >= total) return `All ${total} team${total === 1 ? '' : 's'} read, finishing`;
+  return `Team ${done + 1} of ${total}`;
+}
+
+export interface RunningLine {
+  since: string | null;
+  elapsed: string | null;
+  progress: string | null;
+}
+
+export function runningLine(sync: SyncStatus, remembered: string | null, now: Date): RunningLine {
+  const since = runStart(sync, remembered);
+  return { since, elapsed: elapsedWords(since, now), progress: progressWords(sync.progress) };
+}
+
+const isNum = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The counts of a finished run, only the ones the record has. Empty for a run that recorded none. */
+export function runSummaryParts(run: LastRun | null | undefined): string[] {
+  if (!run) return [];
+  const parts: string[] = [];
+  if (isNum(run.issues)) parts.push(plural(run.issues, 'issue', 'issues'));
+  if (isNum(run.sprints)) parts.push(plural(run.sprints, 'sprint', 'sprints'));
+  if (isNum(run.projects)) parts.push(plural(run.projects, 'project', 'projects'));
+  if (isNum(run.comments_created)) {
+    parts.push(`${plural(run.comments_created, 'new comment', 'new comments')}${isNum(run.comments) ? ` (${run.comments} read)` : ''}`);
+  } else if (isNum(run.comments)) {
+    parts.push(`${run.comments} comments read`);
+  }
+  return parts;
+}
+
+/** The "and also" notes of a finished run: what left Linear's scope and what was flagged. */
+export function runNotes(run: LastRun | null | undefined): string[] {
+  if (!run) return [];
+  const notes: string[] = [];
+  if (isNum(run.left_scope) && run.left_scope > 0) {
+    notes.push(`${run.left_scope} mirrored issues are no longer returned by Linear and were marked, not deleted.`);
+  }
+  if (isNum(run.drift_flagged) && run.drift_flagged > 0) {
+    notes.push(`${run.drift_flagged} descriptions changed here since the last sync and were flagged.`);
+  }
+  return notes;
+}
+
+/** The Health row for the last run: the same sentence as before, each part only when the record has it. */
+export function lastRunLine(run: LastRun | null | undefined): string {
+  if (!run) return '';
+  const parts: string[] = [];
+  if (isNum(run.issues)) parts.push(`${run.issues} issues`);
+  if (isNum(run.comments)) parts.push(`${run.comments} comments read`);
+  if (isNum(run.duration_ms)) parts.push(`took ${Math.max(1, Math.round(run.duration_ms / 1000))} s`);
+  if (isNum(run.left_scope) && run.left_scope > 0) parts.push(`${run.left_scope} left Linear's scope`);
+  if (isNum(run.drift_flagged) && run.drift_flagged > 0) parts.push(`${run.drift_flagged} descriptions flagged`);
+  return parts.join(', ');
+}
