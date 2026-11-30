@@ -38,6 +38,7 @@ import {
   type NotificationRow,
 } from '@/components/inbox-panel';
 import { EmptyState } from '@/components/ui/empty-state';
+import { inboxQueryKeys } from '@/lib/inbox-queries';
 
 interface NotificationsPage {
   data: NotificationRow[];
@@ -109,9 +110,7 @@ export default function InboxPage() {
   const mobileShowDetail = selectedId !== null;
 
   const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: ['inbox', ws] });
-    void qc.invalidateQueries({ queryKey: ['notifications', ws] });
-    void qc.invalidateQueries({ queryKey: ['unread', ws] });
+    for (const queryKey of inboxQueryKeys(ws)) void qc.invalidateQueries({ queryKey: [...queryKey] });
   };
 
   const resolveRun = useResolveRun(ws, invalidate);
