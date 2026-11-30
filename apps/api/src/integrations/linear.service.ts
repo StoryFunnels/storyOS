@@ -145,7 +145,8 @@ interface LinearSyncStatus {
   last_error?: string;
   last_error_at?: string;
   consecutive_failures?: number;
-  last_run?: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number; mode?: SyncMode };
+  /** Ticket #1396 - `sprints`, `projects` and `comments_created` are what the page reports when a run ends: the POST that starts a run no longer carries the result, this does. Optional: a run recorded before it has none. */
+  last_run?: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number; mode?: SyncMode; sprints?: number; projects?: number; comments_created?: number };
   /** #1027 — when the last SUCCESSFUL run STARTED (not ended: a 19 minute run must not skip what changed while it ran). */
   cursor_at?: string;
   /** #1027 — when the last successful FULL read started; an incremental run is only planned while this is under a day old. */
@@ -593,6 +594,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
   /** Ticket #1392 — a run's own pace, held under Linear's published API-key limit (2,500 an hour is about 41 a minute) with headroom. */
   requestsPerMinute = env().NODE_ENV === 'test' ? 0 : DEFAULT_REQUESTS_PER_MINUTE; // 0 = unpaced: the suites run every import against fakes in real time
   private readonly shutdown = new AbortController();
+  /** Ticket #1396 - the manual run most recently started, by workspace. A run outlives the request that started it, so this is how a test (and a caller that wants the outcome) waits for it. */
+  private readonly background = new Map<string, Promise<unknown>>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -749,6 +752,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
         /** Ticket #1392 — an unfinished import: the teams already imported (they are not read again) out of those chosen. Null once an import completes. */
         progress: status.resume ? { started_at: status.resume.started_at, teams_done: status.resume.teams.filter((k) => status.resume!.completed[k]), teams_total: status.resume.teams } : null,
         running: Boolean(status.running_since && now.getTime() - new Date(status.running_since).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000),
+        /** Ticket #1396 - when the run that is going now took the lock (null when none is): the page says "since", and it is what a started run's `started_at` echoes. */
+        running_since: status.running_since && now.getTime() - new Date(status.running_since).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000 ? status.running_since : null,
       },
     };
   }
@@ -1450,6 +1455,41 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Ticket #1396 - start a MANUAL run and return as soon as it holds the lock; the import itself carries on in the background.
+   *
+   * The run used to happen inside the HTTP request, and the edge proxy ends any request at 100 s, so a real import (79 to 5712
+   * issues) always ended in a 524 even when the run was healthy on the server. Now the request is over in milliseconds and the
+   * outcome is read from the status (`sync.running`, then `last_success_at`/`last_run` or `last_error`), which `syncRecorded`
+   * writes BEFORE the lock is released: `running` turning false therefore means the result is final.
+   *
+   * The lock is taken here, synchronously with the answer, so a second click is a 409 and never a second run. A failure is
+   * recorded by `syncRecorded` (and notified once), logged here, and never an unhandled rejection; the lock is released either way.
+   */
+  async startSync(membership: Membership, actorId: string, opts: { options?: LinearImportOptions } = {}): Promise<{ started_at: string }> {
+    const workspaceId = membership.workspaceId;
+    const now = new Date();
+    if (!(await this.acquireRun(workspaceId, now))) {
+      throw new ConflictException('A Linear sync is already running for this workspace — try again when it finishes');
+    }
+    const run = this.sync(membership, actorId, { runHeld: true, options: opts.options });
+    this.background.set(workspaceId, run);
+    // Observed here so a failure is never an unhandled rejection; `settled()` hands the same outcome to whoever waits for it.
+    run.then(
+      () => undefined,
+      (error) => this.logger.warn(`linear sync for ${workspaceId} failed in the background: ${String(error)}`),
+    );
+    return { started_at: now.toISOString() };
+  }
+
+  /**
+   * The run `startSync` most recently started for this workspace, going or already over: resolves with its summary or rejects with its error.
+   * Kept after it ends (one promise per workspace, replaced by the next run) so that asking cannot lose a race with a fast run.
+   */
+  settled(workspaceId: string): Promise<unknown> | undefined {
+    return this.background.get(workspaceId);
+  }
+
   private async syncRecorded(membership: Membership, actorId: string, started: number, scheduled: boolean, options?: LinearImportOptions) {
     const workspaceId = membership.workspaceId;
     const before = await this.readLinear(workspaceId);
@@ -1471,7 +1511,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
           synced_teams: summary.teams,
           // Ticket #1393 — what this run read under: an incremental run is planned only while the choice is unchanged.
           synced_options: { scope: summary.options.scope, include_history: summary.options.include_history },
-          last_run: { issues: summary.issues, comments: summary.comments.fetched, drift_flagged: summary.drift_flagged, left_scope: summary.left_scope, duration_ms: Date.now() - started, mode: summary.mode },
+          last_run: { issues: summary.issues, comments: summary.comments.fetched, drift_flagged: summary.drift_flagged, left_scope: summary.left_scope, duration_ms: Date.now() - started, mode: summary.mode, sprints: summary.sprints, projects: summary.projects, comments_created: summary.comments.created },
         },
       });
       return summary;
