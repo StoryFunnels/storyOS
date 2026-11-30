@@ -2753,7 +2753,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import teams → spaces (Issues/Sprints/Projects), idempotent by Linear ID. Optional body: `scope` (open_and_recent = open issues + closed in the last 90 days, the default; or all) and `include_history` (each issue's change history; default false) */
+        /** Start the import (teams → spaces: Issues/Sprints/Projects, idempotent by Linear ID) and return at once with `{ started_at }`; the run continues on the server. Follow it with `GET .../integrations/linear` (`sync.running`, then `sync.last_success_at` + `sync.last_run`, or `sync.last_error`). 409 while a run is already going. Optional body: `scope` (open_and_recent = open issues + closed in the last 90 days, the default; or all) and `include_history` (each issue's change history; default false) */
         post: operations["LinearIntegrationsController_sync"];
         delete?: never;
         options?: never;
@@ -12603,7 +12603,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            201: {
+            /** @description The run holds the lock and is going on in the background. */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

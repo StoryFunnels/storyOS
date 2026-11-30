@@ -133,19 +133,31 @@ export interface LinearTeamData {
 }
 
 export const DEFAULT_SYNC_INTERVAL_MINUTES = 60;
-/** A run marked as running for longer than this is presumed dead (a crash) and no longer blocks the next one. */
-export const RUN_LOCK_TIMEOUT_MINUTES = 60;
+/**
+ * A run whose HEARTBEAT is older than this is presumed dead (a crash) and no longer blocks the next one. Ticket #1396 - it was 60 minutes
+ * measured from when the run STARTED, so an import that legitimately took longer looked dead and a second run could start on top of it,
+ * both spending Linear's rate limit. The clock is now the last heartbeat (`RUN_HEARTBEAT_MS`), so it can be short: a long import stays
+ * locked for as long as its process is alive, and a dead process frees the lock within these minutes.
+ */
+export const RUN_LOCK_TIMEOUT_MINUTES = 10;
+/** Ticket #1396 - how often a running sync refreshes its heartbeat; far under the timeout so a few missed beats do not free a live run's lock. */
+export const RUN_HEARTBEAT_MS = 60_000;
+/** The moment a lock was last known alive: its heartbeat, else (a lock taken before heartbeats existed) when it was taken. */
+const lockAliveAt = (status: { running_since?: string; heartbeat_at?: string } | undefined): string | undefined => status?.heartbeat_at ?? status?.running_since;
 
 /** The sync's own health, kept next to the config so an admin sees it without a log (#906). */
 interface LinearSyncStatus {
   /** Set while a sync is running (manual or scheduled); cleared when it ends. Stops runs overlapping (#906). */
   running_since?: string;
+  /** Ticket #1396 - refreshed every RUN_HEARTBEAT_MS while the run's process is alive; the lock is stale only when this (or running_since, if absent) is older than RUN_LOCK_TIMEOUT_MINUTES. */
+  heartbeat_at?: string;
   last_attempt_at?: string;
   last_success_at?: string;
   last_error?: string;
   last_error_at?: string;
   consecutive_failures?: number;
-  last_run?: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number; mode?: SyncMode };
+  /** Ticket #1396 - `sprints`, `projects` and `comments_created` are what the page reports when a run ends: the POST that starts a run no longer carries the result, this does. Optional: a run recorded before it has none. */
+  last_run?: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number; mode?: SyncMode; sprints?: number; projects?: number; comments_created?: number };
   /** #1027 — when the last SUCCESSFUL run STARTED (not ended: a 19 minute run must not skip what changed while it ran). */
   cursor_at?: string;
   /** #1027 — when the last successful FULL read started; an incremental run is only planned while this is under a day old. */
@@ -593,6 +605,10 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
   /** Ticket #1392 — a run's own pace, held under Linear's published API-key limit (2,500 an hour is about 41 a minute) with headroom. */
   requestsPerMinute = env().NODE_ENV === 'test' ? 0 : DEFAULT_REQUESTS_PER_MINUTE; // 0 = unpaced: the suites run every import against fakes in real time
   private readonly shutdown = new AbortController();
+  /** Swappable in tests (ticket #1396): how often a running sync refreshes its lock. */
+  heartbeatMs = RUN_HEARTBEAT_MS;
+  /** Ticket #1396 - the manual run most recently started, by workspace. A run outlives the request that started it, so this is how a test (and a caller that wants the outcome) waits for it. */
+  private readonly background = new Map<string, Promise<unknown>>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -748,7 +764,9 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
         paused: status.paused ?? null,
         /** Ticket #1392 — an unfinished import: the teams already imported (they are not read again) out of those chosen. Null once an import completes. */
         progress: status.resume ? { started_at: status.resume.started_at, teams_done: status.resume.teams.filter((k) => status.resume!.completed[k]), teams_total: status.resume.teams } : null,
-        running: Boolean(status.running_since && now.getTime() - new Date(status.running_since).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000),
+        running: Boolean(status.running_since && now.getTime() - new Date(lockAliveAt(status)!).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000),
+        /** Ticket #1396 - when the run that is going now took the lock (null when none is): the page says "since", and it is what a started run's `started_at` echoes. */
+        running_since: status.running_since && now.getTime() - new Date(lockAliveAt(status)!).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000 ? status.running_since : null,
       },
     };
   }
@@ -1239,8 +1257,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     // #1028 — a Preview reads EVERYTHING from Linear (every issue and comment, to count them against Linear's own totals), exactly
     // like a sync, and a sync on a large workspace takes ~20 minutes. Run together they fight for the same API budget and the person
     // watches "Checking…" for as long as the sync lasts. So a running sync is answered at once, in words, instead of being queued behind.
-    const running = (await this.readLinear(membership.workspaceId)).sync_status?.running_since;
-    if (running && Date.now() - new Date(running).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000) {
+    const alive = lockAliveAt((await this.readLinear(membership.workspaceId)).sync_status);
+    if (alive && Date.now() - new Date(alive).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000) {
       throw new ConflictException('A Linear sync is running for this workspace, so a preview would only compete with it. Try again when it finishes (the Health section shows when).');
     }
     if (this.previewsInFlight.has(membership.workspaceId)) {
@@ -1443,11 +1461,50 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     if (!opts.runHeld && !(await this.acquireRun(workspaceId, new Date(started)))) {
       throw new ConflictException('A Linear sync is already running for this workspace — try again when it finishes');
     }
+    // Ticket #1396 - the lock stays fresh for as long as THIS process is running the sync (manual or scheduled: both come through here).
+    // The timer dies with the process, which is exactly how a crashed run stops looking alive.
+    const beat = setInterval(() => void this.heartbeatRun(workspaceId).catch(() => undefined), this.heartbeatMs);
     try {
       return await this.syncRecorded(membership, actorId, started, Boolean(opts.scheduled), opts.options);
     } finally {
+      clearInterval(beat);
       await this.releaseRun(workspaceId).catch(() => undefined);
     }
+  }
+
+  /**
+   * Ticket #1396 - start a MANUAL run and return as soon as it holds the lock; the import itself carries on in the background.
+   *
+   * The run used to happen inside the HTTP request, and the edge proxy ends any request at 100 s, so a real import (79 to 5712
+   * issues) always ended in a 524 even when the run was healthy on the server. Now the request is over in milliseconds and the
+   * outcome is read from the status (`sync.running`, then `last_success_at`/`last_run` or `last_error`), which `syncRecorded`
+   * writes BEFORE the lock is released: `running` turning false therefore means the result is final.
+   *
+   * The lock is taken here, synchronously with the answer, so a second click is a 409 and never a second run. A failure is
+   * recorded by `syncRecorded` (and notified once), logged here, and never an unhandled rejection; the lock is released either way.
+   */
+  async startSync(membership: Membership, actorId: string, opts: { options?: LinearImportOptions } = {}): Promise<{ started_at: string }> {
+    const workspaceId = membership.workspaceId;
+    const now = new Date();
+    if (!(await this.acquireRun(workspaceId, now))) {
+      throw new ConflictException('A Linear sync is already running for this workspace — try again when it finishes');
+    }
+    const run = this.sync(membership, actorId, { runHeld: true, options: opts.options });
+    this.background.set(workspaceId, run);
+    // Observed here so a failure is never an unhandled rejection; `settled()` hands the same outcome to whoever waits for it.
+    run.then(
+      () => undefined,
+      (error) => this.logger.warn(`linear sync for ${workspaceId} failed in the background: ${String(error)}`),
+    );
+    return { started_at: now.toISOString() };
+  }
+
+  /**
+   * The run `startSync` most recently started for this workspace, going or already over: resolves with its summary or rejects with its error.
+   * Kept after it ends (one promise per workspace, replaced by the next run) so that asking cannot lose a race with a fast run.
+   */
+  settled(workspaceId: string): Promise<unknown> | undefined {
+    return this.background.get(workspaceId);
   }
 
   private async syncRecorded(membership: Membership, actorId: string, started: number, scheduled: boolean, options?: LinearImportOptions) {
@@ -1471,7 +1528,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
           synced_teams: summary.teams,
           // Ticket #1393 — what this run read under: an incremental run is planned only while the choice is unchanged.
           synced_options: { scope: summary.options.scope, include_history: summary.options.include_history },
-          last_run: { issues: summary.issues, comments: summary.comments.fetched, drift_flagged: summary.drift_flagged, left_scope: summary.left_scope, duration_ms: Date.now() - started, mode: summary.mode },
+          last_run: { issues: summary.issues, comments: summary.comments.fetched, drift_flagged: summary.drift_flagged, left_scope: summary.left_scope, duration_ms: Date.now() - started, mode: summary.mode, sprints: summary.sprints, projects: summary.projects, comments_created: summary.comments.created },
         },
       });
       return summary;
@@ -1522,7 +1579,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       const pausedUntil = linear.sync_status?.paused?.until;
       if (pausedUntil && now.getTime() < new Date(pausedUntil).getTime()) continue;
       if (!(await this.claimRun(workspaceId, now, interval))) {
-        if (linear.sync_status?.running_since && now.getTime() - new Date(linear.sync_status.running_since).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000) {
+        if (linear.sync_status?.running_since && now.getTime() - new Date(lockAliveAt(linear.sync_status)!).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000) {
           this.logger.log(`linear sync for ${workspaceId} skipped: previous run still active`);
         }
         continue;
@@ -1549,13 +1606,13 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       UPDATE workspaces
          SET settings = jsonb_set(settings, '{linear,sync_status}',
                coalesce(settings->'linear'->'sync_status', '{}'::jsonb)
-                 || jsonb_build_object('last_attempt_at', ${now.toISOString()}::text, 'running_since', ${now.toISOString()}::text))
+                 || jsonb_build_object('last_attempt_at', ${now.toISOString()}::text, 'running_since', ${now.toISOString()}::text, 'heartbeat_at', ${now.toISOString()}::text))
        WHERE id = ${workspaceId}
          AND (settings->'linear'->'sync_status'->>'last_attempt_at' IS NULL
               OR (settings->'linear'->'sync_status'->>'last_attempt_at')::timestamptz <= ${cutoff}::timestamptz)
          -- never start while the previous run is still going: a slow Linear or a 15 minute interval must not overlap runs
          AND (settings->'linear'->'sync_status'->>'running_since' IS NULL
-              OR (settings->'linear'->'sync_status'->>'running_since')::timestamptz <= ${lockCutoff}::timestamptz)
+              OR coalesce(settings->'linear'->'sync_status'->>'heartbeat_at', settings->'linear'->'sync_status'->>'running_since')::timestamptz <= ${lockCutoff}::timestamptz)
       RETURNING id`)) as unknown as { rows?: Array<{ id: string }> };
     return Boolean(claimed.rows?.length);
   }
@@ -1566,18 +1623,26 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     const taken = (await this.db.execute(sql`
       UPDATE workspaces
          SET settings = jsonb_set(settings, '{linear,sync_status}',
-               coalesce(settings->'linear'->'sync_status', '{}'::jsonb) || jsonb_build_object('running_since', ${now.toISOString()}::text))
+               coalesce(settings->'linear'->'sync_status', '{}'::jsonb) || jsonb_build_object('running_since', ${now.toISOString()}::text, 'heartbeat_at', ${now.toISOString()}::text))
        WHERE id = ${workspaceId}
          AND (settings->'linear'->'sync_status'->>'running_since' IS NULL
-              OR (settings->'linear'->'sync_status'->>'running_since')::timestamptz <= ${lockCutoff}::timestamptz)
+              OR coalesce(settings->'linear'->'sync_status'->>'heartbeat_at', settings->'linear'->'sync_status'->>'running_since')::timestamptz <= ${lockCutoff}::timestamptz)
       RETURNING id`)) as unknown as { rows?: Array<{ id: string }> };
     return Boolean(taken.rows?.length);
+  }
+
+  /** Ticket #1396 - tell the lock its run is still alive. Touches ONLY the heartbeat key, and only while a lock is held, so it cannot resurrect a released lock or overwrite the run's own writes. */
+  async heartbeatRun(workspaceId: string, now = new Date()): Promise<void> {
+    await this.db.execute(sql`
+      UPDATE workspaces
+         SET settings = jsonb_set(settings, '{linear,sync_status,heartbeat_at}', to_jsonb(${now.toISOString()}::text))
+       WHERE id = ${workspaceId} AND settings->'linear'->'sync_status'->>'running_since' IS NOT NULL`);
   }
 
   async releaseRun(workspaceId: string): Promise<void> {
     await this.db.execute(sql`
       UPDATE workspaces
-         SET settings = jsonb_set(settings, '{linear,sync_status}', (settings->'linear'->'sync_status') - 'running_since')
+         SET settings = jsonb_set(settings, '{linear,sync_status}', (settings->'linear'->'sync_status') - 'running_since' - 'heartbeat_at')
        WHERE id = ${workspaceId} AND settings->'linear'->'sync_status' IS NOT NULL`);
   }
 

@@ -124,6 +124,8 @@ describe('#906 overlapping runs', () => {
     expect(await linear.acquireRun(ws, t), 'a run starts').toBe(true);
     expect((await cfg()).sync.running, 'the config says one is running').toBe(true);
     expect(await linear.acquireRun(ws, t), 'a second manual run cannot take it').toBe(false);
+    // Ticket #1396 - "still going" is what the HEARTBEAT says: the run beat a minute ago (29 minutes in), so at 30 minutes it is alive.
+    await linear.heartbeatRun(ws, new Date(t.getTime() + 29 * 60_000));
     expect(await linear.claimRun(ws, new Date(t.getTime() + 30 * 60_000), 15), 'due (past the 15 minute interval) but the run is still going: no second run').toBe(false);
     const manual = await inject('POST', `/workspaces/${ws}/integrations/linear/sync`);
     expect(manual.statusCode, manual.body).toBe(409);

@@ -18,7 +18,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { slackWebhookUrlProblem } from './slack.service';
-import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiAcceptedResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import { DB } from '../db/db.module';
@@ -624,9 +624,12 @@ export class LinearIntegrationsController {
   }
 
   @Post('sync')
+  // Ticket #1396 - 202, not Nest's 201: the run has been ACCEPTED and is going on in the background, nothing is created by this response.
+  @HttpCode(202)
   @ApiOperation({
-    summary: 'Import teams → spaces (Issues/Sprints/Projects), idempotent by Linear ID. Optional body: `scope` (open_and_recent = open issues + closed in the last 90 days, the default; or all) and `include_history` (each issue\'s change history; default false)',
+    summary: 'Start the import (teams → spaces: Issues/Sprints/Projects, idempotent by Linear ID) and return at once with `{ started_at }`; the run continues on the server. Follow it with `GET .../integrations/linear` (`sync.running`, then `sync.last_success_at` + `sync.last_run`, or `sync.last_error`). 409 while a run is already going. Optional body: `scope` (open_and_recent = open issues + closed in the last 90 days, the default; or all) and `include_history` (each issue\'s change history; default false)',
   })
+  @ApiAcceptedResponse({ description: 'The run holds the lock and is going on in the background.' })
   sync(@Req() req: WorkspaceRequest, @Body() body?: unknown) {
     // Ticket #1393 - the body is OPTIONAL (every caller from before it existed sends none), so it is validated here rather than by a DTO pipe, which would
     // refuse an absent body. Anything present must match the schema exactly: an unknown scope, a non-boolean history or a stray key is a 400, before the run is locked or Linear is called.
@@ -636,7 +639,7 @@ export class LinearIntegrationsController {
       if (!parsed.success) throw new BadRequestException(`Invalid import options: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ')}`);
       options = parsed.data;
     }
-    return this.linear.sync(req.membership, req.user.id, { options });
+    return this.linear.startSync(req.membership, req.user.id, { options });
   }
 
   /**
