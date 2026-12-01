@@ -152,21 +152,38 @@ export function makeLinearFetcher(teams: FakeTeam[], opts: FakeLinearOptions = {
       const all = teams.flatMap((t) => t.data.milestones ?? []).filter((m) => m.projectId === variables['id']);
       return { project: { projectMilestones: page(all.map(({ projectId: _p, ...m }) => m)) } };
     }
+    // Ticket #1398 - the relation edges of one issue in Linear's published shape, and the paging of a connection of them. Shared by the nested lists of the
+    // relations stream and by the follow-up read of ONE issue, so both page the way Linear does (`first` up to 250, an opaque cursor, a real hasNextPage).
+    const relTeamOf = (id: unknown) => teams.find((t) => t.data.issues.nodes.some((n) => n['id'] === id))?.key ?? opts.foreignIssueTeams?.[String(id)] ?? null;
+    const outEdgesOf = (issueId: unknown) => (opts.relationEdges ?? []).filter((e) => e.issue.id === issueId).map((e) => ({ id: e.id, type: e.type, relatedIssue: { id: e.relatedIssue.id, team: { key: relTeamOf(e.relatedIssue.id) } } }));
+    const inEdgesOf = (issueId: unknown) => (opts.relationEdges ?? []).filter((e) => e.relatedIssue.id === issueId).map((e) => ({ id: e.id, type: e.type, issue: { id: e.issue.id, team: { key: relTeamOf(e.issue.id) } } }));
+    /** `relationsIncomplete` forces a list to claim another page it never serves (a cursor-less hasNextPage): the read must fail, not guess. `i2` forces both directions, `in:i2` only the incoming one. */
+    const forcedIncomplete = (issueId: unknown, direction: 'out' | 'in') => Boolean(opts.relationsIncomplete?.has(String(issueId)) || (direction === 'in' && opts.relationsIncomplete?.has(`in:${String(issueId)}`)));
+    const connection = <T,>(all: T[], first: number, start: number, forced: boolean) => {
+      const nodes = all.slice(start, start + first);
+      const end = start + nodes.length;
+      const more = end < all.length;
+      return { nodes, pageInfo: { hasNextPage: more || forced, endCursor: more ? String(end) : null } };
+    };
+    if (queryName === 'IssueRelationsOut' || queryName === 'IssueRelationsIn') {
+      // The follow-up read of ONE issue's relations to the end: `issue(id) { relations | inverseRelations(first, after) }`.
+      const issueId = variables['id'];
+      if (!teams.some((t) => t.data.issues.nodes.some((n) => n['id'] === issueId))) return { issue: null };
+      const first = Math.min(Number(query.match(/first: (\d+)/)?.[1] ?? 50), 250);
+      const start = variables['after'] ? Number(variables['after']) : 0;
+      if (queryName === 'IssueRelationsOut') return { issue: { relations: connection(outEdgesOf(issueId), first, start, forcedIncomplete(issueId, 'out')) } };
+      return { issue: { inverseRelations: connection(inEdgesOf(issueId), first, start, forcedIncomplete(issueId, 'in')) } };
+    }
     const team = teams.find((t) => t.id === variables['id']);
     if (!team) throw new Error(`fake Linear: no team ${String(variables['id'])}`);
     if (query.includes('query TeamRelations')) {
-      const teamOf = (id: unknown) => teams.find((t) => t.data.issues.nodes.some((n) => n['id'] === id))?.key ?? opts.foreignIssueTeams?.[String(id)] ?? null;
-      const edges = opts.relationEdges ?? [];
-      const nodes = idsOnly(team.data.issues.nodes).filter((n) => !opts.relationsOmit?.has(String(n['id']))).map((n) => {
-        // `i2` makes both lists claim another page; `in:i2` only the incoming one.
-        const done = { hasNextPage: opts.relationsIncomplete?.has(String(n['id'])) ?? false, endCursor: null };
-        const doneIn = { hasNextPage: done.hasNextPage || (opts.relationsIncomplete?.has(`in:${String(n['id'])}`) ?? false), endCursor: null };
-        return {
-          id: n['id'], updatedAt: n['updatedAt'],
-          relations: { nodes: edges.filter((e) => e.issue.id === n['id']).map((e) => ({ id: e.id, type: e.type, relatedIssue: { id: e.relatedIssue.id, team: { key: teamOf(e.relatedIssue.id) } } })), pageInfo: done },
-          inverseRelations: { nodes: edges.filter((e) => e.relatedIssue.id === n['id']).map((e) => ({ id: e.id, type: e.type, issue: { id: e.issue.id, team: { key: teamOf(e.issue.id) } } })), pageInfo: doneIn },
-        };
-      });
+      const nestedFirst = (field: string) => Math.min(Number(new RegExp(`${field}\\(first: (\\d+)`).exec(query)?.[1] ?? 50), 250);
+      const nodes = idsOnly(team.data.issues.nodes).filter((n) => !opts.relationsOmit?.has(String(n['id']))).map((n) => ({
+        id: n['id'], updatedAt: n['updatedAt'],
+        // Ticket #1398 - the nested lists are PAGED as Linear pages them: only the first `first` edges, and hasNextPage when there are more.
+        relations: connection(outEdgesOf(n['id']), nestedFirst('relations'), 0, forcedIncomplete(n['id'], 'out')),
+        inverseRelations: connection(inEdgesOf(n['id']), nestedFirst('inverseRelations'), 0, forcedIncomplete(n['id'], 'in')),
+      }));
       return { team: { issues: page(sinceOnly(nodes)) } };
     }
     if ((queryName === 'TeamIssues' || queryName === 'TeamIssuesSince') && variables['filter'] !== undefined) {
