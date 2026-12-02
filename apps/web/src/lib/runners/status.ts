@@ -161,7 +161,10 @@ export function describeRun(w: WakeDto, o: RunViewOpts = {}): RunLine {
     case 'waiting_for_budget': {
       // Ticket #1248 / #1138. The AGENT's own monthly budget, not the Runner's limit. Calm grey like the other waits: a rule the
       // person set. No figures: the row carries which budget ran out and when it resets, never how much was used.
-      const at = s.until ? resumeWhen(s.until, o.now ?? new Date(), o) : null;
+      // A reset that has already passed must not read as a coming weekday ("Tue 00:00" for last Tuesday): the budget has reset, the
+      // run just has not been picked up yet, so say "shortly" and name no day.
+      const now = o.now ?? new Date();
+      const at = s.until ? (new Date(s.until).getTime() <= now.getTime() ? 'shortly' : resumeWhen(s.until, now, o)) : null;
       const which = s.budget_metric === 'tokens' ? ' token' : s.budget_metric === 'runs' ? ' run' : '';
       return {
         tone: 'off',
