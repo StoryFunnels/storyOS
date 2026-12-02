@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BUDGET_PROBLEM_NOT_WHOLE,
   BUDGET_PROBLEM_TOO_LARGE,
@@ -111,12 +111,49 @@ describe('#1268 the words', () => {
     expect(resetsLabel('2026-12-01T00:00:00.000Z', { timeZone: 'America/New_York' })).toBe('Resets 30 Nov');
   });
 
-  it('the reset date and the paused sentence name the SAME day in any zone (one card never shows two days)', () => {
+  // The paused sentence reads "now" from the system clock (describeRun), and "resumes Tue 00:00" vs "resumes 00:00" depends on
+  // whether the reset falls on the viewer's today. With a real clock this test failed all of 1 Dec (UTC) and 30 Nov (New York).
+  describe('with the clock pinned before the reset', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-11-20T10:00:00.000Z'));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('the reset date and the paused sentence name the SAME day in any zone (one card never shows two days)', () => {
+      const b = base({ state: 'paused', paused_reason: 'runs', resumes_at: '2026-12-01T00:00:00.000Z' });
+      for (const [timeZone, day, when] of [['UTC', '1 Dec', 'Tue 00:00'], ['America/New_York', '30 Nov', 'Mon 19:00'], ['Pacific/Auckland', '1 Dec', 'Tue 13:00']] as const) {
+        expect(resetsLabel(b.resumes_at!, { timeZone }), timeZone).toBe(`Resets ${day}`);
+        expect(pausedLine('Fern', b, { timeZone }), timeZone).toContain(`resumes ${when}`);
+        expect(warningLine('Fern', 40, b.resumes_at!, { timeZone }), timeZone).toContain(`or ${day}.`);
+      }
+    });
+  });
+
+  // A reset that has passed (a card left open, or a status read a moment late) is not a coming weekday: it said "resumes Tue 00:00" for last Tuesday.
+  it('a reset that has already passed says "resumes shortly", never a weekday', () => {
     const b = base({ state: 'paused', paused_reason: 'runs', resumes_at: '2026-12-01T00:00:00.000Z' });
-    for (const [timeZone, day, when] of [['UTC', '1 Dec', 'Tue 00:00'], ['America/New_York', '30 Nov', 'Mon 19:00'], ['Pacific/Auckland', '1 Dec', 'Tue 13:00']] as const) {
-      expect(resetsLabel(b.resumes_at!, { timeZone }), timeZone).toBe(`Resets ${day}`);
-      expect(pausedLine('Fern', b, { timeZone }), timeZone).toContain(`resumes ${when}`);
-      expect(warningLine('Fern', 40, b.resumes_at!, { timeZone }), timeZone).toContain(`or ${day}.`);
+    for (const now of ['2026-12-01T00:00:00.000Z', '2026-12-02T10:00:00.000Z', '2026-12-20T10:00:00.000Z']) {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(now));
+      try {
+        const line = pausedLine('Fern', b, UTC);
+        expect(line, now).toBe("Monthly run budget reached, resumes shortly. Work waits in Fern's queue until then.");
+        expect(line, now).not.toMatch(/resumes (Mon|Tue|Wed|Thu|Fri|Sat|Sun|\d)/);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
+
+  it('a reset still ahead keeps its weekday and time', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T23:59:59.000Z'));
+    try {
+      const b = base({ state: 'paused', paused_reason: 'runs', resumes_at: '2026-12-01T00:00:00.000Z' });
+      expect(pausedLine('Fern', b, UTC)).toContain('resumes Tue 00:00');
+    } finally {
+      vi.useRealTimers();
     }
   });
 
