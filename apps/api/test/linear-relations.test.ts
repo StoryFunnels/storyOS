@@ -64,7 +64,7 @@ const dbFor = async (workspace: string, space: string) => {
 const issuesDb = () => dbFor(ws, 'Relations (Linear)');
 const recordId = async (title: string, dbId?: string) => {
   const id = dbId ?? (await issuesDb()).id;
-  const rows = (await as('GET', `/workspaces/${ws}/databases/${id}/records?limit=100`)).json().data as Array<{ id: string; title: string }>;
+  const rows = (await as('GET', `/workspaces/${ws}/databases/${id}/records?limit=200`)).json().data as Array<{ id: string; title: string }>;
   return rows.find((r) => r.title === title)!.id;
 };
 const fieldId = async (apiName: string) => {
@@ -233,7 +233,7 @@ describe('a full sync makes the relations equal Linear\'s, in both directions', 
     const before = await links('Issue i1', 'blocks');
     const res = await as('POST', `/workspaces/${ws}/integrations/linear/sync`);
     expect(res.statusCode).toBe(422);
-    expect(res.body).toContain('more than 50 relations');
+    expect(res.body, 'ticket #1398: the list is read to the end first; one that cannot be completed still fails, naming the issue').toContain('outgoing relations of Linear issue i1');
     expect(await links('Issue i1', 'blocks')).toEqual(before);
     incomplete = new Set();
     use();
@@ -463,5 +463,27 @@ describe('access: a link never reveals a record the viewer cannot read', () => {
     const d = await issuesDb();
     const res = await inject(stranger.token, 'GET', `/workspaces/${ws}/databases/${d.id}/records/${await recordId('Issue i2')}`);
     expect([403, 404]).toContain(res.statusCode);
+  });
+});
+
+describe('ticket #1398: an issue with more than 50 relations in one direction imports with all of them', () => {
+  it('120 outgoing blocks and 70 incoming blocks: the sync succeeds and the hub issue links all 120 and all 70', async () => {
+    const issues = Array.from({ length: 191 }, (_, n) => issue('i', n + 1));
+    teamsData = [{ team: TEAM, issues }];
+    edges = [
+      ...Array.from({ length: 120 }, (_, k) => edge(`bo${k}`, 'blocks', 'i1', `i${k + 2}`)),
+      ...Array.from({ length: 70 }, (_, k) => edge(`bi${k}`, 'blocks', `i${122 + k}`, 'i1')),
+    ];
+    foreign = {};
+    incomplete = new Set();
+    omitted = new Set();
+    use();
+    const s = await syncNow();
+    expect(s.relations.per_team[0].blocks, 'every blocks edge, both directions, counted once').toBe(190);
+    expect(await links('Issue i1', 'blocks')).toHaveLength(120);
+    expect(await links('Issue i1', 'blocked_by')).toHaveLength(70);
+    // the team's other issues were not failed by the busy one
+    expect(await links('Issue i8', 'blocked_by')).toEqual(['Issue i1']);
+    expect(await links('Issue i130', 'blocks')).toEqual(['Issue i1']);
   });
 });

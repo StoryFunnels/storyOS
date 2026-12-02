@@ -30,8 +30,18 @@ import type { LinearFetcher, LinearTeam } from './linear.service';
  */
 export const CROSS_TEAM_RELATION_POLICY = 'report' as const;
 
-/** Nested relations of one issue are not paged; an issue with more than this many in one direction FAILS the read. */
+/**
+ * How many relations per direction the issue stream asks for with each issue. An issue with more than this says `hasNextPage` and is then read to the
+ * end by its own follow-up query (ticket #1398); it no longer fails the read. Stays at Linear's default of 50: raising it would multiply the
+ * complexity of EVERY page of the team for the sake of the few busy issues.
+ */
 export const ISSUE_RELATIONS_CAP = 50;
+/**
+ * Ticket #1398 - the page size of the follow-up read of ONE issue's relations: Linear's maximum for a connection (`first` is 1 to 250, schema read
+ * 2026-12-02). A relation node here is about 3.4 points of Linear's published complexity model (1 per node, 0.1 per scalar, 1 per nested object), so
+ * a page is about 850 points against a single-query maximum of 10,000.
+ */
+export const ISSUE_RELATIONS_FOLLOW_UP_PAGE = 250;
 /** Smaller than the issue page: each issue carries two nested connections, so a page's complexity is multiplied. NOT measured. */
 export const RELATIONS_ISSUE_PAGE_SIZE = 25;
 const PAGE_INFO = 'pageInfo { hasNextPage endCursor }';
@@ -62,6 +72,22 @@ export const TEAM_RELATIONS_BY_IDS_QUERY = deriveQuery(TEAM_RELATIONS_QUERY, [
   [`issues(first: ${RELATIONS_ISSUE_PAGE_SIZE}, after: $after)`, `issues(first: ${RELATIONS_ISSUE_PAGE_SIZE}, after: $after, filter: { id: { in: $ids } })`],
 ], 'TEAM_RELATIONS_BY_IDS_QUERY');
 
+/**
+ * Ticket #1398 - one issue's OUTGOING relations, to the end. Linear's `Issue.relations` takes no filter (only after/before/first/last/includeArchived/
+ * orderBy), so `similar` edges, which are never imported, still arrive and still count toward the page: they are dropped in `classifyRelations`.
+ */
+export const ISSUE_RELATIONS_OUT_QUERY = `query IssueRelationsOut($id: String!, $after: String) {
+  issue(id: $id) {
+    relations(first: ${ISSUE_RELATIONS_FOLLOW_UP_PAGE}, after: $after) { nodes { id type relatedIssue { id team { key } } } ${PAGE_INFO} }
+  }
+}`;
+/** Ticket #1398 - one issue's INCOMING relations, to the end (see `ISSUE_RELATIONS_OUT_QUERY`). */
+export const ISSUE_RELATIONS_IN_QUERY = `query IssueRelationsIn($id: String!, $after: String) {
+  issue(id: $id) {
+    inverseRelations(first: ${ISSUE_RELATIONS_FOLLOW_UP_PAGE}, after: $after) { nodes { id type issue { id team { key } } } ${PAGE_INFO} }
+  }
+}`;
+
 export interface LinearRelationEdge {
   id: string;
   type: string;
@@ -82,9 +108,14 @@ interface RawNode {
   inverseRelations?: { nodes?: Array<{ id: string; type: string; issue?: { id: string; team?: { key?: string } | null } | null }>; pageInfo?: { hasNextPage: boolean } };
 }
 
+/** A nested list is complete only when Linear SAID so: a missing pageInfo is "cannot tell", which is not "complete". */
+const isComplete = (list: { pageInfo?: { hasNextPage: boolean } } | undefined): boolean => Boolean(list?.pageInfo) && list!.pageInfo!.hasNextPage === false;
+/** An edge id is unique; a relation created while the pages were being read can show up on two of them. */
+const uniqueById = <T extends { id: string }>(nodes: T[]): T[] => [...new Map(nodes.map((n) => [n.id, n])).values()];
+
 /**
- * Every relation of a team's issues, paged to the end. A nested list that is not known to be complete FAILS the read: a
- * dropped relation would be removed from the mirror on the next sync (Linear owns these links), which is a silent loss.
+ * Every relation of a team's issues, paged to the end. A nested list that is not known to be complete is read to its end
+ * (ticket #1398), and one that cannot be completed FAILS the read: a dropped relation would be removed from the mirror on the next sync (Linear owns these links), which is a silent loss.
  * A full read must also cover every issue the issue read returned: a shorter list means the two reads disagree.
  */
 export async function fetchTeamRelations(
@@ -109,13 +140,23 @@ export async function fetchTeamRelations(
   }
   const out: LinearIssueRelations[] = [];
   for (const n of nodes) {
-    if (!n.relations?.pageInfo || n.relations.pageInfo.hasNextPage || !n.inverseRelations?.pageInfo || n.inverseRelations.pageInfo.hasNextPage) {
-      throw new UnprocessableEntityException(`Linear issue ${n.id} in ${team.key} has more than ${ISSUE_RELATIONS_CAP} relations in one direction (or its relation list is incomplete) — refusing to import it without them`);
-    }
+    // Ticket #1398 - a direction that is not known to be complete (it says there is another page, or says nothing about it) is read to the END by
+    // its own query, from the start, instead of failing the team. If THAT read cannot be completed either, it fails (pageAll refuses a missing
+    // pageInfo, a missing cursor and a cursor that does not advance), naming the issue: still no partial list, still nothing written.
+    const outRaw = isComplete(n.relations)
+      ? n.relations!.nodes ?? []
+      : await pageAll<NonNullable<NonNullable<RawNode['relations']>['nodes']>[number]>(
+          fetcher, apiKey, ISSUE_RELATIONS_OUT_QUERY, { id: n.id }, (d: { issue: { relations: never } }) => d.issue?.relations, `outgoing relations of Linear issue ${n.id} in ${team.key}`,
+        );
+    const inRaw = isComplete(n.inverseRelations)
+      ? n.inverseRelations!.nodes ?? []
+      : await pageAll<NonNullable<NonNullable<RawNode['inverseRelations']>['nodes']>[number]>(
+          fetcher, apiKey, ISSUE_RELATIONS_IN_QUERY, { id: n.id }, (d: { issue: { inverseRelations: never } }) => d.issue?.inverseRelations, `incoming relations of Linear issue ${n.id} in ${team.key}`,
+        );
     out.push({
       issueId: n.id,
-      outgoing: (n.relations.nodes ?? []).filter((r) => r.relatedIssue).map((r) => ({ id: r.id, type: r.type, other: { id: r.relatedIssue!.id, team: r.relatedIssue!.team?.key ?? null } })),
-      incoming: (n.inverseRelations.nodes ?? []).filter((r) => r.issue).map((r) => ({ id: r.id, type: r.type, other: { id: r.issue!.id, team: r.issue!.team?.key ?? null } })),
+      outgoing: uniqueById(outRaw).filter((r) => r.relatedIssue).map((r) => ({ id: r.id, type: r.type, other: { id: r.relatedIssue!.id, team: r.relatedIssue!.team?.key ?? null } })),
+      incoming: uniqueById(inRaw).filter((r) => r.issue).map((r) => ({ id: r.id, type: r.type, other: { id: r.issue!.id, team: r.issue!.team?.key ?? null } })),
     });
   }
   if (opts.expectIssues !== undefined && out.length !== opts.expectIssues) {
