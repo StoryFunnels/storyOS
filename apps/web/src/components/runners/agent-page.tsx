@@ -31,9 +31,9 @@ import { CATCH_UP_FAILED, startedToast } from '@/lib/runners/catch-up-copy';
 import { useCatchUp, useCatchUpScope } from '@/lib/runners/use-catch-up';
 import { useCatchUpList } from '@/lib/runners/use-catch-up-list';
 import { usableList } from '@/lib/runners/catch-up-list';
-import { useAgentScope, useAgentWakeLines } from '@/lib/runners/use-agent-facts';
+import { useAgentScope, useAgentWakeSources } from '@/lib/runners/use-agent-facts';
 import { canReadWakeFacts } from '@/lib/runners/wake-facts';
-import { isAgentWorkable } from '@/lib/runners/works-in';
+import { canReadWakeSources } from '@/lib/runners/wake-sources';
 import { NonAiLine, RunNowButton } from './let-it-think';
 import { FirstRunCard } from './first-run-card';
 import { AgentAdvanced } from './agent-advanced';
@@ -42,7 +42,7 @@ import { RunList } from './run-list';
 import { BudgetCard } from './budget-card';
 import { canChangeBudget } from '@/lib/runners/budget';
 import { RunnerUnknownLine } from './runner-unknown-line';
-import { WakesWhenValue, WorksInValue } from './agent-wake-facts';
+import { WakeSourcesValue, WorksInValue } from './agent-wake-facts';
 import { RunsOnLine } from './runs-on-line';
 
 /**
@@ -89,10 +89,12 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
   const catchUpList = useCatchUpList(ws, agentId, catchUp !== null && usesRunner && !masked);
   const waitingList = usableList(catchUpList.data, catchUp);
   const [catchUpError, setCatchUpError] = useState<string | null>(null);
-  // Ticket #1289: what wakes it and where it works. Both reads are admin-only on the server, so nobody else is asked and nobody
-  // else sees the rows (hidden, never "nothing configured").
+  // Ticket #1289: where it works (the scope read is admin-only on the server, so nobody else is asked and nobody else sees the
+  // row: hidden, never "nothing configured").
   const readsFacts = canReadWakeFacts(role);
-  const wakeLines = useAgentWakeLines(ws, agentId, readsFacts);
+  // Wakes when is one call readable by an admin or the agent's MANAGER (its owner); anyone else gets the row hidden, nothing asked.
+  const readsWakeSources = canReadWakeSources({ role, isManager: canChangeRunsOn(agent?.ownerId, me) });
+  const wakeSources = useAgentWakeSources(ws, agentId, readsWakeSources);
   const scope = useAgentScope(ws, agentId, readsFacts);
 
   if (loading) return <p className="p-6 text-body text-muted">Loading…</p>;
@@ -254,7 +256,7 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
 
       <Facts
         agent={agent}
-        wakes={readsFacts ? <WakesWhenValue state={wakeLines} ws={ws} linkDatabaseId={firstDatabaseId(wakeLines, scope, databases.data ?? [])} /> : null}
+        wakes={wakeSources.state.status === 'hidden' ? null : <WakeSourcesValue state={wakeSources.state} ws={ws} onRetry={wakeSources.retry} />}
         works={readsFacts ? <WorksInValue state={scope} ws={ws} databases={databases.data} /> : null}
       />
       {(budget.isPending || budget.isError || budget.data) && (
@@ -309,18 +311,6 @@ function SystemTables({ ws, databases }: { ws: string; databases: readonly Datab
       .
     </p>
   );
-}
-
-/** Where the "Automations" link goes: the database of its first trigger, else the first database it works in. Automations has no page of its own, it lives in a database's menu. */
-function firstDatabaseId(wakes: ReturnType<typeof useAgentWakeLines>, scope: ReturnType<typeof useAgentScope>, listed: readonly DatabaseSummary[]): string | null {
-  if (wakes.status === 'ready') {
-    const hit = wakes.value.find((l) => l.databaseId);
-    if (hit?.databaseId) return hit.databaseId;
-  }
-  if (scope.status !== 'ready') return null;
-  // The same filter as the Works in row: never link Automations to a system database the row does not list (ticket #1296 is the real fix).
-  const sys = new Set(listed.filter((l) => !isAgentWorkable(l)).map((l) => l.id));
-  return scope.value.databases?.find((d) => !sys.has(d.id))?.id ?? null;
 }
 
 function Facts({ agent, wakes, works }: { agent: AgentView; wakes: ReactNode; works: ReactNode }) {
