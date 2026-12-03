@@ -195,6 +195,11 @@ export const EXCLUDED: CoverageRule[] = [
       'The authenticated identity. `get_started` already tells a tool-caller who it is acting as and what its scope allows, written for a model rather than for a session-management UI.',
   },
   {
+    match: /^PATCH \/api\/v1\/me$/,
+    reason:
+      "Ticket #1400 — which workspace opens at the app root is a person's own setting, like the preferences under /users/. The endpoint refuses anything but a signed-in session, so a tool could never succeed.",
+  },
+  {
     match: '/api/v1/users/',
     reason:
       'Personal identity and preferences — avatars, per-user settings. Belongs to the human, not to work happening on their behalf.',

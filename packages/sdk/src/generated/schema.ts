@@ -67,7 +67,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Set (or, with null, clear) the workspace that opens at the app root. 404 for a workspace you are not an active member of, whether or not it exists. Read it as `default_workspace_id` on GET /me. */
+        patch: operations["MeController_setDefaultWorkspace"];
         trace?: never;
     };
     "/api/v1/auth/providers": {
@@ -5595,6 +5596,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SetDefaultWorkspaceDto: {
+            /** Format: uuid */
+            default_workspace_id: string | null;
+        };
         ConsentDecisionDto: {
             consent_code: string;
             /** @enum {string} */
@@ -8277,6 +8282,27 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MeController_setDefaultWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDefaultWorkspaceDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {

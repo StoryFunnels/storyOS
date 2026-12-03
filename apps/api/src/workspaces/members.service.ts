@@ -1,3 +1,4 @@
+import { clearDefaultWorkspace } from '../users/default-workspace.service';
 import {
   ConflictException,
   HttpException,
@@ -129,6 +130,8 @@ export class MembersService {
     if (target.role === 'admin') await this.assertNotLastAdmin(workspaceId, membershipId);
 
     await this.db.delete(memberships).where(eq(memberships.id, membershipId));
+    // Ticket #1400 - and if this workspace was their default, it no longer is.
+    await clearDefaultWorkspace(this.db, target.userId, workspaceId);
     // #945 — grants are keyed by user id, not membership: without this a removed member's grants survived, and a re-invited
     // person silently got the old access back (a restricted database they had been taken off, for instance).
     await this.db.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.userId, target.userId)));

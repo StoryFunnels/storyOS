@@ -45,6 +45,34 @@
       }
     },
     "/api/v1/me": {
+      "patch": {
+        "operationId": "MeController_setDefaultWorkspace",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDefaultWorkspaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set (or, with null, clear) the workspace that opens at the app root. 404 for a workspace you are not an active member of, whether or not it exists. Read it as `default_workspace_id` on GET /me.",
+        "tags": [
+          "auth"
+        ]
+      },
       "get": {
         "operationId": "MeController_me",
         "parameters": [],
@@ -13496,6 +13524,21 @@
       }
     },
     "schemas": {
+      "SetDefaultWorkspaceDto": {
+        "type": "object",
+        "properties": {
+          "default_workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "nullable": true
+          }
+        },
+        "required": [
+          "default_workspace_id"
+        ],
+        "additionalProperties": false
+      },
       "ConsentDecisionDto": {
         "type": "object",
         "properties": {

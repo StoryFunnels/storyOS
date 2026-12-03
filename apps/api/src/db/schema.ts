@@ -1291,6 +1291,13 @@ export const recordWatchers = pgTable(
 export const userPreferences = pgTable('user_preferences', {
   userId: text('user_id').primaryKey(),
   preferences: jsonb('preferences').notNull().default({}),
+  /**
+   * Ticket #1400 - the workspace that opens at the app root, per PERSON (it follows them across devices). A column and not a key of the blob,
+   * because it must be cleared when the person's membership of that workspace ends (see `clearDefaultWorkspace`), which a blob cannot do
+   * atomically; the FK clears it when the workspace itself is deleted. It lives here and not on better-auth's `user` table (auth-schema.ts: app
+   * columns do not go there). A stored id is only ever READ through `DefaultWorkspaceService.get`, which checks the membership.
+   */
+  defaultWorkspaceId: uuid('default_workspace_id').references(() => workspaces.id, { onDelete: 'set null' }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
