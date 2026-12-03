@@ -216,6 +216,7 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'GET /api/v1/workspaces/:ws/workflow-nomination': scoped('assertAccess + visibleDatabaseIds', 'fields/workflow-nomination.controller.ts'),
   'GET /build-info': publicRoute('AppController: no AuthGuard — by design (webhook, health, docs or public share); signature/token checked in the handler'),
   'GET /healthz': publicRoute('HealthController: no AuthGuard — by design (webhook, health, docs or public share); signature/token checked in the handler'),
+  'PATCH /api/v1/me': workspaceLevel('account-level: the caller\'s own default workspace, a row of their own; session only, any signed-in user, no workspace content'),
   'PATCH /api/v1/users/me/preferences': workspaceLevel('account-level: the caller\'s own data, no workspace content'),
   'PATCH /api/v1/users/me/preferences/lists': workspaceLevel('account-level: the caller\'s own data, no workspace content'),
   'PATCH /api/v1/workspaces/:ws': adminOnly(),
