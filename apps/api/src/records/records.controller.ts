@@ -320,6 +320,11 @@ export class RecordsController {
       const refusal = await this.recordsService.agentUpdateRefusal(databaseId, Object.keys(body.values), req.auth?.source ?? 'human');
       if (refusal) throw new ForbiddenException(refusal);
     }
+    // ticket #1389 — the same reason, for a person: an agent record the caller does not manage is refused here, not one failure line later.
+    if (body.op === 'update') {
+      const refused = await this.recordsService.agentRecordsActorMayNotManage(req.membership.workspaceId, databaseId, body.record_ids, req.user.id);
+      if (refused.length > 0) throw new ForbiddenException(RecordsService.AGENT_MANAGER_ONLY);
+    }
     // #1070 — the worker writes later, without the caller; check link targets now.
     if (body.op === 'update' && body.values) {
       await this.recordsService.assertLinkTargetsReadable(req.membership, databaseId, body.values);
