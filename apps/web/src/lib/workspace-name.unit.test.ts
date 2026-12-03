@@ -44,7 +44,9 @@ describe('where a renamed workspace shows (#1186 AC1)', () => {
     // The readers: the sidebar header and switcher, the home greeting, Settings home and Connect your AI read `useWorkspace`
     // (['workspace', ws]); the switcher's list, the Settings signals and the API tokens page read ['workspaces'].
     expect(src('./queries.ts')).toMatch(/queryKey: \['workspace', ws\]/);
-    expect(src('../components/sidebar.tsx')).toMatch(/queryKey: \['workspaces'\]/);
+    // #1400: the switcher's list moved to `useWorkspaceList` (lib/workspace-list.ts) so the Preferences select reads the same query.
+    expect(src('../components/sidebar.tsx')).toContain('useWorkspaceList()');
+    expect(src('./workspace-list.ts')).toMatch(/queryKey: \['workspaces'\]/);
     expect(src('../components/settings/use-settings-signals.ts')).toMatch(/queryKey: \['workspaces'\]/);
   });
 

@@ -12,7 +12,7 @@ import { dropEdge, dropGroupId, holdUnderPointer } from '@/lib/space-drag';
 import { spaceHeaderClass } from '@/lib/space-header-class';
 import { atLeast } from '@/lib/access';
 import { EXPAND_SPACE_EVENT, spaceCollapseKey } from '@/lib/pack-landing';
-import { Check, ChevronRight, PanelLeftClose, PanelLeftOpen, ChevronsDownUp, ChevronsUpDown, Database, Eye, EyeOff, FileText, Folder as FolderIcon, Home, Inbox, MoreHorizontal, Plus, Search, Settings, Star, UserRound, X} from 'lucide-react';
+import { ChevronRight, PanelLeftClose, PanelLeftOpen, ChevronsDownUp, ChevronsUpDown, Database, Eye, EyeOff, FileText, Folder as FolderIcon, Home, Inbox, MoreHorizontal, Plus, Search, Settings, Star, UserRound, X} from 'lucide-react';
 import { VIEW_ICON } from '@/components/views/view-tab';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -55,6 +55,9 @@ import { Input } from '@/components/ui/input';
 import { usePrefetchDatabase } from '@/components/table-view/use-table-data';
 import { cn } from '@/lib/utils';
 import { HIT_AREA_24 } from '@/components/ui/header-action';
+import { effectiveDefaultWorkspace, useDefaultWorkspace, useSetDefaultWorkspace, workspaceRowModel } from '@/lib/default-workspace';
+import { useWorkspaceList } from '@/lib/workspace-list';
+import { SET_DEFAULT_LABEL, WorkspaceRowBody } from '@/components/workspace-menu-row';
 import { SidebarTierLabel } from '@/components/sidebar-tier-label';
 import { SidebarSpacesAddMenu } from '@/components/sidebar-spaces-add-menu';
 import { GlyphSlot, SIDEBAR_INDENT_PX, SidebarRow, type SidebarDepth } from '@/components/sidebar-row';
@@ -855,35 +858,45 @@ function RailButton({
 function WorkspaceMenuContent({
   ws,
   workspaces,
+  defaultId,
+  onSetDefault,
 }: {
   ws: string;
   workspaces: Array<{ id: string; name: string }>;
+  /** #1400 — the person's saved default workspace (read by the TRIGGER, for the reason above); stale ids are dropped here. */
+  defaultId: string | null;
+  onSetDefault: (workspaceId: string) => void;
 }) {
   const router = useRouter();
+  const effectiveDefault = effectiveDefaultWorkspace(defaultId, workspaces.map((w) => w.id));
   return (
-    <DropdownMenuContent align="start" className="w-52">
-      {workspaces.map((w) => (
-        <DropdownMenuItem key={w.id} onSelect={() => router.push(`/w/${w.id}`)}>
-          <span className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">{w.name}</span>
-          {w.id === ws && <Check className="h-3.5 w-3.5 shrink-0 text-muted" />}
-        </DropdownMenuItem>
-      ))}
+    <DropdownMenuContent align="start" className="w-64">
+      {workspaces.map((w) => {
+        const row = workspaceRowModel(w.id, ws, effectiveDefault);
+        return (
+          // #1400 — "Set as default" is its own menu item beside the row, so the arrow keys reach it; it is drawn on hover or focus
+          // (always on a touch screen, which has neither) and is never a title= tooltip.
+          <div key={w.id} className="group flex items-center gap-0.5 rounded has-[[data-highlighted]]:bg-hover">
+            <DropdownMenuItem className="min-w-0 flex-1 data-[highlighted]:bg-transparent" onSelect={() => router.push(`/w/${w.id}`)}>
+              <WorkspaceRowBody name={w.name} isCurrent={row.isCurrent} isDefault={row.isDefault} />
+            </DropdownMenuItem>
+            {row.canSetDefault && (
+              <DropdownMenuItem
+                className="shrink-0 text-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[highlighted]:bg-transparent data-[highlighted]:opacity-100 max-md:opacity-100"
+                aria-label={`Set ${w.name} as default`}
+                onSelect={() => onSetDefault(w.id)}
+              >
+                {SET_DEFAULT_LABEL}
+              </DropdownMenuItem>
+            )}
+          </div>
+        );
+      })}
       <DropdownMenuItem onSelect={() => router.push('/new-workspace')}>
         <Plus className="h-3.5 w-3.5" /> New workspace
       </DropdownMenuItem>
     </DropdownMenuContent>
   );
-}
-
-function useWorkspaceList() {
-  return useQuery({
-    queryKey: ['workspaces'],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/api/v1/workspaces');
-      if (error) throw error;
-      return data as unknown as Array<{ id: string; name: string }>;
-    },
-  });
 }
 
 /** #742 phase 6, amended by #844 — the rail's workspace mark, and THE ONLY
@@ -903,6 +916,8 @@ function useWorkspaceList() {
  * assumption it is redundant. */
 function RailWorkspaceButton({ ws, name }: { ws: string; name?: string }) {
   const workspaces = useWorkspaceList();
+  const defaults = useDefaultWorkspace();
+  const setDefault = useSetDefaultWorkspace();
 
   return (
     <DropdownMenu>
@@ -916,7 +931,7 @@ function RailWorkspaceButton({ ws, name }: { ws: string; name?: string }) {
           </button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <WorkspaceMenuContent ws={ws} workspaces={workspaces.data ?? []} />
+      <WorkspaceMenuContent ws={ws} workspaces={workspaces.data ?? []} defaultId={defaults.data ?? null} onSetDefault={(id) => setDefault.mutate(id)} />
     </DropdownMenu>
   );
 }
@@ -926,6 +941,8 @@ function RailWorkspaceButton({ ws, name }: { ws: string; name?: string }) {
  * the rail draws it 34px to the left, see #844. */
 function WorkspaceSwitcher({ ws, currentName }: { ws: string; currentName?: string }) {
   const workspaces = useWorkspaceList();
+  const defaults = useDefaultWorkspace();
+  const setDefault = useSetDefaultWorkspace();
 
   return (
     <DropdownMenu>
@@ -939,7 +956,7 @@ function WorkspaceSwitcher({ ws, currentName }: { ws: string; currentName?: stri
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint" />
         </button>
       </DropdownMenuTrigger>
-      <WorkspaceMenuContent ws={ws} workspaces={workspaces.data ?? []} />
+      <WorkspaceMenuContent ws={ws} workspaces={workspaces.data ?? []} defaultId={defaults.data ?? null} onSetDefault={(id) => setDefault.mutate(id)} />
     </DropdownMenu>
   );
 }

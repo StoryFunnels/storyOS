@@ -65,7 +65,7 @@ describe('#844 — one workspace mark, one workspace menu', () => {
     // WorkspaceMenuContent would silently turn an eager fetch into a lazy one
     // and show an empty list on first open — no test would otherwise catch it.
     const menuStart = SRC.indexOf('function WorkspaceMenuContent(');
-    const menuEnd = SRC.indexOf('function useWorkspaceList(');
+    const menuEnd = SRC.indexOf('function RailWorkspaceButton(');
     expect(menuStart).toBeGreaterThan(-1);
     expect(menuEnd).toBeGreaterThan(menuStart);
     expect(SRC.slice(menuStart, menuEnd)).not.toContain('useQuery');

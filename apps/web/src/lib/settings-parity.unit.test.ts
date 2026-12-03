@@ -291,6 +291,7 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/packs/page.tsx": { button: 2, link: 1, disclosure: 1, confirm: 1 },
   "app/w/[ws]/settings/page.tsx": { link: 1 },
   "app/w/[ws]/settings/preferences/page.tsx": { choice: 4 },
+  "components/settings/default-workspace-select.tsx": { choice: 1 }, // ticket #1400: the Default workspace MenuSelect on the Preferences page
   "app/w/[ws]/settings/referrals/page.tsx": { button: 1, field: 1 },
   "app/w/[ws]/settings/runners/page.tsx": { button: 1, confirm: 1 }, // the empty state's "Add a Runner" is now the shared EmptyState action (ticket #1291), still one control on the page
   "app/w/[ws]/settings/webhooks/page.tsx": { button: 8, link: 1, field: 2, nativeSelect: 1, disclosure: 1, confirm: 2 },
@@ -611,6 +612,7 @@ const NEW_SINCE_TABLE: ReadonlyArray<readonly [string, string, string]> = [
   ['Email me my work (#1252): Time', 'components/settings/my-work-email-box.tsx', 'Time'],
   ['Email me my work (#1252): Include what I assigned to others', 'components/settings/my-work-email-box.tsx', 'Include what I assigned to others'],
   ['Email me my work (#1252): See an example', 'components/settings/my-work-email-box.tsx', 'See an example'],
+  ['Preferences (#1400): Default workspace', 'components/settings/default-workspace-select.tsx', 'Default workspace'],
   ['Settings home: cards', 'app/w/[ws]/settings/page.tsx', 'settingsPageHref'],
   ['Settings menu: Back link', 'components/settings/settings-sidebar-menu.tsx', 'Back to'],
 ];

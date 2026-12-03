@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { sessionVerdict } from '@/lib/session-state';
 import { heldInviteToken, postSignInDestination } from '@/lib/invite-join';
 import { returnPathFromSearch } from '@/lib/return-to';
+import { useDefaultWorkspace } from '@/lib/default-workspace';
 import { SessionUnavailable } from '@/components/session-unavailable';
 
 /** Entry: route to the user's workspace, workspace creation, or login. */
@@ -31,6 +32,10 @@ export default function Home() {
     enabled: Boolean(session),
   });
 
+  // #1400 — the person's saved default workspace. A failed read settles the query too, and reads as "no default": never a wait that hangs.
+  const defaultWorkspace = useDefaultWorkspace({ enabled: Boolean(session) });
+  const defaultSettled = !defaultWorkspace.isPending;
+
   useEffect(() => {
     // #948 — only an answer of "no session" is a sign-out; an unreachable API is not.
     if (verdict === 'pending' || verdict === 'unavailable') return;
@@ -42,11 +47,17 @@ export default function Home() {
       router.replace(returnTo.current);
       return;
     }
-    if (workspaces.data) {
-      // #1302 — a held invite wins over "no workspace yet": that is where a new invited account used to be sent to create its own.
-      router.replace(postSignInDestination({ workspaceIds: workspaces.data.map((w) => w.id), held: heldInviteToken(window.sessionStorage, Date.now()) }));
+    if (workspaces.data && defaultSettled) {
+      // #1302 — a held invite wins over "no workspace yet" and over a default: that is where a new invited account used to be sent to create its own.
+      router.replace(
+        postSignInDestination({
+          workspaceIds: workspaces.data.map((w) => w.id),
+          held: heldInviteToken(window.sessionStorage, Date.now()),
+          defaultWorkspaceId: defaultWorkspace.data ?? null,
+        }),
+      );
     }
-  }, [verdict, workspaces.data, router]);
+  }, [verdict, workspaces.data, defaultSettled, defaultWorkspace.data, router]);
 
   if (verdict === 'unavailable') {
     return (
