@@ -5,7 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MousePointerClick, Play, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { AUTOMATION_TOP_N_LIMIT_CEILING } from '@storyos/schemas';
-import { api, API_URL } from '@/lib/api';
+import { api, API_URL, apiErrorMessage } from '@/lib/api';
+import { useSession } from '@/lib/auth-client';
 import { useDateFormat } from '@/lib/preferences';
 import { ButtonActionsEditor } from '@/components/table-view/button-actions-editor';
 import type { ButtonAction } from '@/components/table-view/button-actions-editor';
@@ -31,6 +32,8 @@ import { cn } from '@/lib/utils';
 import { useBackLayer } from '@/lib/back-layers';
 import { CATEGORY_CHOICES } from '@/components/views/category-filter';
 import { EmptyState } from '@/components/ui/empty-state';
+import { canTakeOver, OwnerFlag, takeOverAutomation, withTakenOver } from '@/components/automations/owner-flag';
+import type { NeedsNewOwnerReason, TakeOverClient } from '@/components/automations/owner-flag';
 
 /* #738 — stable identity across renders. */
 const ACTIONS_VIEW_OPTIONS = [
@@ -69,6 +72,10 @@ interface Rule {
   hookSecret?: string | null;
   lastHookPayload?: unknown;
   lastHookAt?: string | null;
+  /** Ticket #1361 — the owner every run acts as, and the API's read of whether that owner can still run it (never stored). */
+  createdBy?: string | null;
+  needsNewOwner?: boolean;
+  needsNewOwnerReason?: NeedsNewOwnerReason | null;
 }
 
 interface Run {
@@ -214,6 +221,21 @@ export function AutomationsPanel({
     onSuccess: invalidate,
   });
 
+  // Ticket #1361 (AC6) — Take over. On success the cached rule is swapped for the API's answer (flag cleared, `enabled` as it was:
+  // a switched-off rule stays off, AC4) and the list refetches; a refusal's own message is shown under that rule's button.
+  const { data: session } = useSession();
+  const [takeOverError, setTakeOverError] = useState<{ id: string; message: string } | null>(null);
+  const takeOver = useMutation({
+    mutationFn: (id: string) => takeOverAutomation<Rule>(api as unknown as TakeOverClient, ws, db, id),
+    onMutate: () => setTakeOverError(null),
+    onSuccess: (saved) => {
+      qc.setQueryData<Rule[]>(['automations', ws, db], (prev) => withTakenOver(prev, saved));
+      invalidate();
+      toast.success(saved.enabled ? `You now own "${saved.name}"` : `You now own "${saved.name}". It is still off.`);
+    },
+    onError: (e, id) => setTakeOverError({ id, message: apiErrorMessage(e, 'Could not take this rule over — try again') }),
+  });
+
   const remove = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await api.DELETE(
@@ -303,6 +325,21 @@ export function AutomationsPanel({
                 rule={rule}
                 fields={fields}
                 onToggle={(enabled) => toggle.mutate({ id: rule.id, enabled })}
+                takeOverAllowed={canTakeOver({ rule, myAccess: database.data?.my_access, currentUserId: session?.user.id })}
+                takeOverBusy={takeOver.isPending && takeOver.variables === rule.id}
+                takeOverError={takeOverError?.id === rule.id ? takeOverError.message : null}
+                onTakeOver={async () => {
+                  if (
+                    await confirm({
+                      title: `Take over "${rule.name}"?`,
+                      message: rule.enabled
+                        ? 'You become its owner, and every action it runs uses your access.'
+                        : 'You become its owner, and every action it runs uses your access. It stays off until you turn it back on.',
+                      confirmLabel: 'Take over',
+                    })
+                  )
+                    takeOver.mutate(rule.id);
+                }}
                 onEdit={() => setEditing(rule)}
                 onDelete={async () => {
                   if (
@@ -365,6 +402,10 @@ function RuleRow({
   rule,
   fields,
   onToggle,
+  takeOverAllowed,
+  takeOverBusy,
+  takeOverError,
+  onTakeOver,
   onEdit,
   onDelete,
 }: {
@@ -373,6 +414,10 @@ function RuleRow({
   rule: Rule;
   fields: Field[];
   onToggle: (enabled: boolean) => void;
+  takeOverAllowed: boolean;
+  takeOverBusy: boolean;
+  takeOverError: string | null;
+  onTakeOver: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -426,6 +471,13 @@ function RuleRow({
           Delete
         </button>
       </div>
+      <OwnerFlag
+        rule={rule}
+        allowed={takeOverAllowed}
+        busy={takeOverBusy}
+        error={takeOverError}
+        onTakeOver={onTakeOver}
+      />
       {!rule.enabled && rule.failureStreak >= 10 && (
         <p className="mt-1 text-label text-warning-text">
           Auto-disabled after repeated failures — fix the actions and re-enable.
