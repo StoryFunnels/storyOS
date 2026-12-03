@@ -1,3 +1,4 @@
+import { clearDefaultWorkspace } from '../users/default-workspace.service';
 import {
   ConflictException,
   Inject,
@@ -419,6 +420,7 @@ export class GdprService {
     userFieldRefs: Awaited<ReturnType<GdprService['userFieldReferences']>>,
   ) {
     await tx.delete(memberships).where(eq(memberships.id, membershipId));
+    await clearDefaultWorkspace(tx, userId, workspaceId); // ticket #1400: their default can no longer be this workspace
     const grants = (await tx.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.userId, userId))).returning()).length;
     // #841 — skill shares naming this person, scoped to THIS workspace's skills.
     const skillSharesRemoved = (
