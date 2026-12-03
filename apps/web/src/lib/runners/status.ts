@@ -1,5 +1,5 @@
 import type { RunState, RunnerDto, RunnerHold, WakeDto } from './types';
-import { checkedAgo, clockTime, limitBrand, resumeWhen, shortDate, toolName } from './words';
+import { checkedAgo, clockTime, limitBrand, resumeMoment, shortDate, toolName } from './words';
 import type { TimeOpts } from './words';
 
 /**
@@ -52,10 +52,12 @@ export function describeRunner(r: RunnerDto, now: Date, o: TimeOpts = {}): Statu
  * (gold means an agent is acting). Times are the viewer's own clock.
  */
 export function describeHold(r: Pick<RunnerDto, 'chosen_tool' | 'tools'>, hold: RunnerHold, now: Date, o: TimeOpts = {}): StatusLine {
-  const at = hold.resumes_at ? resumeWhen(hold.resumes_at, now, o) : null;
+  const m = hold.resumes_at ? resumeMoment(hold.resumes_at, now, o) : null;
+  const at = m?.text ?? null;
   switch (hold.reason) {
     case 'limit_reached':
-      return { tone: 'limit', label: `Waiting for your ${limitBrand(r.chosen_tool, r.tools)} limit to reset${at ? ` at ${at}` : ''}` };
+      // "reset shortly", never "reset at shortly": a time reads "at 18:40", a passed moment names none.
+      return { tone: 'limit', label: `Waiting for your ${limitBrand(r.chosen_tool, r.tools)} limit to reset${m ? (m.past ? ` ${m.text}` : ` at ${m.text}`) : ''}` };
     case 'working_hours':
       return { tone: 'off', label: `Outside working hours${at ? `, resumes ${at}` : ''}` };
     case 'reserve':
@@ -151,20 +153,18 @@ export function describeRun(w: WakeDto, o: RunViewOpts = {}): RunLine {
       };
     case 'waiting_for_hours': {
       // Ticket #1137. Calm grey like the other waits: it is the person's own rule, not a fault and not the agent acting.
-      const at = s.until ? resumeWhen(s.until, o.now ?? new Date(), o) : null;
+      const at = s.until ? resumeMoment(s.until, o.now ?? new Date(), o).text : null;
       return { tone: 'off', label: `Outside working hours${at ? `, resumes ${at}` : ''}`, sub: base, action: null };
     }
     case 'waiting_for_reserve': {
-      const at = s.until ? resumeWhen(s.until, o.now ?? new Date(), o) : null;
+      const at = s.until ? resumeMoment(s.until, o.now ?? new Date(), o).text : null;
       return { tone: 'off', label: `Keeping your reserve${at ? `, resumes ${at}` : ''}`, sub: base, action: null };
     }
     case 'waiting_for_budget': {
       // Ticket #1248 / #1138. The AGENT's own monthly budget, not the Runner's limit. Calm grey like the other waits: a rule the
       // person set. No figures: the row carries which budget ran out and when it resets, never how much was used.
-      // A reset that has already passed must not read as a coming weekday ("Tue 00:00" for last Tuesday): the budget has reset, the
-      // run just has not been picked up yet, so say "shortly" and name no day.
-      const now = o.now ?? new Date();
-      const at = s.until ? (new Date(s.until).getTime() <= now.getTime() ? 'shortly' : resumeWhen(s.until, now, o)) : null;
+      // A reset that has already passed must not read as a coming weekday ("Tue 00:00" for last Tuesday): see `resumeMoment`.
+      const at = s.until ? resumeMoment(s.until, o.now ?? new Date(), o).text : null;
       const which = s.budget_metric === 'tokens' ? ' token' : s.budget_metric === 'runs' ? ' run' : '';
       return {
         tone: 'off',
