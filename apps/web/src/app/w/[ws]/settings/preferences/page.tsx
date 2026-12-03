@@ -9,6 +9,7 @@ import type { UserPreferences } from '@/lib/preferences';
 import { formatDate, formatDateTime, friendlyDateExample, DEFAULT_REGIONAL } from '@/lib/format';
 import { MenuSelect } from '@/components/ui/menu-select';
 import { Segmented } from '@/components/ui/segmented';
+import { DefaultWorkspaceSelect } from '@/components/settings/default-workspace-select';
 import { SettingsBox, SettingsPageBody, SettingsPageHeader, SettingsRow } from '@/components/settings/settings-chrome';
 
 const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
@@ -104,6 +105,9 @@ export default function PreferencesPage() {
               onChange={(v) => setRegional({ firstDayOfWeek: v as Regional['firstDayOfWeek'] })}
               className="max-w-none min-w-44"
             />
+          </SettingsRow>
+          <SettingsRow title="Default workspace" description="Opens when you go to the app root. Your choice is saved to your account.">
+            <DefaultWorkspaceSelect />
           </SettingsRow>
         </SettingsBox>
       </SettingsPageBody>
