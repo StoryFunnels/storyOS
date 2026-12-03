@@ -340,6 +340,22 @@ export class ImportService {
       return upsertIndex.get(matchKey(raw));
     };
 
+    /**
+     * ticket #1389 — an UPDATE through an import is a PATCH of each matched record, so an agent record the importer does not manage (not a
+     * workspace admin, not the person who hired it) is refused the same way. Asked once, for every record a row would update: the dry run
+     * reports it per row, and the commit refuses before it writes anything, for the same reason as #1352 above (updates are not compensated).
+     */
+    const notManaged = new Set(
+      upsert && onMatch === 'update'
+        ? await this.records.agentRecordsActorMayNotManage(
+            membership.workspaceId,
+            databaseId,
+            [...new Set(rows.map(matchFor).filter((m): m is string => typeof m === 'string'))],
+            actorId,
+          )
+        : [],
+    );
+
     if (dryRun) {
       const report = new DryRunBuilder();
       report.newFields = newFields;
@@ -375,8 +391,9 @@ export class ImportService {
         if (match) {
           if (onMatch === 'skip') { skipped++; return; }
           if (onMatch === 'update') {
-            if (updateRefusal) {
-              report.addWarning({ row: rowIndex + 2, column: '', message: `refused: ${updateRefusal}` });
+            const refusal = updateRefusal ?? (notManaged.has(match) ? RecordsService.AGENT_MANAGER_ONLY : null);
+            if (refusal) {
+              report.addWarning({ row: rowIndex + 2, column: '', message: `refused: ${refusal}` });
               refused++;
               return;
             }
@@ -489,6 +506,7 @@ export class ImportService {
         .filter(Boolean);
 
     if (updateRefusal && rows.some((r) => typeof matchFor(r) === 'string')) throw new ForbiddenException(updateRefusal);
+    if (notManaged.size > 0) throw new ForbiddenException(RecordsService.AGENT_MANAGER_ONLY); // ticket #1389
 
     // Commit: create new fields, then records in chunks, then links.
     const warnings: Warning[] = [];

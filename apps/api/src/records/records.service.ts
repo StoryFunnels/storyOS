@@ -3320,6 +3320,48 @@ export class RecordsService implements OnModuleInit {
   }
 
   /**
+   * ticket #1389 — who may change an agent that EXISTS: a workspace admin, or the person who hired the agent (its record's creator, the same
+   * "manager" `agent-identity.ts` resolves and the Runner assignment and wake-sources checks use). The Agents database is a system database
+   * and cannot be restricted, so every member reaches it with creator access; without this rule any member could rewrite another person's
+   * agent (its budget, scopes, model, tools, target databases, instructions, AI mode). Every field counts: an agent record IS the agent's
+   * settings, and a list of "settings fields" would drift the day a field is added. Creating an agent (hiring one) is unchanged.
+   *
+   * Keyed on the ACTOR, the person every write is attributed to: an agent's own credential writes as its manager, so an agent can reach
+   * only its own manager's agents (and is then held to `assertAgentSettingsWritable`). An anonymous write (a portal form) never may.
+   * Returns the ids in `recordIds` the actor may NOT change: empty when every one is allowed or the database is not the Agents database.
+   */
+  async agentRecordsActorMayNotManage(workspaceId: string, databaseId: string, recordIds: string[], actorId: string | null): Promise<string[]> {
+    if (recordIds.length === 0) return [];
+    const [db] = await this.db.select({ isSystem: databases.isSystem, systemKey: databases.systemKey }).from(databases).where(eq(databases.id, databaseId)).limit(1);
+    if (!db?.isSystem || db.systemKey !== 'agents') return [];
+    if (!actorId) return recordIds;
+    const [member] = await this.db
+      .select({ role: memberships.role, status: memberships.status })
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, actorId)))
+      .limit(1);
+    if (member?.status === 'active' && member.role === 'admin') return [];
+    const managed = new Set<string>();
+    for (const ids of chunk(recordIds, RecordsService.BULK_OP_CHUNK_SIZE)) {
+      const rows = await this.db
+        .select({ id: records.id })
+        .from(records)
+        .where(and(eq(records.databaseId, databaseId), inArray(records.id, ids), eq(records.createdBy, actorId)));
+      for (const r of rows) managed.add(r.id);
+    }
+    return recordIds.filter((id) => !managed.has(id));
+  }
+
+  /** ticket #1389 — the 403 a write gets when `agentRecordsActorMayNotManage` names one of its records. */
+  static readonly AGENT_MANAGER_ONLY = 'Only a workspace admin or the person who manages this agent can change its settings.';
+
+  /** ticket #1389 — refuse (403) a change to any agent record the actor does not manage. See `agentRecordsActorMayNotManage`. */
+  private async assertMayManageAgentRecords(workspaceId: string, databaseId: string, recordIds: string[], actorId: string | null): Promise<void> {
+    const refused = await this.agentRecordsActorMayNotManage(workspaceId, databaseId, recordIds, actorId);
+    if (refused.length > 0) throw new ForbiddenException(RecordsService.AGENT_MANAGER_ONLY);
+  }
+
+  /**
    * ticket #1338 / #1352 — the AGENT credential a write originated with, or null when it is a person's session or an internal build.
    * One resolution for both the create guard (assertAgentCreateWithinReach) and the update guard (assertAgentSettingsWritable), so
    * the two cannot drift. In order:
@@ -3817,6 +3859,7 @@ export class RecordsService implements OnModuleInit {
     membership?: Membership,
   ): Promise<ProjectedRecord> {
     await assertDatabaseInWorkspace(this.db, workspaceId, databaseId); // #1029
+    await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId); // ticket #1389
     await this.assertNotRuntimeOwned(databaseId, Object.keys(input));
     await this.assertAgentSettingsWritable(databaseId, Object.keys(input), source, input, true);
     await this.assertTriggerConditionWritable(databaseId, input, actorId, async () => {
@@ -4574,6 +4617,8 @@ export class RecordsService implements OnModuleInit {
     agentName?: string,
   ): Promise<ProjectedRecord> {
     await this.refuseIfAgentGated(workspaceId, databaseId, 'update', source, agentId, 'Restoring a version');
+    // ticket #1389: a restore rewrites the agent's settings to an old version, so it is held to the same "admin or manager" rule as a PATCH.
+    await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId);
     // #1180: a restore writes old values by field id, so it cannot be key-checked; an agent restoring an agent record could re-set Tools/Model.
     // ticket #1352: any agent-ORIGIN restore, whatever label the path writes under. The origin check is in-memory, so a person's restore costs nothing.
     if (source === 'agent' || this.originatingAgentCreator(source, agentId) !== null) {
@@ -4717,6 +4762,8 @@ export class RecordsService implements OnModuleInit {
     await this.getRow(databaseId, recordId);
     // #1104 — decided BEFORE the reposition below writes anything: a held drop must not move the card and then report "held".
     if (input.values && Object.keys(input.values).length > 0) {
+      // ticket #1389 — refused before the reposition writes anything, the same way a held drop is.
+      await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId);
       await this.holdIfAgentGated(workspaceId, databaseId, 'update', source, agentId, agentName, actorId, recordId, [input.values]);
     }
 
