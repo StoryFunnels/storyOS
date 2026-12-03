@@ -130,7 +130,10 @@ demoted or removed used to keep running with that person's old access, and is no
 **Taking a rule over makes you its owner**, so every action runs with your access from the next run. It is the
 fix for a rule that needs a new owner, and it works on any rule you are allowed to build. In the API it is
 `POST /workspaces/{ws}/databases/{db}/automations/{id}/take-over` (no body), and the MCP tool is
-`take_over_automation`; both return the rule, with `createdBy` set to you and the flag cleared.
+`take_over_automation`; both return the rule, with `createdBy` set to you and the flag cleared. In the app, open
+**Buttons & automations** from the database's menu: a rule that needs a new owner says so under its name, with the
+reason, and a **Take over** button beside it if you can build automations on that database. If the take-over is
+refused, the reason is shown under the button.
 
 You need what **creating** that rule would need: build automations on the rule's database (creator or admin), add
 records to every other database it writes into, and pass the run-time check for each of its actions as yourself.
