@@ -43,15 +43,18 @@ export default function Home() {
       router.replace('/login');
       return;
     }
-    const held = heldInviteToken(window.sessionStorage, Date.now());
-    if (verdict === 'authed' && (held || returnTo.current)) {
-      // #1302 / #1394 — a held invite, then a returnTo link, win without waiting for any list.
-      router.replace(postSignInDestination({ workspaceIds: [], held, returnTo: returnTo.current }));
+    if (verdict === 'authed' && returnTo.current) {
+      router.replace(returnTo.current);
       return;
     }
     if (workspaces.data && defaultSettled) {
+      // #1302 — a held invite wins over "no workspace yet" and over a default: that is where a new invited account used to be sent to create its own.
       router.replace(
-        postSignInDestination({ workspaceIds: workspaces.data.map((w) => w.id), held, defaultWorkspaceId: defaultWorkspace.data ?? null }),
+        postSignInDestination({
+          workspaceIds: workspaces.data.map((w) => w.id),
+          held: heldInviteToken(window.sessionStorage, Date.now()),
+          defaultWorkspaceId: defaultWorkspace.data ?? null,
+        }),
       );
     }
   }, [verdict, workspaces.data, defaultSettled, defaultWorkspace.data, router]);

@@ -122,22 +122,20 @@ export function resolveInviteToken(input: { queryToken: string | null; next: str
 // ---- the guard ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Where the app entry route sends a signed-in person. The order, first match wins (ticket #1400):
+ * Where the app entry route sends a signed-in person once their workspaces are known. First match wins (ticket #1400):
  *   1. a held invite: wins over everything, "no workspace yet" included: that case is exactly where a new invited account used to be
  *      sent to /new-workspace;
- *   2. a `returnTo` link (the link an email or Slack message carried);
- *   3. the person's default workspace, only when it is one of `workspaceIds` (a stale id, a workspace they left, is ignored);
- *   4. their first workspace;
- *   5. /new-workspace when they have none.
+ *   2. the person's default workspace, only when it is one of `workspaceIds` (a stale id, a workspace they left, is ignored);
+ *   3. their first workspace;
+ *   4. /new-workspace when they have none.
+ * A `returnTo` link is decided before this (app/page.tsx sends it without waiting for any list), as it was before #1400.
  */
 export function postSignInDestination(input: {
   workspaceIds: readonly string[];
   held: string | null;
-  returnTo?: string | null;
   defaultWorkspaceId?: string | null;
 }): string {
   if (input.held) return inviteJoinPath(input.held);
-  if (input.returnTo) return input.returnTo;
   if (input.defaultWorkspaceId && input.workspaceIds.includes(input.defaultWorkspaceId)) return `/w/${input.defaultWorkspaceId}`;
   const first = input.workspaceIds[0];
   return first ? `/w/${first}` : '/new-workspace';

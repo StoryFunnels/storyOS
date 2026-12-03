@@ -29,15 +29,20 @@ const WORKSPACES = [
 ];
 const IDS = WORKSPACES.map((w) => w.id);
 
-describe('postSignInDestination: invite, then returnTo, then default, then first', () => {
-  it('a held invite beats a returnTo, a default and the first workspace', () => {
-    expect(postSignInDestination({ workspaceIds: IDS, held: TOKEN, returnTo: '/r/abc', defaultWorkspaceId: B })).toBe(inviteJoinPath(TOKEN));
+describe('postSignInDestination: invite, then default, then first', () => {
+  it('a held invite beats a default and the first workspace', () => {
+    expect(postSignInDestination({ workspaceIds: IDS, held: TOKEN, defaultWorkspaceId: B })).toBe(inviteJoinPath(TOKEN));
   });
   it('a held invite wins with no workspaces at all', () => {
     expect(postSignInDestination({ workspaceIds: [], held: TOKEN })).toBe(inviteJoinPath(TOKEN));
   });
-  it('a returnTo beats the default and the first workspace', () => {
-    expect(postSignInDestination({ workspaceIds: IDS, held: null, returnTo: '/r/abc', defaultWorkspaceId: B })).toBe('/r/abc');
+  // A returnTo link is decided in app/page.tsx before any list is read, as before #1400: it must stay ahead of the default.
+  it('the entry route sends a returnTo link before it looks at the default', () => {
+    const home = readFileSync(fileURLToPath(new URL('../app/page.tsx', import.meta.url)), 'utf8');
+    const returnToAt = home.indexOf('router.replace(returnTo.current)');
+    const defaultAt = home.indexOf('defaultWorkspaceId:');
+    expect(returnToAt).toBeGreaterThan(-1);
+    expect(defaultAt).toBeGreaterThan(returnToAt);
   });
   it('the default (a member workspace) beats the first workspace', () => {
     expect(postSignInDestination({ workspaceIds: IDS, held: null, defaultWorkspaceId: C })).toBe(`/w/${C}`);

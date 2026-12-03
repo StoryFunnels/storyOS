@@ -400,9 +400,7 @@ describe('the token is never drawn or logged, and the join path never reaches cr
   });
   it('the entry route decides through postSignInDestination, so "no workspace yet" cannot bypass a held invite', () => {
     const home = code(read('app/page.tsx'));
-    // #1400: the held token is read once into `held` (heldInviteToken) and handed to every call, the list-waiting one included.
-    expect(home).toMatch(/const held = heldInviteToken\(/);
-    expect(home).toMatch(/postSignInDestination\(\{[^}]*\bheld\b[^}]*defaultWorkspaceId/);
+    expect(home).toMatch(/postSignInDestination\(\{[^}]*held: heldInviteToken/);
     expect(home).not.toMatch(/'\/new-workspace'/);
   });
   it('sign-up and sign-in pages hand an invite to the Join screen instead of drawing their generic form', () => {
