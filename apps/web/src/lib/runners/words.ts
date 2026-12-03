@@ -56,6 +56,16 @@ export function resumeWhen(iso: string | Date, now: Date, o: TimeOpts = {}): str
   return `${weekday} ${clockTime(at, o)}`;
 }
 
+/**
+ * The resume moment of a wait, for the label. An instant that is not after `now` has PASSED (a card left open, a status read a moment late):
+ * "Tue 00:00" would name a coming weekday for a moment that has gone, so a past instant is `shortly` with no day or time. One rule for every
+ * wait (budget, working hours, reserve, limit), so they cannot disagree.
+ */
+export function resumeMoment(iso: string | Date, now: Date, o: TimeOpts = {}): { past: boolean; text: string } {
+  if (new Date(iso).getTime() <= now.getTime()) return { past: true, text: 'shortly' };
+  return { past: false, text: resumeWhen(iso, now, o) };
+}
+
 /** "29 Oct". */
 export function shortDate(iso: string | Date, o: TimeOpts = {}): string {
   return new Intl.DateTimeFormat(o.locale ?? 'en-GB', { day: 'numeric', month: 'short', timeZone: o.timeZone }).format(new Date(iso));
