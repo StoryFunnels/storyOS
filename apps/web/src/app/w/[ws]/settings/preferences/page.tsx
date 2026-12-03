@@ -56,7 +56,7 @@ export default function PreferencesPage() {
 
   return (
     <div className="mx-auto max-w-3xl p-4 sm:p-8">
-      <SettingsPageHeader title="Preferences" lead="Only for you, on this browser" />
+      <SettingsPageHeader title="Preferences" lead="Only for you." />
 
       <SettingsPageBody>
         <SettingsBox>
