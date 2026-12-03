@@ -18,6 +18,7 @@ import { useBackLayer } from '@/lib/back-layers';
 import { notificationVerb } from '@/components/notification-verbs';
 import { UnreadDot, isUnreadRow, notificationActorClass, notificationRowStateClass } from '@/components/notification-unread';
 import { EmptyState } from '@/components/ui/empty-state';
+import { inboxQueryKeys } from '@/lib/inbox-queries';
 
 export type NotificationType =
   | 'assigned'
@@ -272,8 +273,7 @@ export function InboxPanel({ ws, onClose }: { ws: string; onClose: () => void })
   const rows = (list.data?.pages ?? []).flatMap((p) => p.data);
 
   const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: ['notifications', ws] });
-    void qc.invalidateQueries({ queryKey: ['unread', ws] });
+    for (const queryKey of inboxQueryKeys(ws)) void qc.invalidateQueries({ queryKey: [...queryKey] });
   };
 
   const markRead = useMutation({
