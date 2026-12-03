@@ -116,6 +116,27 @@ describe('the Preferences select', () => {
   it('is the labelled control the Preferences row hosts', () => {
     expect(render(null)).toContain('aria-label="Default workspace"');
   });
+  // Vera's polish note: before /me answered the box said "None (first workspace)", which reads as the person having no default.
+  it('while the saved value is loading it says Loading and is disabled, never None', () => {
+    const html = renderToStaticMarkup(createElement(DefaultWorkspaceSelectView, { workspaces: WORKSPACES, defaultId: null, status: 'loading', onChange: () => {} }));
+    expect(html).toContain('Loading…');
+    expect(html).not.toContain(NO_DEFAULT_LABEL);
+    expect(html).toMatch(/disabled/);
+    expect(html).toContain('aria-label="Default workspace"');
+  });
+  it('when the saved value could not be read it says so, disabled, never None', () => {
+    const html = renderToStaticMarkup(createElement(DefaultWorkspaceSelectView, { workspaces: WORKSPACES, defaultId: null, status: 'unavailable', onChange: () => {} }));
+    expect(html).toContain("Couldn&#x27;t load");
+    expect(html).not.toContain(NO_DEFAULT_LABEL);
+    expect(html).toMatch(/disabled/);
+  });
+  it('an answered /me with no default still reads None (an absent field is an answer)', () => {
+    expect(render(defaultWorkspaceIdOf({}))).toContain(NO_DEFAULT_LABEL);
+  });
+  it('the connected select shows Loading while either query is loading', () => {
+    const src = readFileSync(fileURLToPath(new URL('../components/settings/default-workspace-select.tsx', import.meta.url)), 'utf8');
+    expect(src).toMatch(/workspaces\.isLoading \|\| defaults\.isLoading \? 'loading'/);
+  });
 });
 
 describe('where it lives', () => {
