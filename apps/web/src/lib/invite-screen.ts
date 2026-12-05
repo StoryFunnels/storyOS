@@ -1,4 +1,4 @@
-import type { InviteDetails } from '@/lib/invite-api';
+import type { InviteDetails, JoinFailure } from '@/lib/invite-api';
 
 /**
  * Ticket #1302 — what the Join screen says, decided in one place from the invite details and who is signed in, so the screen, its
@@ -104,7 +104,7 @@ export function isUserAlreadyExists(error: { code?: string; status?: number; mes
 
 /** The sentence under a failed accept. A failure that means the invite is dead says so; the rest is a plain retry. */
 /** `not_found` after a valid read can be a race, so it never names the inviter (same rule as the not-found screen). */
-export function joinFailureMessage(failure: 'not_found' | 'expired' | 'revoked' | 'mismatch' | 'already_member' | 'other', inviter: string | null): string {
+export function joinFailureMessage(failure: JoinFailure, inviter: string | null): string {
   switch (failure) {
     case 'expired':
       return `This invite has expired. ${askFor(inviter)}`;
@@ -116,6 +116,9 @@ export function joinFailureMessage(failure: 'not_found' | 'expired' | 'revoked' 
       return 'This invite was sent to a different address.';
     case 'already_member':
       return 'You are already a member of this workspace.';
+    case 'unverified':
+      // Ticket #1402: the one refusal the person can fix themselves, so it says what to do instead of "try again".
+      return 'Verify your email address to join. Open the link in the verification email we sent you, or send a new one.';
     default:
       return 'Could not join the workspace. Try again.';
   }

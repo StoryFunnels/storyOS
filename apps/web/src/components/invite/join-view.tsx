@@ -146,7 +146,16 @@ export interface JoinViewProps {
   busy?: boolean;
   /** A sentence under the one-click button after a failed accept. */
   error?: string | null;
+  /** Ticket #1402: set when the accept was refused because the address is unverified; draws the resend control under the sentence. */
+  verification?: { state: 'idle' | 'sending' | 'sent' | 'failed'; onResend: () => void };
 }
+
+export const RESEND_COPY = {
+  idle: 'Send a new verification email',
+  sending: 'Sending…',
+  sent: 'Verification email sent. Open the link in it, then you will be brought back here.',
+  failed: 'Could not send the email. Try again.',
+} as const;
 
 export function JoinView({
   model,
@@ -156,6 +165,7 @@ export function JoinView({
   onSwitchAccount,
   busy = false,
   error = null,
+  verification,
 }: JoinViewProps) {
   switch (model.kind) {
     case 'loading':
@@ -247,6 +257,29 @@ export function JoinView({
               <p className="m-0 text-body text-error" role="alert">
                 {error}
               </p>
+            )}
+            {verification && (
+              <div className="flex flex-col gap-2" data-testid="invite-verify">
+                {verification.state === 'sent' && (
+                  <p className="m-0 text-body text-ink-secondary" role="status">
+                    {RESEND_COPY.sent}
+                  </p>
+                )}
+                {verification.state === 'failed' && (
+                  <p className="m-0 text-body text-error" role="alert">
+                    {RESEND_COPY.failed}
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="auth"
+                  disabled={verification.state === 'sending'}
+                  onClick={verification.onResend}
+                >
+                  {verification.state === 'sending' ? RESEND_COPY.sending : RESEND_COPY.idle}
+                </Button>
+              </div>
             )}
             <Button type="button" size="auth" disabled={busy} onClick={onJoin}>
               {busy ? 'Joining…' : model.action}

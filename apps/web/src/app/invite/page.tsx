@@ -13,12 +13,11 @@ import {
   clearHeldInviteToken,
   inviteGoogleCallbacks,
   inviteJoinPath,
-  inviteVerificationCallback,
   resetHrefForInvite,
   resolveInviteToken,
   stashInviteToken,
 } from '@/lib/invite-join';
-import { acceptInvite, fetchInviteDetails, joinWithToken } from '@/lib/invite-api';
+import { acceptInvite, fetchInviteDetails, joinWithToken, resendInviteVerification, signUpThroughInvite } from '@/lib/invite-api';
 import type { JoinFailure, JoinResult } from '@/lib/invite-api';
 import {
   NOT_FOUND_COPY,
@@ -71,6 +70,9 @@ function InviteJoin() {
   const [mode, setMode] = useState<'new' | 'existing'>('new');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Ticket #1402: the account exists but never proved this mailbox. The Join button stays; a resend sits beside the sentence.
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resend, setResend] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   // An error is drawn only after a submit attempt in the current mode (ticket #1302); a mode switch starts clean.
   const [submitted, setSubmitted] = useState(false);
   const cameFromGoogle = useRef(false);
@@ -121,14 +123,28 @@ function InviteJoin() {
       router.replace('/');
       return;
     }
+    setNeedsVerification(failure === 'unverified');
+    setResend('idle');
     setError(joinFailureMessage(failure, null));
     setBusy(false);
+  }
+
+  async function onResendVerification(email: string) {
+    if (!token) return;
+    setResend('sending');
+    const sent = await resendInviteVerification((body) => authClient.sendVerificationEmail(body), {
+      email,
+      origin: window.location.origin,
+      token,
+    });
+    setResend(sent ? 'sent' : 'failed');
   }
 
   async function onJoinClick() {
     if (!token) return;
     setBusy(true);
     setError(null);
+    setNeedsVerification(false);
     land(await acceptInvite(token));
   }
 
@@ -154,12 +170,13 @@ function InviteJoin() {
     if (!token) return;
     let authed = false;
     if (mode === 'new') {
-      const created = await authClient.signUp.email({
+      // The invite token rides on the body so the API creates this account already verified (ticket #1402).
+      const created = await signUpThroughInvite(authClient.signUp.email, {
         email,
         password,
         name,
-        // the verification email's link lands back here, signed in, still holding the invite
-        callbackURL: inviteVerificationCallback(window.location.origin, token),
+        origin: window.location.origin,
+        token,
       });
       if (!created.error) {
         posthog.capture('user_signed_up', {
@@ -238,6 +255,11 @@ function InviteJoin() {
       onSwitchAccount={() => void onSwitchAccount()}
       busy={busy}
       error={error}
+      verification={
+        needsVerification && model.kind === 'join_one_click'
+          ? { state: resend, onResend: () => void onResendVerification(model.invitedEmail) }
+          : undefined
+      }
       signedOutForm={
         model.kind === 'join_signed_out' ? (
           <SignedOutForm

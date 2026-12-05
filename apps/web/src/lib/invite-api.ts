@@ -1,4 +1,6 @@
+import { inviteSignUpBody } from '@storyos/schemas';
 import { API_URL, api } from '@/lib/api';
+import { inviteVerificationCallback } from '@/lib/invite-join';
 
 /**
  * Ticket #1302 — the three calls the Join screen makes. The first two are NOT in the generated SDK yet (they arrive with PR 1540's
@@ -53,17 +55,24 @@ export async function fetchInviteDetails(token: string, fetchImpl: typeof fetch 
 }
 
 /** What went wrong with an accept, from the API's stable error codes (PR 1540). */
-export type JoinFailure = 'not_found' | 'expired' | 'revoked' | 'mismatch' | 'already_member' | 'other';
+export type JoinFailure = 'not_found' | 'expired' | 'revoked' | 'mismatch' | 'already_member' | 'unverified' | 'other';
 
 export type JoinResult = { ok: true; workspaceId: string } | { ok: false; failure: JoinFailure };
 
-const CODES: Record<string, JoinFailure> = {
+/**
+ * Every coded refusal of `InvitesService.accept` (POST /invites/accept and POST /workspaces with `invite_token`), one entry each.
+ * `invite-codes.unit.test.ts` reads the API source and fails when the API raises a code this table lacks (ticket #1402: the unverified
+ * one was missing, so the sentence that says what to do showed as a generic failure).
+ */
+export const INVITE_ERROR_CODES: Record<string, JoinFailure> = {
   invite_not_found: 'not_found',
   invite_expired: 'expired',
   invite_revoked: 'revoked',
   invite_email_mismatch: 'mismatch',
+  invite_email_unverified: 'unverified',
   already_a_member: 'already_member',
 };
+const CODES = INVITE_ERROR_CODES;
 
 export function joinFailureFrom(error: unknown): JoinFailure {
   const code = (error as { error?: { code?: unknown } } | null)?.error?.code;
@@ -101,4 +110,44 @@ export function joinWithToken(token: string, client: JoinClient = defaultClient)
 /** Signed in as the invited address: the one click. */
 export function acceptInvite(token: string, client: JoinClient = defaultClient): Promise<JoinResult> {
   return attempt(() => client.POST('/api/v1/invites/accept' as never, { body: { token } } as never), 'workspace_id');
+}
+
+/**
+ * Ticket #1402 — the Join screen's sign-up. The invite token rides on the sign-up body (`inviteSignUpBody`), so the API creates the
+ * account already verified: the link was mailed to this address. `signUp` is `authClient.signUp.email`, injected so a test can see
+ * exactly what better-auth is handed. The page never calls better-auth's sign-up directly (a guard in `invite-signup.unit.test.ts`).
+ */
+export function signUpThroughInvite<R>(
+  signUp: (body: ReturnType<typeof inviteSignUpBody>) => Promise<R>,
+  input: { email: string; password: string; name: string; origin: string; token: string },
+): Promise<R> {
+  return signUp(
+    inviteSignUpBody(
+      {
+        email: input.email,
+        password: input.password,
+        name: input.name,
+        // the verification email's link lands back here, signed in, still holding the invite
+        callbackURL: inviteVerificationCallback(input.origin, input.token),
+      },
+      input.token,
+    ),
+  );
+}
+
+/**
+ * A new verification email for an account that was never verified, whose link lands back on the Join screen holding the invite.
+ * `send` is `authClient.sendVerificationEmail`. True when it was sent; a refusal or a request that throws (API down) is false, never
+ * an uncaught error, and the error itself (which can carry the request URL) is neither logged nor echoed.
+ */
+export async function resendInviteVerification(
+  send: (body: { email: string; callbackURL: string }) => Promise<{ error?: unknown }>,
+  input: { email: string; origin: string; token: string },
+): Promise<boolean> {
+  try {
+    const { error } = await send({ email: input.email, callbackURL: inviteVerificationCallback(input.origin, input.token) });
+    return !error;
+  } catch {
+    return false;
+  }
 }
