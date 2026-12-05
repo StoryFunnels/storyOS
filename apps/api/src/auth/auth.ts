@@ -14,6 +14,7 @@ import {
   oauthConsent,
 } from '../db/auth-schema';
 import type { EmailService } from '../mail/email.service';
+import { INVITE_SIGNUP_TOKEN_FIELD } from '@storyos/schemas';
 import { inviteTokenVouchesFor } from '../workspaces/invite-token';
 
 /**
@@ -85,7 +86,7 @@ export function createAuth(
             context?: { path?: string; body?: Record<string, unknown> } | null,
           ) => {
             if (context?.path !== '/sign-up/email' || !created?.email) return;
-            const vouched = await inviteTokenVouchesFor(db, context.body?.['invite_token'], created.email);
+            const vouched = await inviteTokenVouchesFor(db, context.body?.[INVITE_SIGNUP_TOKEN_FIELD], created.email);
             return vouched ? { data: { emailVerified: true } } : undefined;
           },
         },

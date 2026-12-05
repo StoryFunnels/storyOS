@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { JoinView, SignedOutForm } from './join-view';
-import { NOT_FOUND_COPY, joinModel } from '@/lib/invite-screen';
+import { JoinView, RESEND_COPY, SignedOutForm } from './join-view';
+import { NOT_FOUND_COPY, joinFailureMessage, joinModel } from '@/lib/invite-screen';
 import type { JoinModel } from '@/lib/invite-screen';
 import type { InviteDetails } from '@/lib/invite-api';
 
@@ -421,9 +421,9 @@ describe('the token is never drawn or logged, and the join path never reaches cr
   it('the Join page sends sign-up, Google and verification back to itself', () => {
     const page = code(read('app/invite/page.tsx'));
     expect(page).toMatch(/inviteGoogleCallbacks\(window\.location\.origin, token\)/);
-    expect(page).toMatch(
-      /callbackURL: inviteVerificationCallback\(window\.location\.origin, token\)/,
-    );
+    // The sign-up's verification callback is built inside signUpThroughInvite (invite-api.ts, ticket #1402) from this origin and token;
+    // invite-signup.unit.test.ts pins the value it produces.
+    expect(page).toMatch(/signUpThroughInvite\(authClient\.signUp\.email, \{[^}]*origin: window\.location\.origin,\s*token,/s);
     expect(page).toMatch(/land\(await joinWithToken\(token\)\)/);
   });
 });
@@ -443,5 +443,32 @@ describe('the joining state (#1302)', () => {
     expect(src).toMatch(/enabled: detailsQueryEnabled\(\{ token, joined \}\)/);
     expect(src).toMatch(/joined,\n\s*\}\);/);
     expect(src).toMatch(/setJoined\(true\);\n\s*clearHeldInviteToken/);
+  });
+});
+
+describe('the unverified refusal offers a resend (ticket #1402)', () => {
+  const oneClick = joinModel({ details: valid, session: { status: 'signed_in', email: 'new.hire@pinewood.example' } });
+  const msg = joinFailureMessage('unverified', null);
+  const at = (state: 'idle' | 'sending' | 'sent' | 'failed') =>
+    render(oneClick, true, { error: msg, verification: { state, onResend: () => undefined } });
+
+  it('draws the verify sentence and a button that sends a new verification email', () => {
+    const html = at('idle');
+    expect(text(html)).toContain('Verify your email address to join');
+    expect(html).toContain('data-testid="invite-verify"');
+    expect(text(html)).toContain(RESEND_COPY.idle);
+    // the Join button is still there: once verified, the same screen works
+    expect(text(html)).toContain('Join Pinewood Studio');
+  });
+  it('says so when it was sent, says so when it could not be, and disables the button while sending', () => {
+    expect(text(at('sent'))).toContain(RESEND_COPY.sent);
+    expect(text(at('failed'))).toContain(RESEND_COPY.failed);
+    expect(at('sending')).toMatch(/<button[^>]*disabled=""[^>]*>Sending…/);
+    expect(text(at('idle'))).not.toContain(RESEND_COPY.sent);
+  });
+  it('KEPT: any other failure draws no resend control', () => {
+    const html = render(oneClick, true, { error: joinFailureMessage('other', null) });
+    expect(html).not.toContain('data-testid="invite-verify"');
+    expect(text(html)).not.toContain(RESEND_COPY.idle);
   });
 });

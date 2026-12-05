@@ -7,6 +7,7 @@ import { DB } from '../src/db/db.module';
 import type { Db } from '../src/db/client';
 import { invites, user as users } from '../src/db/schema';
 import { EmailService } from '../src/mail/email.service';
+import { inviteSignUpBody } from '@storyos/schemas';
 
 /**
  * Ticket #1302 — an invited person joins the workspace they were invited to; they are never pushed into creating a new one, and
@@ -45,7 +46,11 @@ async function signUpAs(email: string, name = 'Invited Person', inviteToken?: st
   const res = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/sign-up/email',
-    payload: { email, password: PASSWORD, name, ...(inviteToken === undefined ? {} : { invite_token: inviteToken }) },
+    // The SAME builder the Join screen's sign-up uses (ticket #1402), so the body the web sends and the body the API reads cannot drift.
+    payload:
+      inviteToken === undefined
+        ? { email, password: PASSWORD, name }
+        : inviteSignUpBody({ email, password: PASSWORD, name, callbackURL: 'https://app.pinewood.example/invite' }, inviteToken),
   });
   expect(res.statusCode, res.body).toBe(200);
   return String(res.headers['set-auth-token']);
