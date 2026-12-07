@@ -92,6 +92,14 @@ import { BUDGET_FIELD_NAMES, budgetWriteProblem } from '../runners/agent-budget'
 import { WriteHeldForApprovalException } from '../common/write-held-for-approval.exception';
 import { currentActingAgent, isApprovedAgentWrite } from './agent-write-context';
 import { assertAgentCreateWithinReach } from '../agents/agent-create-reach';
+import {
+  AGENT_MANAGER_ONLY,
+  agentManagerOnlyMessage,
+  agentPackKind,
+  agentRecordsActorMayNotManage,
+  assertAgentLinkTargetsManaged,
+  assertMayManageAgentRecords,
+} from './agent-manager';
 import type { AgentCreator } from '../agents/agent-create-reach';
 // #434 — type only (erased at compile time): RecordsService does not take a
 // runtime dependency on CommentsService, so this can't create the module
@@ -2993,6 +3001,11 @@ export class RecordsService implements OnModuleInit {
     membership?: Membership,
   ): Promise<ProjectedRecord> {
     await this.refuseIfAgentGated(workspaceId, databaseId, 'create', source, agentId, 'Duplicating a record');
+    // ticket #1401 — a duplicated trigger is bound to the same agent (its link is copied below, bypassing writeLinks), so it is a new binding
+    // to that agent. (A duplicated AGENT is a new agent the copier manages, which stays open to anyone, as #1389 decided.)
+    if ((await agentPackKind(this.db, databaseId)) === 'agent_triggers') {
+      await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId);
+    }
     const src = await this.get(databaseId, recordId);
     const defs = await this.fieldDefs(databaseId);
     const SKIP = new Set([
@@ -3331,34 +3344,31 @@ export class RecordsService implements OnModuleInit {
    * Returns the ids in `recordIds` the actor may NOT change: empty when every one is allowed or the database is not the Agents database.
    */
   async agentRecordsActorMayNotManage(workspaceId: string, databaseId: string, recordIds: string[], actorId: string | null): Promise<string[]> {
-    if (recordIds.length === 0) return [];
-    const [db] = await this.db.select({ isSystem: databases.isSystem, systemKey: databases.systemKey }).from(databases).where(eq(databases.id, databaseId)).limit(1);
-    if (!db?.isSystem || db.systemKey !== 'agents') return [];
-    if (!actorId) return recordIds;
-    const [member] = await this.db
-      .select({ role: memberships.role, status: memberships.status })
-      .from(memberships)
-      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, actorId)))
-      .limit(1);
-    if (member?.status === 'active' && member.role === 'admin') return [];
-    const managed = new Set<string>();
-    for (const ids of chunk(recordIds, RecordsService.BULK_OP_CHUNK_SIZE)) {
-      const rows = await this.db
-        .select({ id: records.id })
-        .from(records)
-        .where(and(eq(records.databaseId, databaseId), inArray(records.id, ids), eq(records.createdBy, actorId)));
-      for (const r of rows) managed.add(r.id);
-    }
-    return recordIds.filter((id) => !managed.has(id));
+    // ticket #1401: the same rule now also covers the Agent Triggers database (a trigger bound to an agent is that agent's). See agent-manager.ts.
+    return agentRecordsActorMayNotManage(this.db, workspaceId, databaseId, recordIds, actorId);
   }
 
   /** ticket #1389 — the 403 a write gets when `agentRecordsActorMayNotManage` names one of its records. */
-  static readonly AGENT_MANAGER_ONLY = 'Only a workspace admin or the person who manages this agent can change its settings.';
+  static readonly AGENT_MANAGER_ONLY = AGENT_MANAGER_ONLY;
 
-  /** ticket #1389 — refuse (403) a change to any agent record the actor does not manage. See `agentRecordsActorMayNotManage`. */
-  private async assertMayManageAgentRecords(workspaceId: string, databaseId: string, recordIds: string[], actorId: string | null): Promise<void> {
-    const refused = await this.agentRecordsActorMayNotManage(workspaceId, databaseId, recordIds, actorId);
-    if (refused.length > 0) throw new ForbiddenException(RecordsService.AGENT_MANAGER_ONLY);
+  /** ticket #1401 — the 403 sentence for a refusal on this database: a change (the agent's settings, or its triggers) or a delete/restore. */
+  async agentManagerOnlyMessage(databaseId: string, op: 'change' | 'remove' = 'change'): Promise<string> {
+    return agentManagerOnlyMessage((await agentPackKind(this.db, databaseId)) ?? 'agents', op);
+  }
+
+  /**
+   * ticket #1389 / #1401 — refuse (403) a change, or a delete/restore (`op` 'remove'), of any agent or trigger record the actor does not
+   * manage. See `agentRecordsActorMayNotManage`.
+   */
+  private async assertMayManageAgentRecords(workspaceId: string, databaseId: string, recordIds: string[], actorId: string | null, op: 'change' | 'remove' = 'change'): Promise<void> {
+    await assertMayManageAgentRecords(this.db, workspaceId, databaseId, recordIds, actorId, op);
+  }
+
+  /** ticket #1401 — a write that LINKS a trigger and an agent binds them: the far side must be managed too. See agent-manager.ts. */
+  private async assertAgentLinkPlansManaged(workspaceId: string, databaseId: string, plans: LinkPlan[], actorId: string | null): Promise<void> {
+    for (const plan of plans) {
+      await assertAgentLinkTargetsManaged(this.db, workspaceId, databaseId, plan.targetDatabaseId, plan.targets.map((t) => t.id), actorId);
+    }
   }
 
   /**
@@ -3505,6 +3515,8 @@ export class RecordsService implements OnModuleInit {
     const linkPlans = await Promise.all(
       validated.map((v) => (v.links ? this.planLinks(databaseId, defs, v.links, options.membership) : Promise.resolve([]))),
     );
+    // ticket #1401 — creating a trigger bound to an agent (or an agent that takes a trigger over) needs that agent managed.
+    for (const plans of linkPlans) await this.assertAgentLinkPlansManaged(workspaceId, databaseId, plans, actorId);
     const positions = await keysAfter(await this.lastPosition(databaseId), inputs.length);
 
     // MN-130: when the title is a computed name, it's derived from each record's
@@ -3891,6 +3903,7 @@ export class RecordsService implements OnModuleInit {
     }
     // MN-080: resolved before the transaction — a bad target must not half-apply.
     const linkPlans = validated.links ? await this.planLinks(databaseId, defs, validated.links, membership) : [];
+    await this.assertAgentLinkPlansManaged(workspaceId, databaseId, linkPlans, actorId); // ticket #1401
     // #31: resolved OUTSIDE the transaction — a plan lookup must not hold a row
     // lock, and it cannot change mid-write. 0 ⇒ capture nothing (no plan is 0 since ticket #1385; Free is 14).
     const historyDays = await this.historyRetentionDays(workspaceId);
@@ -5001,6 +5014,8 @@ export class RecordsService implements OnModuleInit {
   ): Promise<{ deleted: true } | PendingApprovalResult> {
     await assertDatabaseInWorkspace(this.db, workspaceId, databaseId); // #1029
     await this.getRow(databaseId, recordId);
+    // ticket #1401 — an agent, or a trigger bound to one, is deleted only by an admin or the agent's manager. Before the gate: never stage a refused delete.
+    await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId, 'remove');
     const held = await this.checkDeleteGate(workspaceId, databaseId, [recordId], actorId, source);
     if (held) return held;
     await this.db.transaction(async (tx) => {
@@ -5196,6 +5211,8 @@ export class RecordsService implements OnModuleInit {
     // batchDelete's chunking (see its own doc above) is a transaction-size/
     // idempotency concern only; the record set doesn't need a second,
     // per-chunk check for correctness.
+    // ticket #1401 — the whole selection is refused (403) when it names an agent or a bound trigger the actor does not manage, before anything is deleted.
+    await this.assertMayManageAgentRecords(workspaceId, databaseId, recordIds, actorId, 'remove');
     if (!skipGate) {
       const held = await this.checkDeleteGate(workspaceId, databaseId, recordIds, actorId, source);
       if (held) return held;
@@ -5257,6 +5274,8 @@ export class RecordsService implements OnModuleInit {
     actorId: string,
     source: ChangeSource = 'human',
   ) {
+    // ticket #1401 — restoring an agent (or a trigger bound to one) brings it back to work: the same "admin or manager" rule as deleting it.
+    await this.assertMayManageAgentRecords(workspaceId, databaseId, recordIds, actorId, 'remove');
     const allIds: string[] = [];
     for (const batch of chunk(recordIds, RecordsService.BULK_OP_CHUNK_SIZE)) {
       const rows = await this.db.query.records.findMany({
@@ -5304,6 +5323,7 @@ export class RecordsService implements OnModuleInit {
       ),
     });
     if (!row) throw new NotFoundException('Record not found in trash');
+    await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId, 'remove'); // ticket #1401
     await this.db.transaction(async (tx) => {
       await tx.update(records).set({ deletedAt: null }).where(eq(records.id, recordId));
       await tx.insert(activityEvents).values({

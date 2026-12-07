@@ -21,6 +21,7 @@ import type { Membership } from '../workspaces/workspace-access.guard';
 import { isComparableType } from './auto-link';
 import { DomainEventsService } from '../events/domain-events.service';
 import { AccessService } from '../access/access.service';
+import { assertAgentLinkTargetsManaged, assertMayManageAgentRecords } from '../records/agent-manager';
 
 /** Persisted auto-link config (on relations.autoLink) — field ids, resolved at save. */
 export interface StoredAutoLink {
@@ -598,6 +599,23 @@ export class RelationsService implements OnModuleInit {
     return targets;
   }
 
+  /**
+   * ticket #1401 — the Links API writes record_links directly, past RecordsService, so the "admin or the agent's manager" rule is asked
+   * here too: the record whose field changes (an agent, or a trigger bound to one), and, for a link between a trigger and an agent, the
+   * record on the far side (see agent-manager.ts). Every other database answers at once with no further lookup.
+   */
+  private async assertAgentLinkManaged(
+    workspaceId: string,
+    databaseId: string,
+    recordId: string,
+    targetDatabaseId: string,
+    targetIds: string[],
+    actorId: string | null,
+  ): Promise<void> {
+    await assertMayManageAgentRecords(this.db, workspaceId, databaseId, [recordId], actorId, 'change');
+    await assertAgentLinkTargetsManaged(this.db, workspaceId, databaseId, targetDatabaseId, targetIds, actorId);
+  }
+
   async addLinks(
     workspaceId: string,
     databaseId: string,
@@ -610,6 +628,7 @@ export class RelationsService implements OnModuleInit {
   ) {
     const ctx = await this.resolveLinkContext(databaseId, recordId, fieldId);
     if (membership) await this.assertTargetAccess(membership, ctx.targetDatabaseId);
+    await this.assertAgentLinkManaged(workspaceId, databaseId, ctx.record.id, ctx.targetDatabaseId, targetIds, actorId); // ticket #1401
     const targets = await this.loadTargets(ctx.targetDatabaseId, targetIds);
 
     if (ctx.relation.cardinality === 'one_to_many' && ctx.side === 'a') {
@@ -687,6 +706,7 @@ export class RelationsService implements OnModuleInit {
   ) {
     const ctx = await this.resolveLinkContext(databaseId, recordId, fieldId);
     if (targetIds.length && membership) await this.assertTargetAccess(membership, ctx.targetDatabaseId);
+    await this.assertAgentLinkManaged(workspaceId, databaseId, ctx.record.id, ctx.targetDatabaseId, targetIds, actorId); // ticket #1401
     if (ctx.relation.cardinality === 'one_to_many' && ctx.side === 'a' && targetIds.length > 1) {
       throw new ConflictException('This record can link to only one target (one-to-many)');
     }
@@ -810,6 +830,7 @@ export class RelationsService implements OnModuleInit {
   ) {
     const ctx = await this.resolveLinkContext(databaseId, recordId, fieldId);
     if (membership) await this.assertTargetAccess(membership, ctx.targetDatabaseId);
+    await this.assertAgentLinkManaged(workspaceId, databaseId, ctx.record.id, ctx.targetDatabaseId, targetIds, actorId); // ticket #1401
     // #1178 — after the field, record and target access are resolved, before any link is removed: the agent's own `delete` policy holds
     // a run credential's removal (202). Link rows are removed for good (no trash), so it is held like a delete.
     await this.agentDeletes.holdIfAgentPolicy({

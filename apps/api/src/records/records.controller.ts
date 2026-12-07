@@ -321,9 +321,10 @@ export class RecordsController {
       if (refusal) throw new ForbiddenException(refusal);
     }
     // ticket #1389 — the same reason, for a person: an agent record the caller does not manage is refused here, not one failure line later.
-    if (body.op === 'update') {
-      const refused = await this.recordsService.agentRecordsActorMayNotManage(req.membership.workspaceId, databaseId, body.record_ids, req.user.id);
-      if (refused.length > 0) throw new ForbiddenException(RecordsService.AGENT_MANAGER_ONLY);
+    // ticket #1401 — and a trigger bound to such an agent (update), and an agent or bound trigger in a delete job.
+    const refused = await this.recordsService.agentRecordsActorMayNotManage(req.membership.workspaceId, databaseId, body.record_ids, req.user.id);
+    if (refused.length > 0) {
+      throw new ForbiddenException(body.op === 'delete' ? await this.recordsService.agentManagerOnlyMessage(databaseId, 'remove') : await this.recordsService.agentManagerOnlyMessage(databaseId));
     }
     // #1070 — the worker writes later, without the caller; check link targets now.
     if (body.op === 'update' && body.values) {
