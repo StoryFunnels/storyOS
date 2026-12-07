@@ -20,7 +20,12 @@ The page walks you through three steps: **Connect GitHub**, **Choose repositorie
 inspect** (run the first sync and open the generated GitHub space). There are two ways to connect:
 
 - **The GitHub App.** Connect an installation. StoryOS then posts a backlink comment on linked pull
-  requests and lets you pick which repositories it watches, with no personal token.
+  requests and lets you pick which repositories it watches, with no personal token. Only a workspace
+  admin can connect it. StoryOS takes the installation from GitHub, for the GitHub account that
+  authorised the connection, and not from the address, so you can only connect an installation that
+  account can reach. The link GitHub sends you back to works once, for the person who started the
+  connection, and only for about ten minutes: if it says it was already used, or is refused, start
+  **Connect** again from the page.
 - **A personal access token.** Paste a token (read access to the repositories) and list the
   repositories, one `owner/name` per line.
 
