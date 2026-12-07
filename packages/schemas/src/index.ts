@@ -24,6 +24,7 @@ export * from './views';
 export * from './form-visibility';
 export * from './access';
 export * from './validation-rules';
+export * from './time-off';
 export * from './record-templates';
 
 /**

@@ -36,6 +36,7 @@ import {
   session,
   skillMembers,
   skills,
+  timeOffBookings,
   user,
   userPreferences,
   workspaceFiles,
@@ -344,6 +345,10 @@ export class GdprService {
     // Members database or this person's row doesn't exist.
     const membersRow = await this.membersDb.getOwnRowForExport(workspaceId, userId);
 
+    // Time off (ticket #1403) — a person's days away are their personal data.
+    const ownTimeOff = and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId));
+    const timeOffRows = await this.db.select().from(timeOffBookings).where(ownTimeOff);
+
     return {
       schema: 'storyos.gdpr.export/1',
       workspace_id: workspaceId,
@@ -388,6 +393,9 @@ export class GdprService {
       uploaded_files: uploadedFiles,
       user_field_references: userFieldRefs,
       members_row: membersRow,
+      time_off: {
+        bookings: timeOffRows.map((b) => ({ id: b.id, kind: b.kind, start: b.startDate, end: b.endDate, pairs: b.pairs, created_at: b.createdAt })),
+      },
     };
   }
 
@@ -434,6 +442,8 @@ export class GdprService {
     const viewerStateRows = (await tx.delete(viewerState).where(and(eq(viewerState.workspaceId, workspaceId), eq(viewerState.userId, userId))).returning({ k: viewerState.kind })).length;
     const watching = (await tx.delete(recordWatchers).where(and(eq(recordWatchers.workspaceId, workspaceId), eq(recordWatchers.userId, userId))).returning({ id: recordWatchers.id })).length;
     const notifs = (await tx.delete(notifications).where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId))).returning()).length;
+    // Time off (ticket #1403) — their days away in THIS workspace.
+    const timeOff = (await tx.delete(timeOffBookings).where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId))).returning({ id: timeOffBookings.id })).length;
     const userFieldsCleared = await this.clearUserFieldReferences(tx, userFieldRefs, userId);
     const tokens = await this.anonymiseTokens(tx, and(eq(apiTokens.userId, userId), eq(apiTokens.workspaceId, workspaceId)));
     await this.anonymiseRunners(tx, and(eq(runners.userId, userId), eq(runners.workspaceId, workspaceId)), and(eq(runnerPairingCodes.userId, userId), eq(runnerPairingCodes.workspaceId, workspaceId)));
@@ -446,6 +456,7 @@ export class GdprService {
         viewer_state: viewerStateRows,
         record_watchers: watching,
         notifications: notifs,
+        time_off_bookings: timeOff,
         user_field_references: userFieldsCleared,
       },
       tokens,

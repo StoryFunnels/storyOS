@@ -4,6 +4,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -3384,5 +3385,35 @@ export const agentWakes = pgTable(
     index('agent_wakes_claim_idx').on(t.workspaceId, t.status, t.notBefore),
     index('agent_wakes_runner_idx').on(t.runnerId, t.status),
     index('agent_wakes_lease_idx').on(t.status, t.leaseExpiresAt),
+  ],
+);
+
+/**
+ * Time off (ticket #1403) — one member's booking on the team calendar: a vacation (a range of days) or a swap (days off, each
+ * worked back on another day). Only its owner writes it (TimeOffService); every member of the workspace reads it. The whole
+ * feature is off until the workspace's admin turns it on (`workspaces.settings.time_off`, Settings > General).
+ */
+export const timeOffBookings = pgTable(
+  'time_off_bookings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    /** `vacation` | `swap`. */
+    kind: text('kind').notNull(),
+    /** A vacation's first and last day; a swap's earliest and latest day, off or worked — so one range query finds both. */
+    startDate: date('start_date', { mode: 'string' }).notNull(),
+    endDate: date('end_date', { mode: 'string' }).notNull(),
+    /** A swap's pairs, `[{ off, work }]` (validated by timeOffBookingInputSchema); null for a vacation. */
+    pairs: jsonb('pairs').$type<Array<{ off: string; work: string }>>(),
+    ...timestamps,
+  },
+  (t) => [
+    index('time_off_bookings_workspace_idx').on(t.workspaceId, t.startDate),
+    check('time_off_bookings_kind_valid', sql`${t.kind} IN ('vacation', 'swap')`),
+    check('time_off_bookings_range_valid', sql`${t.endDate} >= ${t.startDate}`),
+    check('time_off_bookings_pairs_match_kind', sql`(${t.kind} = 'swap') = (${t.pairs} IS NOT NULL)`),
   ],
 );

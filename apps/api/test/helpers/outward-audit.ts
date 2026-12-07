@@ -59,6 +59,7 @@ export function mechanismOf(m: RouteMeta): Mechanism | null {
 
 /** Keyed `METHOD /path` exactly as the controllers register it (no /api/v1 prefix). */
 export const EXPLICIT: Record<string, ExplicitEntry> = {
+  'DELETE /workspaces/:ws/time-off/bookings/:booking': { verdict: 'internal', why: "writes the caller's OWN time off (another member's booking reads as not found); nothing leaves StoryOS" },
   'GET /': { verdict: 'public', why: 'liveness / build info' },
   'GET /build-info': { verdict: 'public', why: 'liveness / build info' },
   'GET /healthz': { verdict: 'public', why: 'liveness' },
@@ -66,6 +67,7 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'GET /me': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'GET /auth/providers': { verdict: 'public', why: 'public auth-provider list' },
   'GET /oauth/consent': { verdict: 'self_guarded', why: 'consent is a person approving a client: session only' },
+  'GET /workspaces/:ws/time-off': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'POST /oauth/consent': { verdict: 'self_guarded', why: 'consent is a person approving a client: session only' },
   'GET /workspaces': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'GET /workspaces/:ws': { verdict: 'internal', why: 'read: returns data to the caller only' },
@@ -81,6 +83,7 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'GET /workspaces/:ws/databases': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'GET /workspaces/:ws/databases/:db': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'GET /workspaces/:ws/databases/:db/fields/:field/personal-collection-view': { verdict: 'internal', why: 'read: returns data to the caller only' },
+  'POST /workspaces/:ws/time-off/bookings': { verdict: 'internal', why: "writes the caller's OWN time off (another member's booking reads as not found); nothing leaves StoryOS" },
   'PUT /workspaces/:ws/databases/:db/fields/:field/personal-collection-view': { verdict: 'internal', why: 'changes StoryOS data the owner may already change; nothing leaves StoryOS' },
   'DELETE /workspaces/:ws/databases/:db/fields/:field/personal-collection-view': { verdict: 'internal', why: 'changes StoryOS data the owner may already change; nothing leaves StoryOS' },
   'GET /workspaces/:ws/workflow-nomination': { verdict: 'internal', why: 'read: returns data to the caller only' },
@@ -271,6 +274,7 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'POST /public/forms/:token': { verdict: 'public', why: 'public form: the form token is the credential; inbound only' },
   'GET /public/forms/:token/relations/:fieldId': { verdict: 'public', why: 'public form: the form token is the credential; inbound only' },
   'POST /public/forms/:token/relations/:fieldId': { verdict: 'public', why: 'public form: the form token is the credential; inbound only' },
+  'PUT /workspaces/:ws/time-off/bookings/:booking': { verdict: 'internal', why: "writes the caller's OWN time off (another member's booking reads as not found); nothing leaves StoryOS" },
 };
 
 /**
@@ -316,6 +320,7 @@ export const OWN_STATE_DELETE_ROUTES: Record<string, string> = {
   'DELETE /me/tokens/:token': 'refused inside the handler for a credential (assertSession): only a signed-in session may manage tokens',
   'DELETE /workspaces/:ws/runners/pairing-codes/:id': 'refused inside the handler for a credential (assertPerson): session only',
   'DELETE /workspaces/:ws/runners/:id': 'refused inside the handler for a credential (assertPerson): session only',
+  'DELETE /workspaces/:ws/time-off/bookings/:booking': "removes only the caller's OWN time-off booking (the service 404s anyone else's): no shared content is lost",
 };
 
 /** The route table's own words for "this can delete": the DELETE method, or delete/remove/purge/unlink in the path or the handler name. */
