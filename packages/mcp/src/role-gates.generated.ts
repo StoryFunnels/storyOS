@@ -54,6 +54,7 @@ export const TOOL_MIN_ROLE: Record<string, 'member' | 'admin'> = {
   rotate_portal_recipient: 'admin',
   run_agent: 'admin',
   setup_agents: 'admin',
+  time_off: 'member',
   uninstall_pack: 'admin',
   update_folder: 'member',
   update_skill: 'member',
