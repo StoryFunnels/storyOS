@@ -45,7 +45,7 @@ is the whole contract. Details for each line follow below.
    everything from Linear, and is refused while another sync is running.
 
    **Import starts the run and comes back at once; it does not wait for it to finish.** The button reads
-   *Importing…* for as long as the run goes, with the time since it started and, while it runs, which team it is on
+   *Importing…* for as long as the run goes, with the time since it started and, when it reports one, which team it is on
    (for example "Team 2 of 5"). The page follows the run, so reloading it or coming back later still shows it.
    When it ends the page shows the result (issues, cycles, projects, new comments, how many left scope and how many
    descriptions were flagged) or the error. Pressing Import while a run is going does not start a second one and does
