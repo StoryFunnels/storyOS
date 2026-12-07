@@ -123,7 +123,9 @@ describe('the skill-sharing toggle moved from General to Agent rules (AC4)', () 
     const general = read('../app/w/[ws]/settings/general/page.tsx');
     expect(general).not.toContain('Let AI share skills');
     expect(general).not.toContain('agents_may_publish_skills');
-    expect(general).not.toContain('<Switch');
+    // Ticket #1404 (Time off) — this said "no <Switch at all", a proxy: General now has the Time off switch. What #1187 moved out is
+    // the skill-sharing switch, so check for its hook rather than for any switch.
+    expect(general).not.toContain('useSkillSharing');
   });
   it('the setting is the same one, written once: only an explicit false turns it off', () => {
     expect(skillSharingOn(undefined)).toBe(true);

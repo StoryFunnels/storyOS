@@ -2,7 +2,7 @@
 process.env.TZ = 'America/Los_Angeles';
 
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_REGIONAL, formatAge, formatDate, formatDateTime, formatDayLabel, formatLongDate, type Regional } from './format';
+import { DEFAULT_REGIONAL, formatAge, formatDate, formatDateTime, formatDayLabel, formatLongDate, type DayLabelStyle, type Regional } from './format';
 
 const NOW = new Date(2026, 9, 21, 12, 0); // Wed 21 Oct 2026, noon local
 const sys: Regional = DEFAULT_REGIONAL;
@@ -107,6 +107,34 @@ describe('one formatter for every surface (ticket #1275 item 5)', () => {
   it('a UTC date stays the day it names west of UTC (a timeline bucket would read as the day before)', () => {
     expect(formatDayLabel(new Date(Date.UTC(2026, 10, 1)), 'month', { utc: true, locale: 'en-US' })).toBe('Nov');
     expect(formatDayLabel(new Date(Date.UTC(2026, 10, 1)), 'monthDay', { utc: true, locale: 'en-US' })).toBe('Nov 1');
+  });
+
+  // Time off (ticket #1404) — the calendar labels 546 days a render, so a label must be cheap; whatever makes it cheap must not
+  // change a single string. Reference: the locale date API called directly, the way this function wrote every label before.
+  it('a label is the string the locale date API writes, whatever style, locale and zone came before it', () => {
+    const STYLES: Record<string, Intl.DateTimeFormatOptions> = {
+      monthDay: { month: 'short', day: 'numeric' },
+      monthDayYear: { month: 'short', day: 'numeric', year: 'numeric' },
+      monthYear: { month: 'short', year: 'numeric' },
+      monthYearLong: { month: 'long', year: 'numeric' },
+      month: { month: 'short' },
+      weekdayShort: { weekday: 'short' },
+      full: { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' },
+    };
+    // Midnight UTC on the 1st is the day before here (Los Angeles): `utc` decides which month and weekday the label names.
+    const dates = [new Date(Date.UTC(2026, 10, 1)), new Date(2026, 11, 31, 23, 30), new Date(Date.UTC(2027, 1, 28, 12)), new Date(2026, 0, 1)];
+    for (const d of dates)
+      for (const locale of [undefined, 'en-GB', 'en-US', 'uk-UA', 'de-DE', 'ja-JP'])
+        for (const [style, opts] of Object.entries(STYLES))
+          for (const utc of [false, true])
+            expect(formatDayLabel(d, style as DayLabelStyle, { locale, utc }), `${d.toISOString()} ${style} ${locale} utc=${utc}`).toBe(
+              d.toLocaleDateString(locale, { ...opts, ...(utc ? { timeZone: 'UTC' } : {}) }),
+            );
+    // The calendar's own words, unchanged: "Sun 1 Nov" in UTC, "Sat 31 Oct" on this clock.
+    const first = new Date(Date.UTC(2026, 10, 1));
+    expect(`${formatDayLabel(first, 'weekdayShort', { utc: true, locale: 'en-GB' })} ${formatDayLabel(first, 'month', { utc: true, locale: 'en-GB' })}`).toBe('Sun Nov');
+    expect(`${formatDayLabel(first, 'weekdayShort', { locale: 'en-GB' })} ${formatDayLabel(first, 'month', { locale: 'en-GB' })}`).toBe('Sat Oct');
+    expect(formatDayLabel(new Date(Number.NaN), 'monthDay', { locale: 'en-GB' })).toBe('Invalid Date');
   });
 
   it('an age is relative inside a day and the shared date words past it, never a bare "12d"', () => {

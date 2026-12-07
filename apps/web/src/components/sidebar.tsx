@@ -12,7 +12,7 @@ import { dropEdge, dropGroupId, holdUnderPointer } from '@/lib/space-drag';
 import { spaceHeaderClass } from '@/lib/space-header-class';
 import { atLeast } from '@/lib/access';
 import { EXPAND_SPACE_EVENT, spaceCollapseKey } from '@/lib/pack-landing';
-import { ChevronRight, PanelLeftClose, PanelLeftOpen, ChevronsDownUp, ChevronsUpDown, Database, Eye, EyeOff, FileText, Folder as FolderIcon, Home, Inbox, MoreHorizontal, Plus, Search, Settings, Star, UserRound, X} from 'lucide-react';
+import { CalendarDays, ChevronRight, PanelLeftClose, PanelLeftOpen, ChevronsDownUp, ChevronsUpDown, Database, Eye, EyeOff, FileText, Folder as FolderIcon, Home, Inbox, MoreHorizontal, Plus, Search, Settings, Star, UserRound, X} from 'lucide-react';
 import { VIEW_ICON } from '@/components/views/view-tab';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -393,6 +393,7 @@ export function Sidebar({ onCloseMobile }: { onCloseMobile?: () => void } = {}) 
     <SidebarRail
       ws={ws}
       workspaceName={workspace.data?.name}
+      timeOff={workspace.data?.settings?.time_off === true && workspace.data?.role !== 'guest'}
       unreadCount={unread.data ?? 0}
       onOpenInbox={() => setInboxOpen(true)}
       panelHidden={panelHidden}
@@ -718,6 +719,7 @@ function SidebarResizeHandle({
 function SidebarRail({
   ws,
   workspaceName,
+  timeOff,
   unreadCount,
   onOpenInbox,
   panelHidden,
@@ -725,6 +727,8 @@ function SidebarRail({
 }: {
   ws: string;
   workspaceName?: string;
+  /** Ticket #1404 — the workspace's admin turned Time off on and the person is on its calendar (not a guest). */
+  timeOff: boolean;
   unreadCount: number;
   onOpenInbox: () => void;
   panelHidden: boolean;
@@ -763,6 +767,11 @@ function SidebarRail({
       <RailLink href={`/w/${ws}/me`} title="My Work" active={isMyWork}>
         <UserRound className="h-[17px] w-[17px]" />
       </RailLink>
+      {timeOff && (
+        <RailLink href={`/w/${ws}/time-off`} title="Time off" active={pathname === `/w/${ws}/time-off`}>
+          <CalendarDays className="h-[17px] w-[17px]" />
+        </RailLink>
+      )}
       <div className="flex-1" />
       {/* Ticket #1185 — the gear is a link, one click to /settings. It opened a menu (#570) and Settings was the second click; every
           entry that menu held is now in the Settings nav, and Keyboard shortcuts and Sign out are in the account menu below. */}
