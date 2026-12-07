@@ -345,6 +345,8 @@ export class ImportService {
      * workspace admin, not the person who hired it) is refused the same way. Asked once, for every record a row would update: the dry run
      * reports it per row, and the commit refuses before it writes anything, for the same reason as #1352 above (updates are not compensated).
      */
+    // ticket #1401 — on the Agent Triggers database the refusal is about the agent's triggers, so it says so.
+    const notManagedMessage = await this.records.agentManagerOnlyMessage(databaseId);
     const notManaged = new Set(
       upsert && onMatch === 'update'
         ? await this.records.agentRecordsActorMayNotManage(
@@ -391,7 +393,7 @@ export class ImportService {
         if (match) {
           if (onMatch === 'skip') { skipped++; return; }
           if (onMatch === 'update') {
-            const refusal = updateRefusal ?? (notManaged.has(match) ? RecordsService.AGENT_MANAGER_ONLY : null);
+            const refusal = updateRefusal ?? (notManaged.has(match) ? notManagedMessage : null);
             if (refusal) {
               report.addWarning({ row: rowIndex + 2, column: '', message: `refused: ${refusal}` });
               refused++;
@@ -506,7 +508,7 @@ export class ImportService {
         .filter(Boolean);
 
     if (updateRefusal && rows.some((r) => typeof matchFor(r) === 'string')) throw new ForbiddenException(updateRefusal);
-    if (notManaged.size > 0) throw new ForbiddenException(RecordsService.AGENT_MANAGER_ONLY); // ticket #1389
+    if (notManaged.size > 0) throw new ForbiddenException(notManagedMessage); // ticket #1389
 
     // Commit: create new fields, then records in chunks, then links.
     const warnings: Warning[] = [];
