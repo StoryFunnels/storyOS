@@ -44,6 +44,16 @@ is the whole contract. Details for each line follow below.
 4. Choose what to bring over (see *What an import brings over* below), then hit **Import**. Re-run any time to pick up changes made in Linear since. A manual Import reads
    everything from Linear, and is refused while another sync is running.
 
+   **Import starts the run and comes back at once; it does not wait for it to finish.** The button reads
+   *Importing…* for as long as the run goes, with the time since it started and, while it runs, which team it is on
+   (for example "Team 2 of 5"). The page follows the run, so reloading it or coming back later still shows it.
+   When it ends the page shows the result (issues, cycles, projects, new comments, how many left scope and how many
+   descriptions were flagged) or the error. Pressing Import while a run is going does not start a second one and does
+   not show an error: the page follows the run already under way. A run that is no longer alive frees its lock within
+   10 minutes, and a long run that is alive keeps it however long it takes. Over the API, `POST .../integrations/linear/sync`
+   answers `202` with `started_at`, and the outcome is read from `GET .../integrations/linear` (`sync.running`, then
+   `last_success_at` and `last_run`, or `last_error`).
+
 ### What an import brings over
 
 Two choices, made before the first import, saved with the Linear settings and followed by the scheduled mirror:
