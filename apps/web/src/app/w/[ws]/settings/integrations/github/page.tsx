@@ -12,12 +12,14 @@ import { IntegrationSetupGuide } from '@/components/integration-setup-guide';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { MenuSelect } from '@/components/ui/menu-select';
 import { SetupDisclosure } from '@/components/settings/setup-disclosure';
 import { AdvancedSection, SettingsBox, SettingsRow } from '@/components/settings/settings-chrome';
 import { GithubUntracked } from '@/components/settings/github-untracked';
 import { GithubLinkDatabases } from '@/components/settings/github-link-databases';
 import { linkSaveBody, type LinkDatabaseOption } from '@/lib/github-link-databases';
 import { trackRequestBody } from '@/lib/github-untracked';
+import { CODE_FONT_OPTIONS, CODE_THEME_OPTIONS, MERGE_STRATEGY_OPTIONS } from '@/lib/settings-menu-options';
 import { ProviderConnectionCard, ProviderPageHeader } from '@/components/settings/provider-card';
 
 interface GithubConfig {
@@ -454,9 +456,6 @@ function ReviewSettingsSection({ ws }: { ws: string }) {
   const s = settings.data;
   if (!s) return null;
 
-  const SELECT =
-    'h-8 rounded-[var(--radius-control)] border border-border-default bg-card px-2 text-body text-ink';
-
   return (
     <div className="mt-5" data-testid="github-review-settings">
       <AdvancedSection title="Code and reviews" summary="review notifications and code display, for the whole workspace">
@@ -481,39 +480,33 @@ function ReviewSettingsSection({ ws }: { ws: string }) {
         </SettingsRow>
 
         <SettingsRow title="Default merge strategy">
-          <select
+          <MenuSelect
+            label="Default merge strategy"
             value={s.default_merge_strategy}
-            onChange={(e) => save.mutate({ default_merge_strategy: e.target.value as ReviewSettings['default_merge_strategy'] })}
-            className={SELECT}
-          >
-            <option value="squash">Squash and merge</option>
-            <option value="merge">Create a merge commit</option>
-            <option value="rebase">Rebase and merge</option>
-          </select>
+            onChange={(v) => save.mutate({ default_merge_strategy: v as ReviewSettings['default_merge_strategy'] })}
+            options={MERGE_STRATEGY_OPTIONS}
+            className="max-w-none"
+          />
         </SettingsRow>
 
         <SettingsRow title="Code theme" description="How diffs look on records">
-          <select
+          <MenuSelect
+            label="Code theme"
             value={s.code_theme}
-            onChange={(e) => save.mutate({ code_theme: e.target.value as ReviewSettings['code_theme'] })}
-            className={SELECT}
-          >
-            <option value="auto">Match system</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
+            onChange={(v) => save.mutate({ code_theme: v as ReviewSettings['code_theme'] })}
+            options={CODE_THEME_OPTIONS}
+            className="max-w-none"
+          />
         </SettingsRow>
 
         <SettingsRow title="Code font">
-          <select
+          <MenuSelect
+            label="Code font"
             value={s.code_font}
-            onChange={(e) => save.mutate({ code_font: e.target.value as ReviewSettings['code_font'] })}
-            className={SELECT}
-          >
-            <option value="mono">Monospace</option>
-            <option value="mono_lig">Monospace (ligatures)</option>
-            <option value="system">System font</option>
-          </select>
+            onChange={(v) => save.mutate({ code_font: v as ReviewSettings['code_font'] })}
+            options={CODE_FONT_OPTIONS}
+            className="max-w-none"
+          />
         </SettingsRow>
 
         <SettingsRow title="Notify on comments and mentions" inlineControls>
