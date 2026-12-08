@@ -13,6 +13,8 @@ import { confirmToggleWebhook } from '@/lib/settings-confirmations';
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { MenuSelect } from '@/components/ui/menu-select';
+import { blankFirstOptions } from '@/lib/settings-menu-options';
 import { cn } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AdvancedSection, SettingsBox, SettingsPageBody, SettingsPageHeader, SettingsPill, SettingsRow } from '@/components/settings/settings-chrome';
@@ -381,20 +383,16 @@ function CreateWebhookDialog({
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="hook-db">Database</Label>
-              <select
-                id="hook-db"
-                className="h-9 rounded-[var(--radius-control)] border border-border-default bg-card px-2 text-sm text-ink"
+              <Label>Database</Label>
+              <MenuSelect
+                label="Database"
                 value={databaseId}
-                onChange={(e) => setDatabaseId(e.target.value)}
-              >
-                <option value="">All databases</option>
-                {databases.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setDatabaseId}
+                options={blankFirstOptions('All databases', databases)}
+                className="h-9 w-full max-w-none"
+                contentClassName="w-[var(--radix-dropdown-menu-trigger-width)]"
+                align="start"
+              />
             </div>
 
             <div className="flex flex-col gap-1.5">

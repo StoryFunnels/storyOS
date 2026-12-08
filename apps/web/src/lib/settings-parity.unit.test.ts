@@ -232,7 +232,7 @@ function currentInventory(): Record<string, Counts> {
 
 /**
  * The visible labels of each interactive element in a file: its text (including string literals inside `{...}`), and its `aria-label`,
- * `label`, `placeholder`, `id` and `title` attributes. One entry per element, so "how many Cancel buttons are in this file" is a count
+ * `label`, `placeholder`, `id`, `title` and `options` attributes (a MenuSelect's options are the labels of its open list, ticket #1348). One entry per element, so "how many Cancel buttons are in this file" is a count
  * of ELEMENTS, not of occurrences of the word.
  */
 export function elementLabels(file: string): string[][] {
@@ -251,7 +251,7 @@ export function elementLabels(file: string): string[][] {
       if (KIND_OF_TAG[tag]) {
         const labels: string[] = [];
         for (const a of opening.attributes.properties) {
-          if (ts.isJsxAttribute(a) && ['aria-label', 'label', 'placeholder', 'id', 'title'].includes(a.name.getText(sf)) && a.initializer) strings(a.initializer, labels);
+          if (ts.isJsxAttribute(a) && ['aria-label', 'label', 'placeholder', 'id', 'title', 'options'].includes(a.name.getText(sf)) && a.initializer) strings(a.initializer, labels);
         }
         if (ts.isJsxElement(node)) for (const c of node.children) if (!(ts.isJsxElement(c) && KIND_OF_TAG[c.openingElement.tagName.getText(sf)])) strings(c, labels);
         out.push(labels);
@@ -279,13 +279,13 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, switch: 1, disclosure: 1 }, // ticket #1404: the Time off switch (admins only)
   "app/w/[ws]/settings/integrations/[provider]/page.tsx": { link: 1 },
   "app/w/[ws]/settings/integrations/delegate-agent/page.tsx": { button: 1, link: 1 },
-  "app/w/[ws]/settings/integrations/github/page.tsx": { button: 5, link: 1, field: 3, nativeSelect: 3, switch: 4, disclosure: 1 }, // ticket #1285: the review settings sit in the shared AdvancedSection
+  "app/w/[ws]/settings/integrations/github/page.tsx": { button: 5, link: 1, field: 3, choice: 3, switch: 4, disclosure: 1 }, // ticket #1285: the review settings sit in the shared AdvancedSection; ticket #1348: their three native selects are MenuSelects
   "app/w/[ws]/settings/integrations/google-calendar/page.tsx": { button: 8, link: 1, field: 2, nativeSelect: 8, confirm: 1 },
-  "app/w/[ws]/settings/integrations/linear/page.tsx": { button: 4, field: 2, nativeSelect: 1, switch: 2, confirm: 1 },
+  "app/w/[ws]/settings/integrations/linear/page.tsx": { button: 4, field: 2, choice: 1, switch: 2, confirm: 1 }, // ticket #1348: How often is a MenuSelect
   "app/w/[ws]/settings/integrations/page.tsx": { link: 4 }, // ticket #1285: the Add-row Connect is the link itself (was a Button inside a Link)
-  "app/w/[ws]/settings/integrations/shopify/page.tsx": { button: 6, field: 1, nativeSelect: 1 },
+  "app/w/[ws]/settings/integrations/shopify/page.tsx": { button: 6, field: 1, choice: 1 }, // ticket #1348: the Space picker is a MenuSelect
   "app/w/[ws]/settings/integrations/slack/page.tsx": { button: 1, link: 1, field: 3, choice: 1 },
-  "app/w/[ws]/settings/integrations/youtube/page.tsx": { button: 4, field: 1, nativeSelect: 1 },
+  "app/w/[ws]/settings/integrations/youtube/page.tsx": { button: 4, field: 1, choice: 1 }, // ticket #1348: the Space picker is a MenuSelect
   "app/w/[ws]/settings/members/page.tsx": { button: 12, field: 4, choice: 2, disclosure: 1, menuitem: 3, confirm: 3 },
   "app/w/[ws]/settings/notifications/page.tsx": { link: 3, switch: 1 },
   "app/w/[ws]/settings/packs/page.tsx": { button: 2, link: 1, disclosure: 1, confirm: 1 },
@@ -294,7 +294,7 @@ const PINS: Record<string, Counts> = {
   "components/settings/default-workspace-select.tsx": { choice: 1 }, // ticket #1400: the Default workspace MenuSelect on the Preferences page
   "app/w/[ws]/settings/referrals/page.tsx": { button: 1, field: 1 },
   "app/w/[ws]/settings/runners/page.tsx": { button: 1, confirm: 1 }, // the empty state's "Add a Runner" is now the shared EmptyState action (ticket #1291), still one control on the page
-  "app/w/[ws]/settings/webhooks/page.tsx": { button: 8, link: 1, field: 2, nativeSelect: 1, disclosure: 1, confirm: 2 },
+  "app/w/[ws]/settings/webhooks/page.tsx": { button: 8, link: 1, field: 2, choice: 1, disclosure: 1, confirm: 2 }, // ticket #1348: the Database picker is a MenuSelect
   "components/account-menu.tsx": { button: 2, field: 1, menuitem: 6 },
   "components/connections/base-url-dialog.tsx": { button: 3, field: 1 },
   "components/connections/connect-dialogs.tsx": { button: 6, link: 1, field: 18, choice: 2, disclosure: 3 },
@@ -499,9 +499,11 @@ const PARITY_ROWS: ReadonlyArray<readonly [string, string, string, number]> = [
   ["GitHub#10", "app/w/[ws]/settings/integrations/github/page.tsx", "See the GitHub space \u2192", 1],
   ["GitHub#11", "app/w/[ws]/settings/integrations/github/page.tsx", "Enable Code & reviews", 1],
   ["GitHub#12", "app/w/[ws]/settings/integrations/github/page.tsx", "Auto-convert draft PRs", 1],
-  ["GitHub#13", "app/w/[ws]/settings/integrations/github/page.tsx", "Squash and merge", 1],
-  ["GitHub#14", "app/w/[ws]/settings/integrations/github/page.tsx", "Match system", 1],
-  ["GitHub#15", "app/w/[ws]/settings/integrations/github/page.tsx", "Monospace (ligatures)", 1],
+  // ticket #1348: the three review-settings menus take their option lists from lib/settings-menu-options.ts (each list is held exactly by
+  // settings-native-select.unit.test.ts, which also checks the page passes it to the MenuSelect of that name), so the label lives there.
+  ["GitHub#13", "lib/settings-menu-options.ts", "Squash and merge", 0],
+  ["GitHub#14", "lib/settings-menu-options.ts", "Match system", 0],
+  ["GitHub#15", "lib/settings-menu-options.ts", "Monospace (ligatures)", 0],
   ["GitHub#16", "app/w/[ws]/settings/integrations/github/page.tsx", "Notify on comments and mentions", 1],
   ["GitHub#17", "app/w/[ws]/settings/integrations/github/page.tsx", "Notify on review requests", 1],
   ["Google Calendar#1", "components/settings/provider-card.tsx", "\u2190 Integrations", 1],
@@ -623,11 +625,8 @@ const NEW_SINCE_TABLE: ReadonlyArray<readonly [string, string, string]> = [
  * one means lowering its count here AND in PINS.
  */
 const NATIVE_SELECTS_STILL_IN_SETTINGS: Record<string, string> = {
-  'app/w/[ws]/settings/webhooks/page.tsx': 'Database (create dialog)',
-  'app/w/[ws]/settings/integrations/github/page.tsx': 'merge strategy, code theme, code font',
-  'app/w/[ws]/settings/integrations/linear/page.tsx': 'How often',
-  'app/w/[ws]/settings/integrations/shopify/page.tsx': 'Space (create dialog)',
-  'app/w/[ws]/settings/integrations/youtube/page.tsx': 'Space (create dialog)',
+  // Ticket #1348 converted Webhooks (Database), GitHub (merge strategy, code theme, code font), Linear (How often), Shopify and
+  // YouTube (Space) to MenuSelect. What is left draws its native select through ui/select-field (SelectField).
   'app/w/[ws]/settings/integrations/google-calendar/page.tsx': 'connection, database, calendar, start, end, description, direction, space',
 };
 

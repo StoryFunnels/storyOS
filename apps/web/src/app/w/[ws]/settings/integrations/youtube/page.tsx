@@ -14,6 +14,8 @@ import { IntegrationSetupGuide } from '@/components/integration-setup-guide';
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { MenuSelect } from '@/components/ui/menu-select';
+import { blankFirstOptions } from '@/lib/settings-menu-options';
 import { ProviderConnectionCard, ProviderPageHeader } from '@/components/settings/provider-card';
 import { useDatabases, useSpaces } from '@/lib/queries';
 import { PROVIDER_FIELD_CATALOG } from '@/lib/source-field-catalog';
@@ -324,18 +326,15 @@ export default function YouTubeIntegrationPage() {
           <div className="space-y-4">
             <div className="flex flex-col gap-1.5">
               <Label>Space</Label>
-              <select
-                className="h-9 rounded-[var(--radius-control)] border border-border-default bg-card px-3 text-body text-ink"
+              <MenuSelect
+                label="Space"
                 value={spaceId}
-                onChange={(event) => setSpaceId(event.target.value)}
-              >
-                <option value="">Choose space</option>
-                {(spaces.data ?? []).map((space) => (
-                  <option key={space.id} value={space.id}>
-                    {space.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSpaceId}
+                options={blankFirstOptions('Choose space', spaces.data ?? [])}
+                className="h-9 w-full max-w-none"
+                contentClassName="w-[var(--radix-dropdown-menu-trigger-width)]"
+                align="start"
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="youtube-database-name">Database name</Label>
