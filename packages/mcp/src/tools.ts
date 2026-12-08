@@ -5979,6 +5979,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
        * Nor `default_agent_model` (#1180), for the same reason: the model every agent runs on is a cost decision the server refuses from
        * any non-human source, so a tool for it could only ever 403. An admin sets it in Agent rules.
        *
+       * Nor `time_off` (ticket #1403), the team calendar's switch: Time off has no MCP tools yet (coverage.ts DEFERRED, ticket #1405), so a model
+       * turning it on would open a page only people use. An admin switches it in Settings > General.
+       *
        * `branding` (#539) is the opposite call: cosmetic client-portal
        * configuration, not a security posture, so it's exposed like rename/
        * description above rather than excluded like private_attachments.

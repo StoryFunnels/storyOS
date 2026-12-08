@@ -52,6 +52,7 @@ import { BillingModule } from './billing/billing.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { ReferralsModule } from './referrals/referrals.module';
 import { AdminModule } from './admin/admin.module';
+import { TimeOffModule } from './time-off/time-off.module';
 import { env } from './config/env';
 import { ApiThrottlerGuard } from './common/throttler.guard';
 import { DbModule } from './db/db.module';
@@ -129,6 +130,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     AnalyticsModule,
     ReferralsModule,
     AdminModule,
+    TimeOffModule,
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: env().RATE_LIMIT_PER_MINUTE }],
     }),
