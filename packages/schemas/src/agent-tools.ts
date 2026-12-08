@@ -237,6 +237,7 @@ export const MCP_TOOL_NAMES: readonly string[] = [
   'update_workspace',
   'upsert_record',
   'watch_record',
+  'time_off',
 ];
 
 /** The model string is passed to the tool's `--model` flag as one argv element, never through a shell; it is still kept to a safe alphabet. */

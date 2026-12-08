@@ -311,11 +311,6 @@ export const EXCLUDED: CoverageRule[] = [
  */
 export const DEFERRED: CoverageRule[] = [
   {
-    match: /(GET|POST|PUT|DELETE) \/api\/v1\/workspaces\/\{ws\}\/time-off(\/|$)/,
-    reason:
-      "ticket #1405 (Time off; a real gap, not a decision: an agent should be able to answer 'who is away next week' and mark its person's own days) - the routes land first (Issues #1403) and the time_off tool follows in its own PR, which removes this entry.",
-  },
-  {
     match: 'POST /api/v1/workspaces/{ws}/databases/{db}/publishing/disable',
     reason:
       "ticket #1355 (a real gap, not a decision: pausing is the safe direction and an agent SHOULD be able to do it) - the tool was written and tested, then taken out because tool-description-budget.test.ts caps the listed descriptions at 60,000 characters and the registry is within ~100 characters of it. The cap is not raised to fit it; #1355 frees the headroom or ships the tool when the cap is reworked.",
