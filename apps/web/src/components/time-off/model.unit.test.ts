@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import type { TimeOffBooking } from '@storyos/schemas';
+import { diffBookings, fromBookings, inverseOf, newSwap, newVacation, toBookingInput, vacationUse, without, type Entry } from './model';
+
+/**
+ * Time off (ticket #1404): the calendar commits "every entry at once", and diffBookings turns that into the API calls. A wrong
+ * diff loses a booking silently (a change sent as remove + create that fails halfway) or writes a teammate's, so the cases
+ * below include what it must NOT send.
+ */
+const ME = 'u-me';
+const MATE = 'u-mate';
+const server: TimeOffBooking[] = [
+  { id: 'b-vac', user_id: ME, kind: 'vacation', start: '2027-03-01', end: '2027-03-05' },
+  { id: 'b-swap', user_id: ME, kind: 'swap', pairs: [{ off: '2027-04-02', work: '2027-04-03' }, { off: '2027-04-09', work: '2027-04-10' }] },
+  { id: 'b-mate', user_id: MATE, kind: 'vacation', start: '2027-03-01', end: '2027-03-05' },
+];
+const seen = fromBookings(server);
+const group = (entries: Entry[], id: string) => entries.filter((e) => e.group === id);
+
+describe('bookings ↔ entries', () => {
+  it('a vacation is one entry and a swap two per pair, each half pointing at the other', () => {
+    expect(group(seen, 'b-vac')).toEqual([{ id: 'b-vac', group: 'b-vac', person: ME, kind: 'vacation', from: '2027-03-01', to: '2027-03-05' }]);
+    const swap = group(seen, 'b-swap');
+    expect(swap).toHaveLength(4);
+    const off = swap.find((e) => e.kind === 'off' && e.day === '2027-04-02')!;
+    expect(swap.find((e) => e.id === (off as { pair?: string }).pair)).toMatchObject({ kind: 'work', day: '2027-04-03' });
+  });
+
+  it('round-trips back to what the API holds', () => {
+    expect(toBookingInput(group(seen, 'b-vac'))).toEqual({ kind: 'vacation', start: '2027-03-01', end: '2027-03-05' });
+    expect(toBookingInput(group(seen, 'b-swap'))).toEqual({ kind: 'swap', pairs: server[1]!.kind === 'swap' ? server[1]!.pairs : [] });
+  });
+
+  it('a swap with no complete pair left is nothing to save', () => {
+    expect(toBookingInput(newSwap(ME, ['2027-05-03'], []))).toBeNull();
+  });
+});
+
+describe('diffBookings', () => {
+  it('nothing changed → nothing sent', () => {
+    expect(diffBookings(seen, [...seen], ME)).toEqual([]);
+  });
+
+  it('a new vacation is created', () => {
+    expect(diffBookings(seen, [...seen, ...newVacation(ME, '2027-06-07', '2027-06-11')], ME)).toEqual([
+      { op: 'create', input: { kind: 'vacation', start: '2027-06-07', end: '2027-06-11' } },
+    ]);
+  });
+
+  it('Change dates keeps the booking: one replace, never a remove and a create', () => {
+    const next = [...seen.filter((e) => e.group !== 'b-vac'), ...newVacation(ME, '2027-03-02', '2027-03-06', 'b-vac')];
+    expect(diffBookings(seen, next, ME)).toEqual([
+      {
+        op: 'replace',
+        id: 'b-vac',
+        input: { kind: 'vacation', start: '2027-03-02', end: '2027-03-06' },
+        was: { kind: 'vacation', start: '2027-03-01', end: '2027-03-05' },
+      },
+    ]);
+  });
+
+  it('removing one pair of a swap replaces the swap with the pair that is left; removing the last removes it', () => {
+    const pair = group(seen, 'b-swap').filter((e) => e.kind !== 'vacation' && (e.day === '2027-04-02' || e.day === '2027-04-03'));
+    const once = without(seen, pair.map((e) => e.id));
+    expect(diffBookings(seen, once, ME)).toMatchObject([
+      { op: 'replace', id: 'b-swap', input: { kind: 'swap', pairs: [{ off: '2027-04-09', work: '2027-04-10' }] } },
+    ]);
+    const twice = without(once, group(once, 'b-swap').map((e) => e.id));
+    expect(diffBookings(seen, twice, ME)).toMatchObject([{ op: 'remove', id: 'b-swap' }]);
+  });
+
+  it("never touches a teammate's booking, even when it is gone from or changed in the list", () => {
+    const next = [...seen.filter((e) => e.person !== MATE), ...newVacation(MATE, '2027-09-01', '2027-09-02', 'b-mate')];
+    expect(diffBookings(seen, next, ME)).toEqual([]);
+  });
+
+  it('removals go first, so a new booking can take the days a removed one held', () => {
+    const next = [...seen.filter((e) => e.group !== 'b-vac'), ...newVacation(ME, '2027-03-01', '2027-03-05')];
+    const ops = diffBookings(seen, next, ME);
+    expect(ops.map((o) => o.op)).toEqual(['remove', 'create']);
+  });
+
+});
+
+describe('inverseOf — what Undo sends', () => {
+  const vac = { kind: 'vacation' as const, start: '2027-03-01', end: '2027-03-05' };
+  const moved = { kind: 'vacation' as const, start: '2027-03-02', end: '2027-03-06' };
+
+  it('a removal comes back, a change gets its old days back, a creation goes by the id the server gave it', () => {
+    expect(inverseOf({ op: 'remove', id: 'b-vac', was: vac })).toEqual({ op: 'create', input: vac });
+    expect(inverseOf({ op: 'replace', id: 'b-vac', input: moved, was: vac })).toEqual({ op: 'replace', id: 'b-vac', input: vac, was: moved });
+    expect(inverseOf({ op: 'create', input: moved }, 'b-new')).toEqual({ op: 'remove', id: 'b-new', was: moved });
+  });
+
+  it('a creation the server gave no id cannot be undone (null), rather than undoing something else', () => {
+    expect(inverseOf({ op: 'create', input: moved })).toBeNull();
+  });
+
+  it("Undo of a later save touches only that save's booking, never one saved just before it", () => {
+    // Save 1 created A; save 2 created B. Undoing save 2 removes B — and nothing else.
+    const save2 = diffBookings(seen, [...seen, ...newVacation(ME, '2027-06-07', '2027-06-11')], ME);
+    expect(save2.map((op) => inverseOf(op, 'b-B'))).toEqual([
+      { op: 'remove', id: 'b-B', was: { kind: 'vacation', start: '2027-06-07', end: '2027-06-11' } },
+    ]);
+  });
+});
+
+describe('vacationUse', () => {
+  // No manager (Anton, 2026-12-08): 24 days a year for everyone, plus what the server says was carried over from the years before,
+  // minus the working days of this year's vacations — days already past included, which is how a person enters what they used
+  // before the calendar existed.
+  it('is 24 plus what was carried over, minus the working days of my vacations this year; weekends and swaps are free', () => {
+    // 1–5 Mar 2027 is Mon–Fri; 6–7 Mar the weekend.
+    const entries = [...newVacation(ME, '2027-03-01', '2027-03-07'), ...newSwap(ME, ['2027-03-10'], ['2027-03-13'])];
+    expect(vacationUse(entries, ME, 0, '2027-01-01')).toEqual({ used: 0, planned: 5, left: 24, free: 19 });
+    expect(vacationUse(entries, ME, 0, '2027-12-31')).toEqual({ used: 5, planned: 0, left: 19, free: 19 });
+    expect(vacationUse(entries, MATE, 0, '2027-12-31')).toEqual({ used: 0, planned: 0, left: 24, free: 24 });
+  });
+
+  it('a day marked after the fact counts the same: one used day leaves 23, three leave 21', () => {
+    const today = '2026-12-08';
+    // Anton: Fri 13 Feb + Mon–Tue 13–14 Jul; Ilya: Wed 4 Nov. All before today.
+    const entries = [
+      ...newVacation(ME, '2026-02-13', '2026-02-13'),
+      ...newVacation(ME, '2026-07-13', '2026-07-14'),
+      ...newVacation(MATE, '2026-11-04', '2026-11-04'),
+    ];
+    expect(vacationUse(entries, ME, 0, today)).toEqual({ used: 3, planned: 0, left: 21, free: 21 });
+    expect(vacationUse(entries, MATE, 0, today)).toEqual({ used: 1, planned: 0, left: 23, free: 23 });
+  });
+
+  it('what was carried over adds to the year: 23 brought into 2027 with no new days is 47; last year’s days do not count again', () => {
+    const entries = [...newVacation(MATE, '2026-11-04', '2026-11-04')];
+    expect(vacationUse(entries, MATE, 23, '2027-01-04')).toEqual({ used: 0, planned: 0, left: 47, free: 47 });
+    // Overdrawn last year: the year starts short.
+    expect(vacationUse([], MATE, -3, '2027-01-04')).toMatchObject({ left: 21, free: 21 });
+  });
+});

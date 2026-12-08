@@ -8,8 +8,9 @@ import { workspaceNameDraft } from '@/lib/workspace-name';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { AdvancedSection, SettingsBox, SettingsPageBody, SettingsPageHeader } from '@/components/settings/settings-chrome';
+import { AdvancedSection, SettingsBox, SettingsPageBody, SettingsPageHeader, SettingsRow } from '@/components/settings/settings-chrome';
 import { useSidebarMutations, useWorkspace } from '@/lib/queries';
 import { apiErrorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -91,6 +92,18 @@ export default function GeneralSettingsPage() {
   const brandingDirty =
     logoUrl !== (loadedBranding?.logo_url ?? '') || accentColor !== (loadedBranding?.accent_color ?? '');
 
+  // Ticket #1404 — Time off, the team calendar: off until an admin of this workspace turns it on here (Anton, 2026-12-08: not a
+  // platform admin's checkbox). Saved on the flip, like the switches in Agent rules.
+  const timeOff = workspace.data?.settings?.time_off === true;
+  const setTimeOff = (on: boolean) =>
+    updateWorkspace.mutate(
+      { time_off: on },
+      {
+        onSuccess: () => toast.success(on ? 'Time off is on: the calendar is in the sidebar' : 'Time off is off'),
+        onError: (e) => toast.error(apiErrorMessage(e, 'Could not save — try again')),
+      },
+    );
+
   const saveBranding = () => {
     if (!logoValid || !colorValid) return;
     updateWorkspace.mutate(
@@ -149,6 +162,23 @@ export default function GeneralSettingsPage() {
             </Button>
           </div>
         </SettingsBox>
+
+        {isAdmin && (
+          <SettingsBox>
+            <SettingsRow
+              title="Time off"
+              description="A team calendar where each member marks their own vacation and days off, and sees everyone's. Guests do not see it."
+              inlineControls
+            >
+              <Switch
+                checked={timeOff}
+                onCheckedChange={setTimeOff}
+                disabled={workspace.isLoading || updateWorkspace.isPending}
+                aria-label="Time off"
+              />
+            </SettingsRow>
+          </SettingsBox>
+        )}
 
         <AdvancedSection title="Client portal branding" summary="logo and accent colour on links you share">
           <div className="flex flex-col gap-4 px-3.5 py-3">

@@ -128,8 +128,19 @@ const DAY_LABEL: Record<DayLabelStyle, Intl.DateTimeFormatOptions> = {
   full: { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' },
 };
 
+/**
+ * One formatter per locale + style + zone, kept: `toLocaleDateString` with options builds a new one on every call, and the
+ * Time off calendar (ticket #1404) labels 546 days a render — ~1,100 builds, 86% of its CPU, a laggy scroll in a prod build.
+ * Same strings as before; an invalid date still reads "Invalid Date" (`format` alone would throw).
+ */
+const dayLabelFormats = new Map<string, Intl.DateTimeFormat>();
+
 export function formatDayLabel(d: Date, style: DayLabelStyle, o: { utc?: boolean; locale?: string } = {}): string {
-  return d.toLocaleDateString(o.locale, { ...DAY_LABEL[style], ...(o.utc ? { timeZone: 'UTC' } : {}) });
+  if (Number.isNaN(d.getTime())) return 'Invalid Date';
+  const key = `${o.locale ?? ''}|${style}|${o.utc ? 'UTC' : ''}`;
+  let f = dayLabelFormats.get(key);
+  if (!f) dayLabelFormats.set(key, (f = new Intl.DateTimeFormat(o.locale, { ...DAY_LABEL[style], ...(o.utc ? { timeZone: 'UTC' } : {}) })));
+  return f.format(d);
 }
 
 /**

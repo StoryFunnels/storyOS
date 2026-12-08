@@ -276,7 +276,7 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/billing/page.tsx": { button: 3, link: 2 },
   "app/w/[ws]/settings/connect-ai/page.tsx": { button: 7, link: 3, disclosure: 2, copy: 5 },
   "app/w/[ws]/settings/export/page.tsx": { link: 1 },
-  "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, disclosure: 1 },
+  "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, switch: 1, disclosure: 1 }, // ticket #1404: the Time off switch (admins only)
   "app/w/[ws]/settings/integrations/[provider]/page.tsx": { link: 1 },
   "app/w/[ws]/settings/integrations/delegate-agent/page.tsx": { button: 1, link: 1 },
   "app/w/[ws]/settings/integrations/github/page.tsx": { button: 5, link: 1, field: 3, nativeSelect: 3, switch: 4, disclosure: 1 }, // ticket #1285: the review settings sit in the shared AdvancedSection
