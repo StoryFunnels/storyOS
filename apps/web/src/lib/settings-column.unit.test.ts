@@ -20,8 +20,9 @@ describe('the Settings page column lives in one place (#1186, Dara: left-aligned
     const cls = layout.match(/className="([^"]+)"/)![1]!;
     expect(cls).toContain('sm:px-7'); // 28px
     expect(cls).toContain('sm:pt-[22px]'); // title top = pane top + 22 = 31px in a 1270px window
-    expect(cls).toContain('max-w-[644px]');
-    expect(cls).toContain('box-content'); // 644 is the CONTENT width, the gutter sits outside it
+    expect(cls).toContain('max-w-[644px]'); // what the prototype draws at 1270
+    expect(cls).toContain('min-[1366px]:max-w-[720px]'); // its rule is max-width 720 where the pane has room (Otto, ticket #1408)
+    expect(cls).toContain('box-content'); // the width is the CONTENT width, the gutter sits outside it
   });
 
   it('is left-aligned: the column never centres itself', () => {
