@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decideConsent, readConsent, readDecision, redirectTarget } from './oauth-consent';
+import { createConsentWorkspace, decideConsent, readConsent, readCreatedWorkspace, readDecision, redirectTarget } from './oauth-consent';
 
 const ready = {
   client_name: 'Claude',
@@ -34,8 +34,9 @@ describe('readConsent (#1030)', () => {
     expect(readConsent(200, body)).toEqual({ kind: 'failed', code: 'invalid' });
   });
 
-  it('a person in no workspace is a dead end with its own wording, not an empty chooser', () => {
-    expect(readConsent(200, { ...ready, workspaces: [] })).toEqual({ kind: 'failed', code: 'no_workspace' });
+  // #1407 superseded "a dead end": a person from an AI client who has never used StoryOS names their first workspace instead.
+  it('a person in no workspace is asked to name one, not shown an empty chooser or a dead end', () => {
+    expect(readConsent(200, { ...ready, workspaces: [] })).toEqual({ kind: 'needs_workspace', request: { ...ready, workspaces: [] } });
   });
 
   it('maps the server statuses: 410 keeps the server sentence, 403 is not-a-session, 404 and the rest are invalid', () => {
@@ -142,5 +143,36 @@ describe('what Allow sends (#1079)', () => {
     await decideConsent({ consentCode: 'code-123456', decision: 'allow', workspaceId: 'w1' });
     await decideConsent({ consentCode: 'code-123456', decision: 'allow' });
     expect(JSON.stringify(sent)).not.toMatch(/access/);
+  });
+});
+
+describe('creating the first workspace on the Allow screen (#1407)', () => {
+  it('reads the created workspace', () => {
+    expect(readCreatedWorkspace(201, { id: 'w9', name: "Ana's workspace" })).toEqual({ kind: 'created', workspace: { id: 'w9', name: "Ana's workspace" } });
+  });
+  it('a 2xx that carries no workspace is not a success to act on', () => {
+    for (const b of [null, {}, { id: 'w9' }, { name: 'x' }, { id: 1, name: 'x' }]) expect(readCreatedWorkspace(201, b)).toEqual({ kind: 'failed', code: 'invalid' });
+  });
+  it('keeps the server sentence for a refused name or a plan limit, so the person knows what to fix', () => {
+    expect(readCreatedWorkspace(422, envelope('validation', 'Name is too long'))).toEqual({ kind: 'failed', code: 'refused', message: 'Name is too long' });
+    expect(readCreatedWorkspace(403, envelope('plan_limit', 'Your plan allows 1 workspace'))).toEqual({
+      kind: 'failed',
+      code: 'refused',
+      message: 'Your plan allows 1 workspace',
+    });
+  });
+  it('a 403 with no sentence is not-a-session, an expired code is expired, a 5xx is unavailable', () => {
+    expect(readCreatedWorkspace(403, null)).toEqual({ kind: 'failed', code: 'not_a_session' });
+    expect(readCreatedWorkspace(410, envelope('gone', 'expired'))).toMatchObject({ kind: 'failed', code: 'expired' });
+    expect(readCreatedWorkspace(500, null)).toEqual({ kind: 'failed', code: 'unavailable' });
+  });
+  it('sends the consent code and the trimmed name to the workspace route', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 'w9', name: 'Acme' }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await createConsentWorkspace({ consentCode: 'c1', name: '  Acme  ' });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/api\/v1\/oauth\/consent\/workspace$/);
+    expect(JSON.parse(String(init.body))).toEqual({ consent_code: 'c1', name: 'Acme' });
+    vi.unstubAllGlobals();
   });
 });
