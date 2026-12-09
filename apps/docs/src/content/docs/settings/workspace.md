@@ -46,14 +46,16 @@ invited you to *Workspace*". The invited email address is shown and cannot be ed
 invitation was sent to that address.
 
 - **No account yet.** The person enters their name and a password and presses **Join *Workspace***.
-  They end up in the workspace they were invited to. Signing up from an invitation never creates a
-  workspace of their own, and the create-a-workspace step does not open while the invitation is still
-  usable.
+  They end up in the workspace they were invited to, with an account that is already verified. Signing
+  up from an invitation never creates a workspace of their own, and the create-a-workspace step does not
+  open while the invitation is still usable.
 - **An account already exists for that email.** The screen asks for that account's password instead
   of a new one, with a **Forgot password** link; after the reset the person signs in again on the Join screen.
 - **Already signed in as the invited address.** One button, **Join *Workspace***. If that account never
-  verified its email address, joining is refused until it does: the screen offers **Send verification
-  email**, and once the person has opened the link in it, the same invitation works. An account created
+  verified its email address, joining is refused until it does: the screen says "Verify your email address to join. Open the
+  link in the verification email we sent you, or send a new one." and offers **Send a new verification
+  email**. Once the person has opened the link in it, they come back to the same screen and the invitation
+  works. An account created
   from the invitation itself is verified already, so it joins straight away.
 - **Signed in as a different address.** The screen says the invitation was sent to the invited
   address and that the person is signed in as another, and offers **Switch account**. It signs them
@@ -75,8 +77,10 @@ as one that was replaced by a newer invitation, on purpose, so nobody can use th
 which links exist. Send the person a new invitation, or use **Send again** on one that expired.
 
 If the screen cannot reach StoryOS at all, it says it could not check the invite and to
-reload, which is different from a dead link. If the request fails while someone is joining from the
-form, the button comes back and the screen says "Could not join the workspace. Try again."
+reload, which is different from a dead link. When joining is refused, the screen says why where it can:
+the invite expired, was revoked or no longer works (as in the table above), it was sent to a different
+address, the person is already a member, or the email address is not verified yet. Only a failure with no
+known reason leaves the button in place and says "Could not join the workspace. Try again."
 
 For developers: `GET /api/v1/public/invites/details?token=…` needs no sign-in and returns only the
 inviter's name, the workspace name and logo, the invited email and a `status` of `valid`, `expired`,
