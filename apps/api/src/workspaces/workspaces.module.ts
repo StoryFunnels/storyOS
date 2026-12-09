@@ -5,6 +5,7 @@ import { FoldersController } from '../spaces/folders.controller';
 import { FoldersService } from '../spaces/folders.service';
 import { GroupsController } from '../spaces/groups.controller';
 import { GroupsService } from '../spaces/groups.service';
+import { ConsentWorkspaceController } from './consent-workspace.controller';
 import { InvitesService } from './invites.service';
 import { PublicInvitesController } from './public-invites.controller';
 import { MembersService } from './members.service';
@@ -29,6 +30,7 @@ import { WorkspacesService } from './workspaces.service';
   imports: [BillingModule, ActionGatesModule],
   controllers: [
     WorkspacesController,
+    ConsentWorkspaceController,
     WorkspaceController,
     InviteAcceptController,
     PublicInvitesController,

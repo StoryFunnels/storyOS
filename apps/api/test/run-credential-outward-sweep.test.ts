@@ -239,6 +239,7 @@ describe('2. UNREACHABLE: a real run credential is refused, for the reason the c
   const BODIES: Record<string, unknown> = {
     'POST /me/tokens': { name: 'x', workspace_id: ABSENT, scope: 'write' },
     'POST /oauth/consent': { consent_code: 'xxxxxxxxxx', decision: 'allow' },
+    'POST /oauth/consent/workspace': { consent_code: 'xxxxxxxxxx', name: 'x' },
     'POST /workspaces/:ws/runners/:id/activate': { tool: 'claude-code' },
     'PATCH /workspaces/:ws/runners/:id': { tool: 'claude-code' },
     'PUT /workspaces/:ws/runner-assignments/:agent': { runner_id: null },

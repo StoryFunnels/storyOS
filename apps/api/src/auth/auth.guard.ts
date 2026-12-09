@@ -22,7 +22,7 @@ import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { user } from '../db/schema';
 import { TokensService } from '../tokens/tokens.service';
-import { NO_RUN_CREDENTIAL_KEY, RUN_BUTTON_KEY, SCOPE_KEY, SESSION_ONLY_KEY } from './token-scope.guard';
+import { ALL_WORKSPACES_CONNECTION_KEY, NO_RUN_CREDENTIAL_KEY, RUN_BUTTON_KEY, SCOPE_KEY, SESSION_ONLY_KEY } from './token-scope.guard';
 import { MIN_ROLE_KEY } from '../workspaces/workspace-access.guard';
 import { resolveAgentIdentity } from '../agents/agent-identity';
 import { resolveAgentScope, toResourceScope } from '../agents/agent-scope';
@@ -327,7 +327,11 @@ export class AuthGuard implements CanActivate {
           // connection carries NO token scope (like a session), and what it may do is decided by the person's ROLE and grants in each
           // workspace: a member's connection is refused on an admin route by their role, an admin's is not. An explicit read/write/admin
           // scope belongs to PATs and agent tokens (#1049), whose scope is the point. Account-level routes stay a person's alone.
-          if (this.reflector.getAllAndOverride<boolean>(SESSION_ONLY_KEY, [context.getHandler(), context.getClass()])) {
+          // Ticket #1407: the one exception is create-a-workspace for a connection approved for ALL workspaces (never for one workspace).
+          const targets = [context.getHandler(), context.getClass()];
+          const sessionOnly = this.reflector.getAllAndOverride<boolean>(SESSION_ONLY_KEY, targets);
+          const connectionMayCall = grant.workspaceId === null && this.reflector.getAllAndOverride<boolean>(ALL_WORKSPACES_CONNECTION_KEY, targets);
+          if (sessionOnly && !connectionMayCall) {
             throw new ForbiddenException('This needs a signed-in session: an API token or an AI connection cannot do it.');
           }
           (request as AuthedRequest).user = {

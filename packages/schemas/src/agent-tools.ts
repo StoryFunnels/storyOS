@@ -52,6 +52,7 @@ export const MCP_TOOL_NAMES: readonly string[] = [
   'create_space_group',
   'create_space_view',
   'create_view',
+  'create_workspace',
   'delegate_to_agent',
   'delete_attachment',
   'delete_automation',

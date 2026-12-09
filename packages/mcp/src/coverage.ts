@@ -64,9 +64,9 @@ export const EXCLUDED: CoverageRule[] = [
       "#262 — the response is a binary PDF, which an MCP client cannot use: a tool result is text, so a PDF handed back as base64 would only burn the model's context without ever reaching the person who wants the file. The CONTENT is already reachable as text via get_document. What an agent actually wants from a PDF is to DELIVER it — attach it to an email or a record — and that is an automation-action question (a send/attach step that renders the document itself), not a read tool; it is the follow-up the ticket's own 'automation attaching a PDF' use case names, and it is not built yet. Recorded here as the reason this route has no tool, not as a claim that the delivery need does not exist.",
   },
   {
-    match: /(GET|POST) \/api\/v1\/oauth\/consent$/,
+    match: /(GET|POST) \/api\/v1\/oauth\/consent(\/workspace)?$/,
     reason:
-      "#1030 — this is a PERSON approving or denying an AI client's connection (whether it reaches all their workspaces or one). An agent approving its own access is the exact thing consent exists to prevent, and the endpoint refuses anything but a signed-in person's session, so a tool could never succeed; it would only invite an agent to try. The web consent page is the one caller.",
+      "#1030 — this is a PERSON approving or denying an AI client's connection (whether it reaches all their workspaces or one). An agent approving its own access is the exact thing consent exists to prevent, and the endpoint refuses anything but a signed-in person's session, so a tool could never succeed; it would only invite an agent to try. The web consent page is the one caller. POST /oauth/consent/workspace (ticket #1407) is that page's \"name your workspace\" step for a person with none; an AI connection reaches the same service through create_workspace instead.",
   },
   {
     match: 'GET /api/v1/capabilities',
@@ -384,15 +384,6 @@ export const DEFERRED: CoverageRule[] = [
     match: /\/automations\/\{id\}\/regenerate-hook/,
     reason:
       '#406 — rotates a webhook_received rule\'s token + secret, returned in the response body, shown once, never listed again (the same secret-in-a-transcript objection as POST /webhooks above). Do this in-app.',
-  },
-  {
-    // #683 — narrowed from #682's own narrowing (GET .../workspaces/{ws} |
-    // POST .../workspaces): the GET half (the single-workspace getter) is
-    // reached now, by get_workspace. Creating a workspace stays deferred —
-    // plan-gated, Ievgen's call, not a default extension of this lane's api
-    // sanction.
-    match: /^POST \/api\/v1\/workspaces$/,
-    reason: "#406 — creating a workspace is plan-gated and worth deciding deliberately, not a default agent capability.",
   },
   {
     // #677 (Gap 2) — the list and restore halves of document version history

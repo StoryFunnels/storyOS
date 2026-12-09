@@ -83,7 +83,7 @@ describe('#1049 every route, enumerated', () => {
     'GET /api/v1/users/:id/avatar',
   ]);
   /** These refuse a token themselves, in their own handler (assertSession); the list keeps that on the record. */
-  const SELF_GUARDED = new Set(['POST /api/v1/me/tokens', 'DELETE /api/v1/me/tokens/:token', 'DELETE /api/v1/me/ai-connections/:id', 'GET /api/v1/oauth/consent', 'POST /api/v1/oauth/consent']);
+  const SELF_GUARDED = new Set(['POST /api/v1/me/tokens', 'DELETE /api/v1/me/tokens/:token', 'DELETE /api/v1/me/ai-connections/:id', 'GET /api/v1/oauth/consent', 'POST /api/v1/oauth/consent', 'POST /api/v1/oauth/consent/workspace']);
 
   it('every account-level (no :ws) authenticated route is explicitly SESSION-ONLY, token-callable or self-guarded', () => {
     const account = routes.filter((r) => r.guards.includes('AuthGuard') && !r.path.includes(':ws') && !r.path.startsWith('/api/v1/admin'));
