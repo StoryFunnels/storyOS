@@ -106,6 +106,7 @@ const ACTION_KIND_LABELS: Record<string, string> = {
   'post_social.twitter': 'X post',
   'post_social.facebook': 'Facebook post',
   'post_social.instagram': 'Instagram post',
+  'post_social.youtube': 'YouTube upload',
 };
 
 /**

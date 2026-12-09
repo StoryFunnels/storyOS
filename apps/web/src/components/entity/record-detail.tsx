@@ -44,6 +44,7 @@ import {
 } from '@/components/table-view/use-table-data';
 import type { Field } from '@/components/table-view/use-table-data';
 import { LinearDriftNotice } from '@/components/entity/linear-drift-notice';
+import { PublishingCard } from '@/components/social/publishing-card';
 import { DescriptionEditor, useDescriptionDocument, type MarkdownSourceLike } from '@/components/entity/description-editor';
 import { LongTextHeader, LongTextMenu } from '@/components/entity/long-text-block';
 import { PromotedProse } from '@/components/entity/promoted-prose';
@@ -1133,6 +1134,9 @@ export function RecordDetail({
             const drift = record.data ? linearDriftText(database.data?.fields ?? [], record.data) : null;
             return drift === null ? null : <LinearDriftNotice text={drift} />;
           })()}
+
+          {/* Ticket #1359 — what this record's posts and uploads to LinkedIn, X and YouTube did. Nothing is drawn for a record never published from. */}
+          {!peek && <PublishingCard ws={ws} db={db} rec={recordId} />}
 
           {/* Body fields: collections (lists), scalars-in-body, rich text — in order.
               All are drag-reorderable via a hover-revealed handle EXCEPT rich-text
