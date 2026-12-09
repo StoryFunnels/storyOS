@@ -328,5 +328,9 @@ export function lastRunLine(run: LastRun | null | undefined): string {
   if (isNum(run.duration_ms)) parts.push(`took ${Math.max(1, Math.round(run.duration_ms / 1000))} s`);
   if (isNum(run.left_scope) && run.left_scope > 0) parts.push(`${run.left_scope} left Linear's scope`);
   if (isNum(run.drift_flagged) && run.drift_flagged > 0) parts.push(`${run.drift_flagged} descriptions flagged`);
+  // Kept across runs by the API, so an hourly incremental run that never reads these issues still names them.
+  if (Array.isArray(run.skipped_issues) && run.skipped_issues.length > 0) {
+    parts.push(`${run.skipped_issues.length} not imported because another record holds the number (${run.skipped_issues.map((s) => s.identifier).join(', ')})`);
+  }
   return parts.join(', ');
 }
