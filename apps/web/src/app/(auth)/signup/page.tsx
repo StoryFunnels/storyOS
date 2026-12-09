@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { safeNextPath } from '@/lib/safe-next';
+import { authSwitchHref, oauthResumeUrl } from '@/lib/oauth-resume';
 import { withNext, withReturnPath } from '@/lib/return-to';
 import { inviteJoinPath, inviteTokenFromNext } from '@/lib/invite-join';
 import { Suspense, useEffect, useState } from 'react';
@@ -16,7 +17,7 @@ import {
   readFirstTouch,
 } from '@/lib/funnel';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { api, API_URL } from '@/lib/api';
 import { AuthCard, AuthMethods } from '../auth-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,7 +25,10 @@ import { Label } from '@/components/ui/label';
 
 function SignupForm() {
   const router = useRouter();
-  const rawNext = useSearchParams().get('next');
+  const searchParams = useSearchParams();
+  const rawNext = searchParams.get('next');
+  // Ticket #1407: a connector's authorize request has no `next`; the request itself is what resumes the flow once there is a session.
+  const resume = oauthResumeUrl(searchParams.toString(), API_URL);
   const nextUrl = safeNextPath(rawNext); // #1052: same-site paths only
   // Ticket #1302 — an invite never sees this generic form: the Join screen creates the account inline and joins in one action.
   const inviteToken = inviteTokenFromNext(rawNext);
@@ -67,7 +71,9 @@ function SignupForm() {
     // #33 — best-effort, never blocks the redirect: an unattributed sign-up
     // is a missed reward, not a broken account.
     await attributeCapturedReferral();
-    router.replace(nextUrl);
+    // Ticket #1407: a sign-up that started from a connector goes back to the Allow page, not the workspace picker.
+    if (resume) window.location.assign(resume);
+    else router.replace(nextUrl);
   }
 
   return (
@@ -119,7 +125,7 @@ function SignupForm() {
             (measured at 16px tall). py-3 pads it toward the 44px guideline;
             the paragraph grows to fit rather than needing a negative-margin
             trick, since a slightly taller line here isn't a redesign. */}
-        <Link className="inline-block px-1 py-3 text-ink underline" href={withNext('/login', nextUrl)}>
+        <Link className="inline-block px-1 py-3 text-ink underline" href={authSwitchHref('/login', searchParams.toString(), withNext('/login', nextUrl))}>
           Sign in
         </Link>
       </p>

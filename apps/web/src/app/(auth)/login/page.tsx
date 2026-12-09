@@ -3,13 +3,14 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { safeNextPath } from '@/lib/safe-next';
+import { authSwitchHref, oauthResumeUrl } from '@/lib/oauth-resume';
 import { withNext, withReturnPath } from '@/lib/return-to';
 import { inviteJoinPath, inviteTokenFromNext } from '@/lib/invite-join';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import posthog from 'posthog-js';
 import { useQuery } from '@tanstack/react-query';
 import { authClient, useSession } from '@/lib/auth-client';
-import { api } from '@/lib/api';
+import { api, API_URL } from '@/lib/api';
 import { AuthCard, AuthMethods } from '../auth-card';
 import { Button } from '@/components/ui/button';
 import { GOOGLE_NEW_USER_CALLBACK, GOOGLE_RETURNING_CALLBACK } from '@/lib/funnel';
@@ -18,7 +19,10 @@ import { Label } from '@/components/ui/label';
 
 function LoginForm() {
   const router = useRouter();
-  const rawNext = useSearchParams().get('next');
+  const searchParams = useSearchParams();
+  const rawNext = searchParams.get('next');
+  // Ticket #1407: a connector's authorize request has no `next`; the request itself is what resumes the flow once there is a session.
+  const resume = oauthResumeUrl(searchParams.toString(), API_URL);
   const nextUrl = safeNextPath(rawNext); // #1052: same-site paths only
   // Ticket #1302 — an invite never sees this generic form: the Join screen signs in or creates the account and joins in one action.
   const inviteToken = inviteTokenFromNext(rawNext);
@@ -46,9 +50,17 @@ function LoginForm() {
     });
   };
 
+  // Ticket #1407: one jump, whichever of "the session appeared" and "the form finished" gets there first.
+  const left = useRef(false);
+  const leave = () => {
+    if (left.current) return;
+    left.current = true;
+    if (resume) window.location.assign(resume);
+    else router.replace(nextUrl);
+  };
   useEffect(() => {
-    if (session) router.replace(nextUrl);
-  }, [session, router]);
+    if (session) leave();
+  }, [session]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -59,7 +71,7 @@ function LoginForm() {
     if (result.error) setError(result.error.message ?? 'Sign-in failed');
     else {
       posthog.capture('user_logged_in', { method: 'email' });
-      router.replace(nextUrl);
+      leave();
     }
   }
 
@@ -99,7 +111,7 @@ function LoginForm() {
           toward the 44px guideline without redesigning this line. */}
       <p className="mt-4 text-body text-muted">
         No account?{' '}
-        <Link className="inline-block px-1 py-3 text-ink underline" href={withNext('/signup', nextUrl)}>
+        <Link className="inline-block px-1 py-3 text-ink underline" href={authSwitchHref('/signup', searchParams.toString(), withNext('/signup', nextUrl))}>
           Sign up
         </Link>
         {' · '}
