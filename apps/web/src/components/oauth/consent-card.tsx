@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import type { ConsentDecision, ConsentFailure, ConsentLoad, ConsentRequest } from '@/lib/oauth-consent';
 
@@ -11,12 +12,20 @@ export type ConsentScopeChoice = 'all' | 'one';
 export type ConsentView =
   | { kind: 'loading' }
   | { kind: 'ready'; request: ConsentRequest; scope: ConsentScopeChoice; workspaceId: string | null; busy: ConsentDecision | null }
+  /** #1407 — signed in with no workspace: one field, then Allow. Nothing is created until Allow is pressed (Deny makes no junk workspace). */
+  | { kind: 'name_workspace'; request: ConsentRequest; name: string; busy: ConsentDecision | null; error: string | null }
   | { kind: 'redirecting'; decision: ConsentDecision }
   | { kind: 'failed'; code: ConsentFailure; message?: string };
 
 /** The one workspace to preselect for "One workspace": only when there is exactly one, never a silent pick among several. */
 export function defaultWorkspaceId(request: ConsentRequest): string | null {
   return request.workspaces.length === 1 ? request.workspaces[0]!.id : null;
+}
+
+/** "<first name>'s workspace", or a plain "My workspace" when the account carries no usable name (never "undefined's"). */
+export function defaultWorkspaceName(fullName: string | null | undefined): string {
+  const first = (fullName ?? '').trim().split(/\s+/)[0] ?? '';
+  return first === '' || first.includes('@') ? 'My workspace' : `${first}'s workspace`;
 }
 
 /** The screen a freshly loaded request starts as: ALL workspaces, nothing chosen. */
@@ -29,9 +38,17 @@ export function readyView(request: ConsentRequest): ConsentView {
  * when the window regains focus re-ran the load) used to replace a ready view and wipe the workspace the person had chosen
  * (#1079). Once the screen is past loading, nothing but the person changes it.
  */
-export function applyLoaded(current: ConsentView, loaded: ConsentLoad): ConsentView {
+export function applyLoaded(current: ConsentView, loaded: ConsentLoad, firstNameSource?: string | null): ConsentView {
   if (current.kind !== 'loading') return current;
+  if (loaded.kind === 'needs_workspace') {
+    return { kind: 'name_workspace', request: loaded.request, name: defaultWorkspaceName(firstNameSource), busy: null, error: null };
+  }
   return loaded.kind === 'ready' ? readyView(loaded.request) : loaded;
+}
+
+/** May Allow be pressed on the naming screen? Needs a name, and nothing in flight. */
+export function canAllowNamed(view: Extract<ConsentView, { kind: 'name_workspace' }>): boolean {
+  return view.busy === null && view.name.trim() !== '';
 }
 
 /** May Allow be pressed? "All" always can; "One workspace" needs one picked. */
@@ -40,7 +57,7 @@ export function canAllow(view: Extract<ConsentView, { kind: 'ready' }>): boolean
 }
 
 export function consentTitle(view: ConsentView): string {
-  return view.kind === 'ready' ? `Allow ${view.request.client_name} to connect?` : 'Connection request';
+  return view.kind === 'ready' || view.kind === 'name_workspace' ? `Allow ${view.request.client_name} to connect?` : 'Connection request';
 }
 
 const HOME = (
@@ -57,7 +74,7 @@ export function ConsentCard({
 }: {
   view: ConsentView;
   onDecide: (decision: ConsentDecision) => void;
-  onChange: (patch: { scope?: ConsentScopeChoice; workspaceId?: string | null }) => void;
+  onChange: (patch: { scope?: ConsentScopeChoice; workspaceId?: string | null; name?: string }) => void;
   onSwitchAccount: () => void;
 }) {
   if (view.kind === 'loading') {
@@ -112,6 +129,54 @@ export function ConsentCard({
           {HOME}
         </div>
       </div>
+    );
+  }
+
+  if (view.kind === 'name_workspace') {
+    const { request, busy, name, error } = view;
+    return (
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canAllowNamed(view)) onDecide('allow');
+        }}
+      >
+        <p className="text-body text-ink-secondary">
+          <strong className="font-semibold text-ink">{request.client_name}</strong> is asking to connect to your StoryOS account and
+          will send you back to <span className="font-medium text-ink">{request.redirect_host}</span>. You do not have a workspace yet,
+          so name your first one — it is where {request.client_name} will work.
+        </p>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="consent-workspace-name" className="text-meta font-medium uppercase tracking-wider text-muted">
+            Name your workspace
+          </label>
+          <Input
+            id="consent-workspace-name"
+            value={name}
+            disabled={busy !== null}
+            autoComplete="off"
+            onChange={(e) => onChange({ name: e.target.value })}
+          />
+          {error && (
+            <p role="alert" className="text-label text-error">
+              {error}
+            </p>
+          )}
+        </div>
+        <p className="text-label text-muted">
+          It acts as you, with your role and access. Only continue if you started this connection from {request.client_name}. The
+          workspace is created when you press Allow; Deny creates nothing.
+        </p>
+        <div className="flex gap-2">
+          <Button type="button" variant="secondary" className="flex-1" disabled={busy !== null} onClick={() => onDecide('deny')}>
+            {busy === 'deny' ? 'Cancelling…' : 'Deny'}
+          </Button>
+          <Button type="submit" className="flex-1" disabled={!canAllowNamed(view)}>
+            {busy === 'allow' ? 'Allowing…' : 'Allow'}
+          </Button>
+        </div>
+      </form>
     );
   }
 

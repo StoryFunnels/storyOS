@@ -29,6 +29,8 @@ export type ConsentFailure = 'expired' | 'invalid' | 'no_workspace' | 'not_a_ses
 
 export type ConsentLoad =
   | { kind: 'ready'; request: ConsentRequest }
+  /** #1407 — signed in, but in no workspace yet (a person arriving from an AI client who has never used StoryOS). They name one. */
+  | { kind: 'needs_workspace'; request: ConsentRequest }
   | { kind: 'failed'; code: ConsentFailure; message?: string };
 
 export type ConsentDecision = 'allow' | 'deny';
@@ -82,10 +84,9 @@ export function readConsent(status: number, body: unknown): ConsentLoad {
       scopes &&
       scopes.every((s) => typeof s.id === 'string' && typeof s.label === 'string')
     ) {
-      // Nothing to bind it to is a dead end, not a form with an empty list.
-      if (workspaces.length === 0) return { kind: 'failed', code: 'no_workspace' };
       return {
-        kind: 'ready',
+        // #1407: nothing to bind it to is no longer a dead end — the person names their first workspace on this screen.
+        kind: workspaces.length === 0 ? 'needs_workspace' : 'ready',
         request: {
           client_name: rec.client_name,
           redirect_host: rec.redirect_host,
@@ -138,6 +139,47 @@ export async function decideConsent(input: {
       }),
     });
     return readDecision(res.status, await res.json().catch(() => null));
+  } catch {
+    return { kind: 'failed', code: 'unavailable' };
+  }
+}
+
+/**
+ * #1407 — a person in no workspace names their first one on the Allow screen.
+ *   POST /api/v1/oauth/consent/workspace {consent_code, name} -> 201 {id, name}
+ * The route and body are the shape agreed with the API half (same service and plan limits as web onboarding); `consent_code` is
+ * sent so only someone mid-consent can use it. Errors are the standard `{error:{code,message}}`; the server's own sentence for
+ * a refusal (empty or too-long name, plan limit) is shown, because it says what to fix.
+ */
+export type WorkspaceCreateOutcome =
+  | { kind: 'created'; workspace: { id: string; name: string } }
+  | { kind: 'failed'; code: ConsentFailure | 'refused'; message?: string };
+
+export function readCreatedWorkspace(status: number, body: unknown): WorkspaceCreateOutcome {
+  const rec = asRecord(body);
+  if (status >= 200 && status < 300) {
+    return typeof rec.id === 'string' && typeof rec.name === 'string'
+      ? { kind: 'created', workspace: { id: rec.id, name: rec.name } }
+      : { kind: 'failed', code: 'invalid' };
+  }
+  const message = asRecord(rec.error).message;
+  // 422 (name) and the plan limit are the person's to fix or know about; the rest read as the consent failures do.
+  // The plan limit answers 402 (confirmed by the API half, PR #1709). A 403 stays "not a signed-in person" even with a sentence.
+  if (status === 422 || status === 402) {
+    return { kind: 'failed', code: 'refused', message: typeof message === 'string' ? message : undefined };
+  }
+  return { kind: 'failed', ...failure(status, body) };
+}
+
+export async function createConsentWorkspace(input: { consentCode: string; name: string }): Promise<WorkspaceCreateOutcome> {
+  try {
+    const res = await fetch(`${consentUrl()}/workspace`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ consent_code: input.consentCode, name: input.name.trim() }),
+    });
+    return readCreatedWorkspace(res.status, await res.json().catch(() => null));
   } catch {
     return { kind: 'failed', code: 'unavailable' };
   }

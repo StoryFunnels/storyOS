@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ConsentCard, applyLoaded, canAllow, consentTitle, defaultWorkspaceId, readyView } from './consent-card';
+import { ConsentCard, applyLoaded, canAllow, canAllowNamed, consentTitle, defaultWorkspaceId, defaultWorkspaceName, readyView } from './consent-card';
 import type { ConsentView } from './consent-card';
 
 const request = {
@@ -158,5 +158,46 @@ describe('the consent page (#1079)', () => {
   it('allow sends a workspace only when "One workspace" was chosen, and no access level', () => {
     expect(page).toContain("ready.scope === 'one'");
     expect(page).not.toMatch(/access/);
+  });
+});
+
+describe('a person in no workspace names one on the Allow screen (#1407)', () => {
+  const empty = { ...request, workspaces: [] };
+  type Naming = Extract<ConsentView, { kind: 'name_workspace' }>;
+  const naming = (over: Partial<Naming> = {}): Naming => ({ kind: 'name_workspace', request: empty, name: "Ana's workspace", busy: null, error: null, ...over });
+
+  it("prefills \"<first name>'s workspace\", and never \"undefined's\" or an email", () => {
+    expect(defaultWorkspaceName('Ana Petrenko')).toBe("Ana's workspace");
+    expect(defaultWorkspaceName('  Ana  ')).toBe("Ana's workspace");
+    for (const n of [null, undefined, '', '   ', 'ana@example.com']) expect(defaultWorkspaceName(n)).toBe('My workspace');
+  });
+  it('the first load shows the naming screen, prefilled from the account name', () => {
+    const v = applyLoaded({ kind: 'loading' }, { kind: 'needs_workspace', request: empty }, 'Ana Petrenko');
+    expect(v).toMatchObject({ kind: 'name_workspace', name: "Ana's workspace", busy: null, error: null });
+  });
+  it('a later reload never replaces what the person typed', () => {
+    const typed = naming({ name: 'Studio' });
+    expect(applyLoaded(typed, { kind: 'needs_workspace', request: empty }, 'Ana')).toBe(typed);
+  });
+  it('shows ONE field, then Allow and Deny; no workspace chooser, no "All my workspaces"', () => {
+    const out = html(naming());
+    expect(out).toContain('Name your workspace');
+    expect(out).toContain('value="Ana&#x27;s workspace"');
+    expect(out.match(/<input/g)).toHaveLength(1);
+    expect(out).toContain('>Allow<');
+    expect(out).toContain('>Deny<');
+    expect(out).not.toContain('All my workspaces');
+    expect(out).not.toContain('<select');
+    expect(consentTitle(naming())).toBe('Allow Claude to connect?');
+  });
+  it('Allow needs a name and nothing in flight; the server sentence shows when a name is refused', () => {
+    expect(canAllowNamed(naming())).toBe(true);
+    expect(canAllowNamed(naming({ name: '   ' }))).toBe(false);
+    expect(canAllowNamed(naming({ busy: 'allow' }))).toBe(false);
+    expect(html(naming({ error: 'Your plan allows 1 workspace' }))).toContain('Your plan allows 1 workspace');
+    expect(html(naming())).not.toContain('role="alert"');
+  });
+  it('says Deny creates nothing', () => {
+    expect(html(naming())).toContain('Deny creates nothing');
   });
 });
