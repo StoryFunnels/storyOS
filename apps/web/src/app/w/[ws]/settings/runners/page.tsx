@@ -93,7 +93,7 @@ export default function RunnersPage() {
         </p>
       ) : mine.length === 0 ? (
         <EmptyState
-          variant="big"
+          variant="card"
           data-testid="no-runner"
           title="No Runner yet"
           body={`${

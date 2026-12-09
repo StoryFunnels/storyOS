@@ -4,7 +4,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import posthog from 'posthog-js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, apiErrorMessage } from '@/lib/api';
 import { Avatar } from '@/components/ui/avatar';
@@ -580,7 +580,10 @@ function InviteDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm">Invite</Button>
+        <Button size="sm">
+          <Plus className="h-[13px] w-[13px]" aria-hidden />
+          Invite
+        </Button>
       </DialogTrigger>
       <DialogContent title="Invite to workspace">
         {acceptUrl ? (

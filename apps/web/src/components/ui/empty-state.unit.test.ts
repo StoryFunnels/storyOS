@@ -70,3 +70,24 @@ describe('EmptyState: list (the secondary pane line)', () => {
     expect(out).not.toMatch(/<h3|<button|<svg/);
   });
 });
+
+describe('EmptyState: card (the Settings page guard card, ticket #1408)', () => {
+  const out = html({ variant: 'card', title: 'No webhooks yet.', body: 'A button is usually simpler.', icon: createElement('i', { 'data-glyph': '1' }) });
+  it('is left-aligned and full width, with a solid border: not the centred 480px box', () => {
+    expect(out).toContain('data-empty-state="card"');
+    expect(out).toContain('items-start');
+    expect(out).toContain('border-border-strong');
+    expect(out).not.toContain('border-dashed');
+    expect(out).not.toContain('max-w-[480px]');
+    expect(out).not.toContain('text-center');
+    expect(out).not.toContain('mx-auto');
+  });
+  it('draws the glyph, a bold lead sentence, then the rest of the sentence', () => {
+    expect(out).toContain('<i data-glyph="1"></i>');
+    expect(out).toContain('<b class="font-bold text-ink">No webhooks yet.</b> A button is usually simpler.');
+  });
+  it('puts the one action under the words, and draws none when there is none', () => {
+    expect(html({ variant: 'card', title: 'No Runner yet', action: { label: 'Add a Runner', onClick: noop } })).toContain('Add a Runner');
+    expect(html({ variant: 'card', title: 't' })).not.toContain('<button');
+  });
+});
