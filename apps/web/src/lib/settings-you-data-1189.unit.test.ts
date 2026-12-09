@@ -208,11 +208,14 @@ describe('a box heading with a count of 0 (the Trash "Databases0" defect, sent b
 
 describe('Settings has no native select or date input (Dara, ticket #1191)', () => {
   it('Preferences and the Audit log use the shared MenuSelect, not <select>, ui/select or type="date"', () => {
+    // Ticket #1411: every Preferences choice is a segmented control now; the one menu left on the page is the default workspace's own component.
     for (const dir of ['preferences', 'audit-log']) {
       const src = page(dir);
-      expect(src, dir).toContain("from '@/components/ui/menu-select'");
+      if (dir === 'audit-log') expect(src, dir).toContain("from '@/components/ui/menu-select'");
       expect(src, dir).not.toMatch(/<select\b|<Select\b|components\/ui\/select'|type="date"/);
     }
+    const workspaceMenu = readFileSync(join(SRC, 'components/settings/default-workspace-select.tsx'), 'utf8');
+    expect(workspaceMenu).toContain("from '@/components/ui/menu-select'");
   });
 });
 
