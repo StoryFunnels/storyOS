@@ -275,3 +275,12 @@ describe('the audit row is two lines (ticket #1410)', () => {
     expect(row).not.toMatch(/group-hover|opacity-0|hover:opacity/);
   });
 });
+
+describe('the actor name is bold, as the prototype draws it (ticket #1410)', () => {
+  it('has font-semibold on the name and still no shrink-0', () => {
+    const html = renderToStaticMarkup(createElement(AuditActor, { entry: entry({ actor_name: 'Maya Chen', actor_kind: 'member' }), memberName }));
+    const nameSpan = html.match(/<span[^>]*data-testid="audit-actor-name"[^>]*>/)![0];
+    expect(nameSpan).toContain('font-semibold');
+    expect(nameSpan).not.toContain('shrink-0');
+  });
+});

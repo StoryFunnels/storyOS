@@ -211,7 +211,7 @@ export function AuditActor({ entry: e, memberName }: { entry: AuditLogEntry; mem
       {/* The name takes the column's full width when it must and wraps to at most two lines (the whole name stays in the text, for a screen
           reader; Settings allows no hover-only title); "(removed)" and the badge wrap BELOW it instead of squeezing it to two characters
           (ticket #1287). The parent is a wrapping flex row. */}
-      <span className="line-clamp-2 min-w-0 max-w-full [overflow-wrap:anywhere]" data-testid="audit-actor-name">{label}</span>
+      <span className="line-clamp-2 min-w-0 max-w-full font-semibold [overflow-wrap:anywhere]" data-testid="audit-actor-name">{label}</span>
       {marker && <span className="shrink-0 text-muted" data-testid="audit-actor-removed">(removed)</span>}
     </>
   );
