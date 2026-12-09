@@ -37,6 +37,7 @@ import { SlackApiClient, SLACK_INSTALLATION_PROVIDER, WorkspaceSettingsInstallat
 import { SlackUnfurlService } from './slack-unfurl.service';
 import { ShopifyCatalogueService } from './shopify-catalogue.service';
 import { ShopifyCatalogueSubscriber } from './shopify-catalogue.subscriber';
+import { LinearDuplicateStateSubscriber } from './linear-duplicate-state';
 import { ShopifyWebhookController } from './shopify-webhook.controller';
 import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.subscriber';
 
@@ -86,6 +87,7 @@ import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.s
     SettingsSecretsBackfillSubscriber,
     ShopifyCatalogueService,
     ShopifyCatalogueSubscriber,
+    LinearDuplicateStateSubscriber,
   ],
   exports: [
     GithubAppService,
