@@ -26,6 +26,18 @@ export const SESSION_ONLY_KEY = 'storyos:sessionOnly';
  */
 export const SessionOnly = () => SetMetadata(SESSION_ONLY_KEY, true);
 
+/** Ticket #1407 — metadata key for the one exception to SessionOnly (see AllWorkspacesConnectionMayCall). */
+export const ALL_WORKSPACES_CONNECTION_KEY = 'storyos:allWorkspacesConnection';
+
+/**
+ * Ticket #1407 — an exception to SessionOnly for ONE route, create a workspace: an OAuth connection the person approved for ALL their
+ * workspaces may call it, so a brand-new account (zero workspaces) can start from Claude with no detour to the web app. Nothing else
+ * changes: a PAT (bound to a workspace or not), a run credential and a connection approved for ONE workspace are still refused, because
+ * a workspace made here would be outside what that credential was given (the all-workspaces grant is resolved per request, so it
+ * covers the new workspace by construction). The route itself refuses `invite_token` for anything but a session.
+ */
+export const AllWorkspacesConnectionMayCall = () => SetMetadata(ALL_WORKSPACES_CONNECTION_KEY, true);
+
 /** Marks the run_button route so a token that withholds it (within write) is refused. */
 export const RunButtonRoute = () => SetMetadata(RUN_BUTTON_KEY, true);
 
