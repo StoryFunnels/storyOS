@@ -16,6 +16,9 @@ import {
   type SocialTarget,
 } from './post-social-model';
 import { useSocialConnections } from './use-social';
+import { useProviders } from '@/components/connections/use-connections';
+import { YoutubeConnectNote, YoutubeUploadFields } from './youtube-upload-fields';
+import { youtubeApprovalSentence } from './post-social-model';
 
 export interface PostSocialAction {
   type: 'post_social';
@@ -26,7 +29,15 @@ export interface PostSocialAction {
   link?: string;
   result_field_id?: string;
   require_approval?: boolean;
+  /** Ticket #1359 (API #60) — the YouTube upload target's own fields. The API rejects them for every other target, so they are cleared when the target changes. */
+  account_id?: string;
+  video_field_id?: string;
+  title?: string;
+  tags?: string;
+  privacy?: 'private' | 'unlisted' | 'public';
 }
+
+const YOUTUBE_ONLY = { account_id: undefined, video_field_id: undefined, title: undefined, tags: undefined, privacy: undefined } as const;
 
 /** A fresh post_social, pointed at the first usable connection when there is one. */
 export function defaultPostSocial(connection?: { id: string; provider: string }): PostSocialAction {
@@ -61,6 +72,11 @@ export function PostSocialEditor({
   const connection = list.find((c) => c.id === action.connection_id);
   const targets = connection ? targetsFor(connection.provider) : [];
   const reading = lengthFor(action.target, action.text);
+  const isYoutube = action.target === 'youtube_channel';
+  // The server's own verdict for this deployment (ticket #60): without the Google app keys a self-managed install cannot connect YouTube.
+  const providers = useProviders(ws);
+  const youtubeOperatorConfig = providers.data?.find((p) => p.id === 'youtube')?.availability === 'operator_config';
+  const hasYoutube = list.some((c) => c.provider === 'youtube');
   const approvalValue = action.require_approval === undefined ? 'default' : action.require_approval ? 'always' : 'never';
 
   return (
@@ -69,7 +85,7 @@ export function PostSocialEditor({
         <div className="flex items-start gap-1.5 rounded border border-border-default bg-hover px-2 py-1.5 text-meta text-muted">
           <Info className="mt-0.5 h-3 w-3 shrink-0" />
           <span>
-            No LinkedIn or X connection yet.{' '}
+            No LinkedIn, X or YouTube connection yet.{' '}
             <Link href={`/w/${ws}/settings/connections`} target="_blank" className="underline underline-offset-2 hover:no-underline">
               Connect one
             </Link>{' '}
@@ -77,6 +93,7 @@ export function PostSocialEditor({
           </span>
         </div>
       )}
+      {!hasYoutube && !isYoutube && youtubeOperatorConfig && <YoutubeConnectNote ws={ws} operatorConfig />}
       <div className="flex gap-1.5">
         <select
           aria-label="Account"
@@ -90,6 +107,10 @@ export function PostSocialEditor({
               connection_id: e.target.value,
               // Keep the target only while the new connection can still post as it.
               target: nextTargets.includes(action.target) ? action.target : (nextTargets[0] ?? action.target),
+              // A channel belongs to ONE connection: a different account never inherits the old one's.
+              ...(next?.id !== action.connection_id ? { account_id: undefined } : {}),
+              // Leaving YouTube takes its fields with it, so a LinkedIn post is never saved carrying a video field.
+              ...(nextTargets.includes(action.target) && action.target === 'youtube_channel' ? {} : YOUTUBE_ONLY),
             });
           }}
         >
@@ -105,7 +126,7 @@ export function PostSocialEditor({
           className="h-7 rounded border border-border-default bg-card px-1 text-label text-ink"
           value={action.target}
           disabled={targets.length <= 1}
-          onChange={(e) => onChange({ ...action, target: e.target.value as SocialTarget })}
+          onChange={(e) => onChange({ ...action, target: e.target.value as SocialTarget, ...YOUTUBE_ONLY })}
         >
           {(targets.length > 0 ? targets : [action.target]).map((t) => (
             <option key={t} value={t}>
@@ -120,6 +141,23 @@ export function PostSocialEditor({
         </p>
       )}
 
+      {isYoutube ? (
+        <YoutubeUploadFields
+          ws={ws}
+          fields={fields}
+          value={{
+            connection_id: action.connection_id,
+            account_id: action.account_id,
+            video_field_id: action.video_field_id,
+            title: action.title,
+            text: action.text,
+            tags: action.tags,
+            privacy: action.privacy,
+          }}
+          onChange={(patch) => onChange({ ...action, ...patch })}
+        />
+      ) : (
+        <>
       <Textarea
         size="sm"
         className="min-h-24"
@@ -157,8 +195,11 @@ export function PostSocialEditor({
           ))}
         </select>
       </label>
+        </>
+      )}
+
       <label className="flex items-center gap-1.5 text-meta text-muted">
-        <span className="w-24 shrink-0">Save the post link in</span>
+        <span className="w-24 shrink-0">{isYoutube ? 'Save the video link in' : 'Save the post link in'}</span>
         <select
           className="h-6 min-w-0 flex-1 rounded border border-border-default bg-card px-1 text-meta text-ink"
           value={action.result_field_id ?? ''}
@@ -174,8 +215,8 @@ export function PostSocialEditor({
       </label>
       <p className="text-meta text-muted">
         {action.result_field_id
-          ? 'If that field already has a value the post is skipped, so a record is never posted twice.'
-          : 'Without a field to save into, nothing stops the same record being posted twice.'}
+          ? `If that field already has a value the ${isYoutube ? 'upload' : 'post'} is skipped, so a record is never ${isYoutube ? 'uploaded' : 'posted'} twice.`
+          : `Without a field to save into, nothing stops the same record being ${isYoutube ? 'uploaded' : 'posted'} twice.`}
       </p>
 
       <div className="flex items-center gap-1.5 text-meta text-muted">
@@ -190,11 +231,12 @@ export function PostSocialEditor({
             onChange({ ...action, require_approval: v === 'default' ? undefined : v === 'always' });
           }}
         >
-          <option value="default">Default — wait for someone to approve</option>
-          <option value="always">Always require approval</option>
+          <option value="default">{isYoutube ? 'Default' : 'Default — wait for someone to approve'}</option>
+          <option value="always">{isYoutube ? 'Hold every upload for approval' : 'Always require approval'}</option>
           <option value="never">Never (admin-only setting)</option>
         </select>
       </div>
+      {isYoutube && <p className="text-meta text-muted">{youtubeApprovalSentence(action.require_approval)}</p>}
     </div>
   );
 }

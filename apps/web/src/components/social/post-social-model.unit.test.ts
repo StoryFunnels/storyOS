@@ -88,3 +88,67 @@ describe('postSnapshotOf', () => {
     expect(postSnapshotOf({ action_snapshot: { type: 'post_social' } } as never)).toBeNull();
   });
 });
+
+import {
+  YOUTUBE_NOT_ENABLED,
+  isYoutubeNotEnabled,
+  tagsLength,
+  titleLength,
+  videoFields,
+  youtubeApprovalSentence,
+  youtubeProblems,
+} from './post-social-model';
+
+describe('the YouTube upload target (ticket #1359, API ticket #60)', () => {
+  const video = f('attachment', { id: 'vid', displayName: 'Video' });
+  const doc = f('text', { id: 'doc' });
+  it('is a target of the youtube provider only, and maps back to it', () => {
+    expect(targetsFor('youtube')).toEqual(['youtube_channel']);
+    expect(providerForTarget('youtube_channel')).toBe('youtube');
+    expect(targetsFor('linkedin')).not.toContain('youtube_channel');
+  });
+  it('measures the description in BYTES (5000), not characters', () => {
+    expect(lengthFor('youtube_channel', 'é'.repeat(2500))).toEqual({ length: 5000, limit: 5000, over: false });
+    expect(lengthFor('youtube_channel', 'é'.repeat(2501)).over).toBe(true);
+    expect(lengthFor('youtube_channel', 'a'.repeat(5000)).over).toBe(false);
+  });
+  it('limits the title to 100 characters and the tags to 500', () => {
+    expect(titleLength('a'.repeat(100)).over).toBe(false);
+    expect(titleLength('a'.repeat(101)).over).toBe(true);
+    expect(tagsLength('a'.repeat(500)).over).toBe(false);
+    expect(tagsLength('a'.repeat(501)).over).toBe(true);
+  });
+  it('offers only attachment fields for the video', () => {
+    expect(videoFields([video, doc]).map((x) => x.id)).toEqual(['vid']);
+  });
+  it('says, beside each field, what the API would refuse at save', () => {
+    const fields = [video, doc];
+    expect(youtubeProblems({ text: '' }, fields)).toMatchObject({
+      account_id: expect.stringContaining('unnamed channel'),
+      video_field_id: expect.stringContaining('attachment field'),
+      title: 'Add a title.',
+    });
+    expect(youtubeProblems({ account_id: 'UC1', video_field_id: 'doc', title: 't', text: '' }, fields).video_field_id).toBe(
+      'That must be an attachment field on this database.',
+    );
+    expect(youtubeProblems({ account_id: 'UC1', video_field_id: 'vid', title: 't', text: '' }, fields)).toEqual({});
+    expect(youtubeProblems({ account_id: 'UC1', video_field_id: 'vid', title: 'a'.repeat(101), text: 'a'.repeat(5001), tags: 'a'.repeat(501) }, fields)).toMatchObject({
+      title: expect.stringContaining('100'),
+      text: expect.stringContaining('5000'),
+      tags: expect.stringContaining('500'),
+    });
+    // A blank title is a missing one, not a valid one.
+    expect(youtubeProblems({ account_id: 'UC1', video_field_id: 'vid', title: '   ', text: '' }, fields).title).toBe('Add a title.');
+  });
+  it('says what the approval default means: private goes straight out, unlisted and public wait', () => {
+    expect(youtubeApprovalSentence(undefined)).toBe('Private uploads go straight out. Unlisted and public uploads wait for approval.');
+    expect(youtubeApprovalSentence(true)).toMatch(/^Every upload waits/);
+    expect(youtubeApprovalSentence(false)).toMatch(/without waiting/);
+  });
+  it('recognises the API sentence for a deployment where the switch is off', () => {
+    expect(isYoutubeNotEnabled(YOUTUBE_NOT_ENABLED)).toBe(true);
+    expect(isYoutubeNotEnabled(`${YOUTUBE_NOT_ENABLED}.`)).toBe(true);
+    expect(isYoutubeNotEnabled('Reconnect it')).toBe(false);
+    expect(isYoutubeNotEnabled(undefined)).toBe(false);
+  });
+});
