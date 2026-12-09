@@ -119,6 +119,8 @@ export interface LastRun {
   sprints?: number;
   projects?: number;
   comments_created?: number;
+  /** Linear issues left out because their number is already held by another record (made in StoryOS, or in the trash). */
+  skipped_issues?: Array<{ identifier: string; holder_title: string; reason: string }>;
 }
 
 export type MirrorHealth = 'off' | 'stale' | 'failing' | 'ok';
@@ -309,6 +311,10 @@ export function runNotes(run: LastRun | null | undefined): string[] {
   }
   if (isNum(run.drift_flagged) && run.drift_flagged > 0) {
     notes.push(`${run.drift_flagged} descriptions changed here since the last sync and were flagged.`);
+  }
+  if (Array.isArray(run.skipped_issues) && run.skipped_issues.length > 0) {
+    const named = run.skipped_issues.map((s) => `${s.identifier} (held by "${s.holder_title}")`).join(', ');
+    notes.push(`${plural(run.skipped_issues.length, 'Linear issue was', 'Linear issues were')} not imported because the number is already held by another record here, which was left as it is: ${named}.`);
   }
   return notes;
 }

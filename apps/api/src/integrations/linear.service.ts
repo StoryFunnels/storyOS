@@ -157,7 +157,7 @@ interface LinearSyncStatus {
   last_error_at?: string;
   consecutive_failures?: number;
   /** Ticket #1396 - `sprints`, `projects` and `comments_created` are what the page reports when a run ends: the POST that starts a run no longer carries the result, this does. Optional: a run recorded before it has none. */
-  last_run?: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number; mode?: SyncMode; sprints?: number; projects?: number; comments_created?: number };
+  last_run?: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number; mode?: SyncMode; sprints?: number; projects?: number; comments_created?: number; skipped_issues?: Array<{ identifier: string; holder_title: string; reason: string }> };
   /** #1027 — when the last SUCCESSFUL run STARTED (not ended: a 19 minute run must not skip what changed while it ran). */
   cursor_at?: string;
   /** #1027 — when the last successful FULL read started; an incremental run is only planned while this is under a day old. */
@@ -1528,7 +1528,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
           synced_teams: summary.teams,
           // Ticket #1393 — what this run read under: an incremental run is planned only while the choice is unchanged.
           synced_options: { scope: summary.options.scope, include_history: summary.options.include_history },
-          last_run: { issues: summary.issues, comments: summary.comments.fetched, drift_flagged: summary.drift_flagged, left_scope: summary.left_scope, duration_ms: Date.now() - started, mode: summary.mode, sprints: summary.sprints, projects: summary.projects, comments_created: summary.comments.created },
+          last_run: { issues: summary.issues, comments: summary.comments.fetched, drift_flagged: summary.drift_flagged, left_scope: summary.left_scope, duration_ms: Date.now() - started, mode: summary.mode, sprints: summary.sprints, projects: summary.projects, comments_created: summary.comments.created, skipped_issues: summary.skipped_issues },
         },
       });
       return summary;
@@ -1924,6 +1924,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       comments_reauthored: 0,
       /** Ticket #1364 — milestones read from Linear and written; `distinct` is the number to compare with Linear's own. */
       milestones: newMilestoneSummary(),
+      /** Issues not imported because their Linear number is already held by another record (made in StoryOS, or in the trash). */
+      skipped_issues: [] as Array<{ identifier: string; holder_title: string; reason: string }>,
     };
     const milestonesSeen = new Set<string>();
     // Ticket #1392 — teams are read and written ONE AT A TIME: a team's reads are all checked (count against Linear's own total, every
@@ -2057,7 +2059,22 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       const stateFieldId = issueDefs.find((d) => d.api_name === 'state')?.id;
       const stateHistory: Array<{ recordId: string; changes: Array<{ at: Date; actorUserId: string | null; oldValue: string | null; newValue: string }> }> = [];
       const issueIds = new Map<string, string>();
+      // An issue this mirror does not hold yet would be CREATED at Linear's number. When another record already holds that number (one
+      // made in StoryOS, or one in the trash) the create refuses, and before this one refusal stopped the whole team on every run. Such
+      // an issue is left out and listed instead; the holder is not touched, renumbered or linked, and numbers are still never reused.
+      const numberHeld = numbering.mode === 'linear_numbers'
+        ? await this.recordsService.numberHolders(issuesDb.id, data.issues.nodes.filter((i) => !mirrored.has(i.id)).map((i) => linearIssueNumber(i, team.key)))
+        : new Map<number, { title: string; inTrash: boolean }>();
+      const skippedIssueIds = new Set<string>();
       for (const issue of data.issues.nodes) {
+        const holder = mirrored.has(issue.id) ? undefined : numberHeld.get(linearIssueNumber(issue, team.key));
+        if (holder) {
+          skippedIssueIds.add(issue.id);
+          const reason = `number ${linearIssueNumber(issue, team.key)} is already held by a record${holder.inTrash ? ' in the trash' : ''} that is not this issue's mirror, and an import never reuses or overwrites a number`;
+          summary.skipped_issues.push({ identifier: issue.identifier, holder_title: holder.title, reason });
+          linkWarnings.push(`team ${team.key}: ${issue.identifier} was not imported: ${reason} (held by "${holder.title}")`);
+          continue;
+        }
         const descriptionValues = await this.descriptionValues(mirrored.get(issue.id), issue.description ?? '');
         if (descriptionValues.description_drift === true) summary.drift_flagged++;
         // Ticket #1367 — Linear owns these until cutover, so each sync sets them to Linear's. A date Linear does not return at all
@@ -2161,6 +2178,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       // #903 — comments, in the order they were written. Each keeps its real author, time and body.
       const commentRows = [...data.comments.nodes].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
       for (const c of commentRows) {
+        // A comment on an issue left out above has nowhere to go; it is not read as fetched, and its issue is already listed.
+        if (skippedIssueIds.has(c.issue!.id)) continue;
         // #1027 — on an incremental read a comment can belong to an issue that did not change: place it through the mirror.
         const recordId = issueIds.get(c.issue!.id) ?? (incremental ? mirrored.get(c.issue!.id)?.id : undefined);
         if (!recordId) throw new UnprocessableEntityException(`Comment ${c.id} belongs to an issue that was not imported`);

@@ -310,8 +310,10 @@ imported number. The team key becomes the prefix.
 
 - If another database in the workspace already holds that prefix, it is **not** taken: the report names the
   holder, the issues keep Linear's numbers, and an admin can set a prefix on the Issues database once one is free.
-- If a record already holds a number Linear's issue needs (a hand-made one), the import **stops and names
-  it**. It never overwrites or renumbers a record.
+- If a record already holds the number a new Linear issue needs (one made in StoryOS, or one in the trash),
+  that issue is **left out and listed** in the run's report and on the integration page, with the record
+  that holds its number. The rest of the team imports as usual. The holder is never overwritten, renumbered
+  or linked, and a number is never reused, so the issue stays out on every run until the number is free.
 - **A mirror made before this existed is not renumbered.** Its records were numbered in import order, which does
   not match Linear's numbers, so a sync keeps them as they are, says so in the report, and sets no prefix
   (the identifier would be wrong with confidence). To get Linear's numbers, import into a new space or workspace.
