@@ -77,6 +77,8 @@ export const updateWorkspaceSchema = atLeastOneField(z.object({
   /** #1180 — the model every agent on a Runner uses unless its own `model` says otherwise. null clears it (= the customer's own tool
    * default). A cost decision for the whole workspace: settable ONLY from a human-sourced admin request, same reasoning as above. */
   default_agent_model: agentModelSchema.nullable().optional(),
+  /** Time off (ticket #1403) — the team calendar, OFF by default; the workspace's own admin switches it in Settings → General. */
+  time_off: z.boolean().optional(),
   /** #400 — null clears it. */
   description: descriptionPatchSchema,
   /** #539 — merged over the existing value; a field omitted here is left

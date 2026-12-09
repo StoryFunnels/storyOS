@@ -73,6 +73,11 @@ const EXCEPTIONS: Array<{ file: string; frag: string; why: string }> = [
     why: 'the search trigger: drawn as an input, it opens the palette',
   },
   {
+    file: 'components/time-off/calendar-view.tsx',
+    frag: 'SOFT_BTN',
+    why: 'Time off: 44px touch targets on a calendar used by touch (SOFT_BTN / SOFT_ICON in time-off/month-grid.tsx), pending the ruling',
+  },
+  {
     file: 'components/entity/mentions.tsx',
     frag: 'text-meta font-medium text-muted hover:text-ink',
     why: 'an inline "+N more" chip inside a field, not a button row',

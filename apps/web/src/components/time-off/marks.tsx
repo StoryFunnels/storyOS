@@ -1,0 +1,67 @@
+// Time off (ticket #1404) — the bars a mark is drawn with, and their colours.
+import type { CSSProperties, ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+import type { Kind, Person, PersonId } from './model';
+
+/** One colour per kind on my own calendar; the label is written on the mark itself, so there is no legend. */
+const TONE: Record<Kind, string> = {
+  vacation: 'var(--c2)',
+  swap: 'var(--c5)',
+};
+/** Teammates' colours, in turn: none of them the colour of my own vacation (c2) or swap (c5). */
+const TEAM = ['var(--c7)', 'var(--c6)', 'var(--c3)', 'var(--c4)', 'var(--c8)', 'var(--c1)'];
+
+export const toneColor = (kind: Kind) => TONE[kind];
+/** A teammate's colour: by their place among the others on the calendar (names sorted), so it stays put between visits. */
+export function personColor(people: Person[], me: PersonId, person: PersonId): string {
+  const i = people.filter((p) => p.id !== me).findIndex((p) => p.id === person);
+  return TEAM[Math.max(0, i) % TEAM.length]!;
+}
+/** A full-strength fill — the colour itself, not darkened. The label on it takes the card colour (white in the light theme,
+ * near-black in the dark, where the tones are lighter), so it stays readable in both. */
+const solid = (color: string): CSSProperties => ({ backgroundColor: color });
+
+/** A capsule. `outline` draws the day worked instead: same colour, soft. */
+/** `end` sits at the right end of the bar and never truncates (a swap's letter). `soft` = a teammate: pale fill, ink text. */
+export function Bar({
+  color,
+  outline,
+  soft,
+  className,
+  style,
+  children,
+  title,
+  end,
+}: {
+  color: string;
+  outline?: boolean;
+  soft?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  children?: ReactNode;
+  title?: string;
+  end?: ReactNode;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        'flex h-6 min-w-0 items-center overflow-hidden rounded-full px-2.5 text-label font-semibold transition-[opacity,box-shadow] duration-150 ease-out',
+        outline || soft ? 'text-ink' : 'text-[var(--bg-card)]',
+        className,
+      )}
+      style={{
+        // A day worked: the same colour, soft — the pair's letter says which day off it pays for.
+        ...(outline
+          ? { backgroundColor: `color-mix(in srgb, ${color} 18%, var(--bg-card))` }
+          : soft
+            ? { backgroundColor: `color-mix(in srgb, ${color} 24%, var(--bg-card))` }
+            : solid(color)),
+        ...style,
+      }}
+    >
+      <span className="truncate">{children}</span>
+      {end && <span className="ml-auto pl-1 max-lg:mx-auto max-lg:pl-0">{end}</span>}
+    </span>
+  );
+}

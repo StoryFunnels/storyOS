@@ -20,7 +20,7 @@ import { HTTP_URL_MESSAGE, isHttpUrl } from '@storyos/schemas/safe-url';
 import { IDENTIFIER_PREFIX_RE, parseIdentifier } from '@storyos/schemas/identifier';
 // Type-only — erased at compile time, so unlike a value import this does NOT pull
 // the zod-bearing barrel into the bundle (see note above).
-import type { FilterOp } from '@storyos/schemas';
+import type { FilterOp, TimeOffCalendar } from '@storyos/schemas';
 // #392 — a plain number mirrored from packages/schemas/src/query.ts's own
 // AUTOMATION_TOP_N_LIMIT_CEILING, not imported: importing a VALUE (rather
 // than a type) from the zod-bearing @storyos/schemas barrel inlines the whole
@@ -1036,6 +1036,8 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   restore_version: 'write',
   restore_document_version: 'write',
   watch_record: 'write',
+  // Time off (ticket #1405): reads the team calendar and writes the caller's own days; write, like watch_record.
+  time_off: 'write',
   attach_file: 'write',
   delete_attachment: 'write',
   run_button: 'write',
@@ -3055,6 +3057,79 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         return text({ record: rec, watching: on });
       },
     ),
+  );
+
+  // ============ Time off (ticket #1405): the team calendar ============
+  // One tool, a short description: #1262's budget had 57 characters left. Reads everyone's days away; writes only the caller's own
+  // (the API answers 404 for anyone else's booking), exactly as the web calendar does. Off in a workspace = the API's 404 message.
+  reg(
+    'time_off',
+    {
+      title: 'Time off',
+      description: 'Time off: who is away; mark or remove your own days.',
+      inputSchema: {
+        workspace: z.string(),
+        action: z.enum(['list', 'mark', 'change', 'remove']).optional().describe('list (default); mark, change or remove your own.'),
+        from: z.string().optional().describe('list: YYYY-MM-DD, default today.'),
+        to: z.string().optional().describe('list: YYYY-MM-DD, default 4 weeks on.'),
+        start: z.string().optional().describe('Vacation: first day.'),
+        end: z.string().optional().describe('Vacation: last day (default start).'),
+        pairs: z.array(z.object({ off: z.string(), work: z.string() })).optional().describe('Swap: day off + day worked instead.'),
+        booking: z.string().optional().describe('change/remove: id from list.'),
+      },
+    },
+    handle<{
+      workspace: string;
+      action?: 'list' | 'mark' | 'change' | 'remove';
+      from?: string;
+      to?: string;
+      start?: string;
+      end?: string;
+      pairs?: Array<{ off: string; work: string }>;
+      booking?: string;
+    }>(async ({ workspace, action = 'list', from, to, start, end, pairs, booking }) => {
+      const bad = Object.entries({ from, to, start, end }).find(([, d]) => d !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(d));
+      if (bad) throw new Error(`\`${bad[0]}\` must be a date as YYYY-MM-DD, got "${bad[1]}". Nothing was read or written.`);
+      if (pairs && (start || end)) throw new Error('Give either `start`/`end` (a vacation) or `pairs` (a swap), not both. Nothing was written.');
+      const ws = await resolveWorkspace(client, workspace);
+      const path = { ws: ws.id };
+      if (action === 'list') {
+        const today = new Date().toISOString().slice(0, 10);
+        const first = from ?? today;
+        const last = to ?? new Date(Date.parse(`${first}T00:00:00Z`) + 27 * 86_400_000).toISOString().slice(0, 10);
+        const year = Number(today.slice(0, 4));
+        const cal = await unwrap<TimeOffCalendar>(
+          client.GET('/api/v1/workspaces/{ws}/time-off', { params: { path, query: { year, from: first, to: last } } } as never),
+        );
+        const name = new Map(cal.people.map((p) => [p.user_id, p.name]));
+        return text({
+          from: first,
+          to: last,
+          away: cal.bookings.map((b) => ({
+            person: name.get(b.user_id) ?? b.user_id,
+            mine: b.user_id === cal.me,
+            booking: b.id,
+            ...(b.kind === 'vacation' ? { kind: 'vacation', start: b.start, end: b.end } : { kind: 'swap', pairs: b.pairs }),
+          })),
+          // The server's count (24 a year, carried over, minus marked working days, planned included): quote it, never recount.
+          days_left: Object.fromEntries(cal.people.map((p) => [p.name, p.days_left])),
+          year,
+        });
+      }
+      if ((action === 'change' || action === 'remove') && !booking) throw new Error(`${action} needs \`booking\`: the id from action "list".`);
+      if (action === 'remove') {
+        await unwrap(client.DELETE('/api/v1/workspaces/{ws}/time-off/bookings/{booking}', { params: { path: { ...path, booking } } } as never));
+        return text({ removed: booking });
+      }
+      if (!pairs && !start) throw new Error(`${action} needs \`start\` (and \`end\`) for a vacation, or \`pairs\` for a swap. Nothing was written.`);
+      const body = pairs ? { kind: 'swap', pairs } : { kind: 'vacation', start, end: end ?? start };
+      const saved = await unwrap<Record<string, unknown>>(
+        action === 'change'
+          ? client.PUT('/api/v1/workspaces/{ws}/time-off/bookings/{booking}', { params: { path: { ...path, booking } }, body } as never)
+          : client.POST('/api/v1/workspaces/{ws}/time-off/bookings', { params: { path }, body } as never),
+      );
+      return text({ [action === 'change' ? 'changed' : 'marked']: saved });
+    }),
   );
 
   // ============ Attachments (MN-37): files on a record ============
@@ -5978,6 +6053,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
        *
        * Nor `default_agent_model` (#1180), for the same reason: the model every agent runs on is a cost decision the server refuses from
        * any non-human source, so a tool for it could only ever 403. An admin sets it in Agent rules.
+       *
+       * Nor `time_off` (ticket #1403), the team calendar's switch: whether a team keeps its days away in StoryOS is a person's call,
+       * and the time_off tool reads and marks days only where an admin already turned it on in Settings > General.
        *
        * `branding` (#539) is the opposite call: cosmetic client-portal
        * configuration, not a security posture, so it's exposed like rename/

@@ -16,6 +16,7 @@ const src = resolve(__dirname, '..');
 /** Names that are not declared in source on purpose. Each says where it really comes from. */
 const DYNAMIC: Record<string, string> = {
   '--radix-popover-content-available-height': 'set at runtime by Radix on the popover content',
+  '--radix-dropdown-menu-trigger-width': 'set at runtime by Radix on the dropdown content (ticket #1348: a full-width MenuSelect opens its list as wide as its trigger)',
 };
 
 function walk(dir: string): string[] {

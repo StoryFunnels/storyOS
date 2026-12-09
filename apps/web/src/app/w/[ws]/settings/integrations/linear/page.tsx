@@ -12,6 +12,8 @@ import { IntegrationSetupGuide } from '@/components/integration-setup-guide';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { MenuSelect } from '@/components/ui/menu-select';
+import { linearIntervalOptions } from '@/lib/settings-menu-options';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useDateFormat } from '@/lib/preferences';
 import { ProviderConnectionCard, ProviderPageHeader } from '@/components/settings/provider-card';
@@ -21,7 +23,6 @@ import {
   dueIn,
   importOutcome,
   lastRunLine,
-  intervalOptionsFor,
   intervalWords,
   mirrorHealth,
   previewProblems,
@@ -447,19 +448,15 @@ export default function LinearIntegrationPage() {
             onCheckedChange={(enabled) => saveConfig.mutate({ auto_sync: { enabled } })}
           />
           <span className="text-body text-ink">{scheduleOn ? 'On' : 'Off'}</span>
-          <select
-            aria-label="How often"
-            className="h-8 rounded-[var(--radius-control)] border border-border-default bg-card px-2 text-body text-ink disabled:opacity-50"
+          <MenuSelect
+            label="How often"
             value={String(interval)}
             disabled={!cfg?.has_key || saveConfig.isPending}
-            onChange={(e) => saveConfig.mutate({ auto_sync: { interval_minutes: Number(e.target.value) } })}
-          >
-            {intervalOptionsFor(interval).map((o) => (
-              <option key={o.minutes} value={o.minutes}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => saveConfig.mutate({ auto_sync: { interval_minutes: Number(v) } })}
+            options={linearIntervalOptions(interval)}
+            className="max-w-none"
+            align="start"
+          />
         </div>
         <p className="mt-2 text-label text-ink-secondary">
           {scheduleOn

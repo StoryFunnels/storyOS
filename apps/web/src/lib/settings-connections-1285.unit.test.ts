@@ -117,7 +117,12 @@ describe('item 6: the GitHub page speaks to a user, and review settings wait for
 
   it('KEEPS: all four switches and all three selects of the review settings', () => {
     for (const label of ['Enable Code & reviews', 'Auto-convert draft PRs', 'Notify on comments and mentions', 'Notify on review requests']) expect(gh, label).toContain(`aria-label="${label}"`);
-    for (const opt of ['Squash and merge', 'Match system', 'Monospace (ligatures)']) expect(gh, opt).toContain(opt);
+    // Ticket #1348: the three selects are MenuSelects fed from lib/settings-menu-options.ts (each list is held by settings-native-select.unit.test.ts).
+    for (const [label, list] of [['Default merge strategy', 'MERGE_STRATEGY_OPTIONS'], ['Code theme', 'CODE_THEME_OPTIONS'], ['Code font', 'CODE_FONT_OPTIONS']]) {
+      expect(gh, label).toMatch(new RegExp(`<MenuSelect\\s+label="${label}"[^/]*options=\\{${list}\\}`));
+    }
+    const lists = read('lib/settings-menu-options.ts');
+    for (const opt of ['Squash and merge', 'Match system', 'Monospace (ligatures)']) expect(lists, opt).toContain(opt);
   });
 });
 

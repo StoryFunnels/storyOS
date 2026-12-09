@@ -157,7 +157,7 @@ interface LinearSyncStatus {
   last_error_at?: string;
   consecutive_failures?: number;
   /** Ticket #1396 - `sprints`, `projects` and `comments_created` are what the page reports when a run ends: the POST that starts a run no longer carries the result, this does. Optional: a run recorded before it has none. */
-  last_run?: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number; mode?: SyncMode; sprints?: number; projects?: number; comments_created?: number };
+  last_run?: { issues: number; comments: number; drift_flagged: number; left_scope: number; duration_ms: number; mode?: SyncMode; sprints?: number; projects?: number; comments_created?: number; skipped_issues?: Array<{ identifier: string; holder_title: string; reason: string }> };
   /** #1027 — when the last SUCCESSFUL run STARTED (not ended: a 19 minute run must not skip what changed while it ran). */
   cursor_at?: string;
   /** #1027 — when the last successful FULL read started; an incremental run is only planned while this is under a day old. */
@@ -172,6 +172,30 @@ interface LinearSyncStatus {
   paused?: { until: string | null; code: string | null; at: string };
   /** Ticket #1392 — per-team progress of a run that has not finished: the teams already imported are skipped by the next run (until it succeeds, or this goes stale). */
   resume?: LinearResumeState;
+  /**
+   * Linear issues left out because another record holds their number, kept ACROSS runs: an incremental run does not read an issue that did
+   * not change, so without this it could not tell a comment on a left-out issue from one on an issue it lost, and the list would vanish from
+   * the page an hour after it was found. Updated per team when that team's writes are done; see `mergeSkippedIssues`.
+   */
+  skipped_issues?: SkippedLinearIssue[];
+}
+
+/** One Linear issue the import left out because its number is held by another record. */
+export interface SkippedLinearIssue {
+  linear_id: string;
+  team: string;
+  identifier: string;
+  holder_title: string;
+  reason: string;
+}
+
+/**
+ * The left-out list after one team's run. A read of the WHOLE team (a full, unfiltered read) replaces that team's entries, so an issue that
+ * was imported or has gone from Linear leaves the list; any other read replaces only the entries of the issues it read, and keeps the rest.
+ */
+export function mergeSkippedIssues(prior: SkippedLinearIssue[] | undefined, team: string, readIds: Set<string>, wholeTeamRead: boolean, now: SkippedLinearIssue[]): SkippedLinearIssue[] {
+  const kept = (prior ?? []).filter((s) => s.team !== team || (!wholeTeamRead && !readIds.has(s.linear_id)));
+  return [...kept, ...now];
 }
 
 /** Ticket #1392 — see `resume` above. Lives in the settings JSON next to the rest of the sync status: no table, no migration. */
@@ -1528,7 +1552,13 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
           synced_teams: summary.teams,
           // Ticket #1393 — what this run read under: an incremental run is planned only while the choice is unchanged.
           synced_options: { scope: summary.options.scope, include_history: summary.options.include_history },
-          last_run: { issues: summary.issues, comments: summary.comments.fetched, drift_flagged: summary.drift_flagged, left_scope: summary.left_scope, duration_ms: Date.now() - started, mode: summary.mode, sprints: summary.sprints, projects: summary.projects, comments_created: summary.comments.created },
+          skipped_issues: after.sync_status?.skipped_issues,
+          // The issues left out NOW (kept across runs, written per team by runSync), not only those this run read: an hourly incremental
+          // run does not read an unchanged issue, and the page must not stop naming it.
+          last_run: {
+            issues: summary.issues, comments: summary.comments.fetched, drift_flagged: summary.drift_flagged, left_scope: summary.left_scope, duration_ms: Date.now() - started, mode: summary.mode, sprints: summary.sprints, projects: summary.projects, comments_created: summary.comments.created,
+            skipped_issues: (after.sync_status?.skipped_issues ?? []).map(({ identifier, holder_title, reason }) => ({ identifier, holder_title, reason })),
+          },
         },
       });
       return summary;
@@ -1924,6 +1954,10 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       comments_reauthored: 0,
       /** Ticket #1364 — milestones read from Linear and written; `distinct` is the number to compare with Linear's own. */
       milestones: newMilestoneSummary(),
+      /** Issues not imported because their Linear number is already held by another record (made in StoryOS, or in the trash). */
+      skipped_issues: [] as Array<{ identifier: string; holder_title: string; reason: string }>,
+      /** Comments on such issues (this run's, or ones an earlier run left out): not imported, each one warned. Not part of `comments.fetched`. */
+      comments_left_out: 0,
     };
     const milestonesSeen = new Set<string>();
     // Ticket #1392 — teams are read and written ONE AT A TIME: a team's reads are all checked (count against Linear's own total, every
@@ -2057,7 +2091,27 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       const stateFieldId = issueDefs.find((d) => d.api_name === 'state')?.id;
       const stateHistory: Array<{ recordId: string; changes: Array<{ at: Date; actorUserId: string | null; oldValue: string | null; newValue: string }> }> = [];
       const issueIds = new Map<string, string>();
+      // An issue this mirror does not hold yet would be CREATED at Linear's number. When another record already holds that number (one
+      // made in StoryOS, or one in the trash) the create refuses, and before this one refusal stopped the whole team on every run. Such
+      // an issue is left out and listed instead; the holder is not touched, renumbered or linked, and numbers are still never reused.
+      const numberHeld = numbering.mode === 'linear_numbers'
+        ? await this.recordsService.numberHolders(issuesDb.id, data.issues.nodes.filter((i) => !mirrored.has(i.id)).map((i) => linearIssueNumber(i, team.key)))
+        : new Map<number, { title: string; inTrash: boolean }>();
+      // Left out by an earlier run and not read again by this one (an incremental read skips an unchanged issue): its comments and
+      // attachments still have nowhere to go. Linear id -> identifier; this run's own left-out issues are added below.
+      const leftOut = new Map((run.status?.skipped_issues ?? []).filter((s) => s.team === team.key).map((s) => [s.linear_id, s.identifier] as const));
+      for (const issue of data.issues.nodes) leftOut.delete(issue.id);
+      const teamSkips: SkippedLinearIssue[] = [];
       for (const issue of data.issues.nodes) {
+        const holder = mirrored.has(issue.id) ? undefined : numberHeld.get(linearIssueNumber(issue, team.key));
+        if (holder) {
+          leftOut.set(issue.id, issue.identifier);
+          const reason = `number ${linearIssueNumber(issue, team.key)} is already held by ${holder.inTrash ? 'a record in the trash' : 'another record'}, and an import never reuses or overwrites a number`;
+          teamSkips.push({ linear_id: issue.id, team: team.key, identifier: issue.identifier, holder_title: holder.title, reason });
+          summary.skipped_issues.push({ identifier: issue.identifier, holder_title: holder.title, reason });
+          linkWarnings.push(`team ${team.key}: ${issue.identifier} was not imported: ${reason} (held by "${holder.title}")`);
+          continue;
+        }
         const descriptionValues = await this.descriptionValues(mirrored.get(issue.id), issue.description ?? '');
         if (descriptionValues.description_drift === true) summary.drift_flagged++;
         // Ticket #1367 — Linear owns these until cutover, so each sync sets them to Linear's. A date Linear does not return at all
@@ -2163,6 +2217,14 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       for (const c of commentRows) {
         // #1027 — on an incremental read a comment can belong to an issue that did not change: place it through the mirror.
         const recordId = issueIds.get(c.issue!.id) ?? (incremental ? mirrored.get(c.issue!.id)?.id : undefined);
+        // A comment on a left-out issue (this run's, or an earlier run's that this incremental read did not read again) has nowhere to
+        // go: warned and counted apart, never a reason to stop the team. Not read as fetched.
+        const leftOutIdentifier = recordId ? undefined : leftOut.get(c.issue!.id);
+        if (leftOutIdentifier) {
+          summary.comments_left_out++;
+          linkWarnings.push(`team ${team.key}: comment ${c.id} on ${leftOutIdentifier} was not imported: that issue is left out because another record holds its number`);
+          continue;
+        }
         if (!recordId) throw new UnprocessableEntityException(`Comment ${c.id} belongs to an issue that was not imported`);
         // #907 — a comment WE pushed to Linear must not come back as a second copy. Two independent guards: its Linear id is
         // recorded in the outbox, and its first line ends "· via StoryOS". Either one is enough; both is the point.
@@ -2218,11 +2280,16 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       // Ticket #1366 — PR links and other attachments, and the project documents. New code, in linear-attachments.service.ts.
       await this.attachmentsAndDocuments.importTeam({
         membership, actorId, teamLabel: team.key, issuesDb, projectsDb,
-        issueRecordIds: issueIds, mirrored, projectRecordIds: projectIds,
+        issueRecordIds: issueIds, mirrored, projectRecordIds: projectIds, leftOutIssues: leftOut,
         attachments: teamAttachments,
         documents: documentsForTeam(extras.documents, new Set(projectIds.keys())),
         run: extras,
       });
+      // Written with the team, so a later team's failure still keeps what this one left out, and the next incremental run knows it.
+      if (teamSkips.length > 0 || (run.status?.skipped_issues ?? []).some((s) => s.team === team.key)) {
+        const readIds = new Set(data.issues.nodes.map((i) => i.id));
+        await this.patchSyncStatus(membership.workspaceId, (status) => ({ ...status, skipped_issues: mergeSkippedIssues(status.skipped_issues, team.key, readIds, summary.left_scope_checked, teamSkips) }));
+      }
       if (resumable) {
         // Ticket #1392 — this team is done; written now (not at the end) so a failure on the next one still remembers it.
         resumeState.completed[team.key] = { at: new Date(this.clock()).toISOString(), issues: data.issues.nodes.length };

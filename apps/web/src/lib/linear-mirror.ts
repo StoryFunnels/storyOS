@@ -119,6 +119,8 @@ export interface LastRun {
   sprints?: number;
   projects?: number;
   comments_created?: number;
+  /** Linear issues left out because their number is already held by another record (made in StoryOS, or in the trash). */
+  skipped_issues?: Array<{ identifier: string; holder_title: string; reason: string }>;
 }
 
 export type MirrorHealth = 'off' | 'stale' | 'failing' | 'ok';
@@ -310,6 +312,10 @@ export function runNotes(run: LastRun | null | undefined): string[] {
   if (isNum(run.drift_flagged) && run.drift_flagged > 0) {
     notes.push(`${run.drift_flagged} descriptions changed here since the last sync and were flagged.`);
   }
+  if (Array.isArray(run.skipped_issues) && run.skipped_issues.length > 0) {
+    const named = run.skipped_issues.map((s) => `${s.identifier} (held by "${s.holder_title}")`).join(', ');
+    notes.push(`${plural(run.skipped_issues.length, 'Linear issue was', 'Linear issues were')} not imported because the number is already held by another record here, which was left as it is: ${named}.`);
+  }
   return notes;
 }
 
@@ -322,5 +328,9 @@ export function lastRunLine(run: LastRun | null | undefined): string {
   if (isNum(run.duration_ms)) parts.push(`took ${Math.max(1, Math.round(run.duration_ms / 1000))} s`);
   if (isNum(run.left_scope) && run.left_scope > 0) parts.push(`${run.left_scope} left Linear's scope`);
   if (isNum(run.drift_flagged) && run.drift_flagged > 0) parts.push(`${run.drift_flagged} descriptions flagged`);
+  // Kept across runs by the API, so an hourly incremental run that never reads these issues still names them.
+  if (Array.isArray(run.skipped_issues) && run.skipped_issues.length > 0) {
+    parts.push(`${run.skipped_issues.length} not imported because another record holds the number (${run.skipped_issues.map((s) => s.identifier).join(', ')})`);
+  }
   return parts.join(', ');
 }

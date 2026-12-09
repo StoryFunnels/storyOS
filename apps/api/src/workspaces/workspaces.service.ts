@@ -114,9 +114,11 @@ export class WorkspacesService {
       /** #539 — merged over the existing value; a key omitted here is left
        * alone, one explicitly `null` clears just that key. */
       branding?: WorkspaceBranding;
+      /** Time off (ticket #1403) — the team calendar's switch. */
+      time_off?: boolean;
     },
   ) {
-    const { private_attachments, agents_may_publish_skills, default_agent_model, description, branding, ...rest } = patch;
+    const { private_attachments, agents_may_publish_skills, default_agent_model, description, branding, time_off, ...rest } = patch;
     const set: { name?: string; settings?: Record<string, unknown>; description?: string | null } = {
       ...rest,
       // #400: normalized here, not in the zod schema — templates and the
@@ -127,7 +129,7 @@ export class WorkspacesService {
     // Same read-modify-write as the integration settings blobs (slack/github/linear
     // services): `settings` is a shared jsonb bag, so a flag write must merge over
     // the current value rather than clobber it.
-    if (private_attachments !== undefined || agents_may_publish_skills !== undefined || default_agent_model !== undefined || branding !== undefined) {
+    if (private_attachments !== undefined || agents_may_publish_skills !== undefined || default_agent_model !== undefined || branding !== undefined || time_off !== undefined) {
       const current = await this.db.query.workspaces.findFirst({ where: eq(workspaces.id, id) });
       const currentSettings = (current?.settings as Record<string, unknown>) ?? {};
       const kept = { ...currentSettings };
@@ -137,6 +139,7 @@ export class WorkspacesService {
         ...(default_agent_model ? { default_agent_model } : {}),
         ...(private_attachments !== undefined ? { private_attachments } : {}),
         ...(agents_may_publish_skills !== undefined ? { agents_may_publish_skills } : {}),
+        ...(time_off !== undefined ? { time_off } : {}),
         // #539 — a SUB-merge, not a replace: patching just `accent_color`
         // must not clear an already-set `logo_url`, the same "field omitted =
         // untouched" rule the outer patch itself follows.
