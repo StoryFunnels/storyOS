@@ -224,6 +224,8 @@ describe('#1401 MUST KEEP: the manager and an admin still bind, change, remove a
   }
 
   it('an admin runs the agent by hand', async () => {
+    // The tests above delete and restore this agent, and a restored agent comes back switched off (ticket #1373): a person turns it on again.
+    expect((await as(admin.token, 'PATCH', recs(agentsDbId, `/${agent}`), { values: { enabled: true } })).statusCode).toBe(200);
     const res = await as(admin.token, 'POST', `/workspaces/${ws}/agents/${agent}/run`);
     expect(res.statusCode, res.body).toBeLessThan(300);
   });

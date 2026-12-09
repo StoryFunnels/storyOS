@@ -24,6 +24,9 @@ export const AGENT_MANAGER_ONLY = 'Only a workspace admin or the person who mana
 export const AGENT_TRIGGER_MANAGER_ONLY = "Only a workspace admin or the person who manages this agent can bind a trigger to it, or change or remove its triggers.";
 export const AGENT_REMOVE_MANAGER_ONLY = 'Only a workspace admin or the person who manages this agent can delete or restore it.';
 
+/** ticket #1356 — the 403 for an agent credential that tries to restore an agent record from the trash. */
+export const AGENT_RESTORE_BY_AGENT = 'An agent cannot restore an agent from the trash. Ask the person who manages it, or a workspace admin: a restored agent comes back switched off.';
+
 /** The 403 sentence for a refusal on this kind of database: a change, or a delete/restore. */
 export function agentManagerOnlyMessage(kind: AgentPackKind, op: 'change' | 'remove'): string {
   if (kind === 'agent_triggers') return AGENT_TRIGGER_MANAGER_ONLY;
