@@ -127,7 +127,9 @@ describe('Advanced: closed by default, never a hover, and holds the power contro
     for (const needle of ['label="Actor"', 'label="Type"', 'audit-entity', 'audit-from', 'audit-to']) expect(inside, needle).toContain(needle);
     expect(inside).not.toContain('audit-row');
     expect(inside).not.toContain('Load more');
-    expect(src.indexOf('Load more')).toBeLessThan(src.indexOf('<AdvancedSection'));
+    // Ticket #1410, Dara's ruling: with real volume the Filter sat below ~50 rows, out of reach. It is ABOVE the log now; Load more stays under it.
+    expect(src.indexOf('<AdvancedSection')).toBeLessThan(src.indexOf('data-testid="audit-row"'));
+    expect(src.indexOf('<AdvancedSection')).toBeLessThan(src.indexOf('Load more'));
   });
 
   it('a filter that is on stays visible while Advanced is closed: the summary counts it, and an empty log names the filters', () => {

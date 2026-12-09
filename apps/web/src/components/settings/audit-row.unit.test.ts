@@ -255,6 +255,23 @@ describe('AuditActor: a long name keeps its column (#1287)', () => {
   });
   it('the page row lets the name and the markers wrap', () => {
     const page = readFileSync(fileURLToPath(new URL('../../app/w/[ws]/settings/audit-log/page.tsx', import.meta.url)), 'utf8');
-    expect(page).toMatch(/flex min-w-0 flex-wrap items-center[^"]*text-body text-ink/);
+    expect(page).toMatch(/flex min-w-0 (flex-1 )?flex-wrap items-center[^"]*text-body text-ink/);
+  });
+});
+
+describe('the audit row is two lines (ticket #1410)', () => {
+  const page = readFileSync(fileURLToPath(new URL('../../app/w/[ws]/settings/audit-log/page.tsx', import.meta.url)), 'utf8');
+  const row = page.slice(page.indexOf('data-testid="audit-row"'), page.indexOf('data-testid="audit-what"'));
+  it('puts who and the badge first, then the time, then the copy button, on one line', () => {
+    expect(row.indexOf('<AuditActor')).toBeGreaterThan(-1);
+    expect(row.indexOf('<AuditActor')).toBeLessThan(row.indexOf('<SourceBadge'));
+    expect(row.indexOf('<SourceBadge')).toBeLessThan(row.indexOf('dateTime(e.created_at)'));
+    expect(row.indexOf('dateTime(e.created_at)')).toBeLessThan(row.indexOf('<CopyRecordIdButton'));
+  });
+  it('right-aligns the time and keeps it from wrapping', () => {
+    expect(row).toMatch(/shrink-0 whitespace-nowrap[^"]*"[^>]*>\{dateTime\(e\.created_at\)\}/);
+  });
+  it('reaches the copy button without hover', () => {
+    expect(row).not.toMatch(/group-hover|opacity-0|hover:opacity/);
   });
 });
