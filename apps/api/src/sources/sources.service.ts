@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -14,7 +15,7 @@ import { AgentDeleteHoldService } from '../action-gates/agent-delete-hold.servic
 import { currentActor } from '../common/credential-context';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { records, sourceRuns, sources } from '../db/schema';
+import { databases, records, sourceRuns, sources } from '../db/schema';
 import { env } from '../config/env';
 import { RecordsService } from '../records/records.service';
 import { ConnectionsService } from '../connections/connections.service';
@@ -219,6 +220,17 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
       );
     }
     return descriptor;
+  }
+
+  /**
+   * Tickets #1357 / #1374 — throws a 403 when `databaseId` is a SYSTEM database (Members, or the Agents pack). The controller calls it only
+   * for an agent credential. Identity is the `is_system` flag, never the name. The sentence names the rule and nothing about the database.
+   */
+  async refuseAgentOnSystemDatabase(databaseId: string): Promise<void> {
+    const [row] = await this.db.select({ isSystem: databases.isSystem }).from(databases).where(eq(databases.id, databaseId)).limit(1);
+    if (row?.isSystem) {
+      throw new ForbiddenException('An agent cannot set up or run a source into a system database (such as Members or the Agents pack): a person does that.');
+    }
   }
 
   async create(
