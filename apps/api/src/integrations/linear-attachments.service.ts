@@ -42,6 +42,8 @@ export interface ImportTeamExtras {
   issueRecordIds: Map<string, string>;
   /** Linear issue id → record, for everything already mirrored before this run (places an attachment on an issue an incremental run did not rewrite). */
   mirrored: Map<string, { id: string }>;
+  /** Linear issue id to identifier, for issues left out because another record holds their number. Absent = none. */
+  leftOutIssues?: Map<string, string>;
   /** Linear project id → record id in this team's Projects database. */
   projectRecordIds: Map<string, string>;
   attachments: LinearAttachment[];
@@ -107,6 +109,12 @@ export class LinearAttachmentsService {
 
     for (const att of rows) {
       const issueRecordId = a.issueRecordIds.get(att.issueId) ?? a.mirrored.get(att.issueId)?.id;
+      const leftOutIdentifier = issueRecordId ? undefined : a.leftOutIssues?.get(att.issueId);
+      if (leftOutIdentifier) {
+        tally.unplaced++;
+        run.warn('unplaced attachments', `team ${a.teamLabel}: attachment ${att.id} is on ${leftOutIdentifier}, which is left out because another record holds its number; it is imported with that issue once the number is free`);
+        continue;
+      }
       if (!issueRecordId) {
         tally.unplaced++;
         run.warn('unplaced attachments', `team ${a.teamLabel}: attachment ${att.id} is on an issue this run did not place (created after it was read); the next run picks it up`);

@@ -3697,6 +3697,22 @@ export class RecordsService implements OnModuleInit {
     }
   }
 
+  /**
+   * Which of `numbers` are already a record's number in this database, and whose: read only, nothing refused. For an importer that
+   * must LEAVE such an issue out rather than let `assertNumbersFree` stop its whole run. Trashed records are included, for the same
+   * reason they are above: a number is never reused.
+   */
+  async numberHolders(databaseId: string, numbers: number[]): Promise<Map<number, { title: string; inTrash: boolean }>> {
+    const held = new Map<number, { title: string; inTrash: boolean }>();
+    if (numbers.length === 0) return held;
+    const rows = await this.db
+      .select({ number: records.number, title: records.title, deletedAt: records.deletedAt })
+      .from(records)
+      .where(and(eq(records.databaseId, databaseId), inArray(records.number, numbers)));
+    for (const row of rows) if (row.number !== null) held.set(row.number, { title: row.title, inTrash: row.deletedAt !== null });
+    return held;
+  }
+
   async getRow(databaseId: string, recordId: string): Promise<RecordRow> {
     const row = await this.db.query.records.findFirst({
       where: and(

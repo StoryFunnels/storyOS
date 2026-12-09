@@ -250,6 +250,13 @@ describe('what a finished run reports', () => {
     expect(runNotes({ issues: 1, left_scope: 0, drift_flagged: 0 })).toEqual([]);
     expect(runSummaryParts({ issues: 1, sprints: 1, projects: 1 })).toEqual(['1 issue', '1 sprint', '1 project']);
   });
+  it('names every issue left out because its number is held, and its holder', () => {
+    const run = { issues: 3, skipped_issues: [{ identifier: 'ISSUE-5644', holder_title: 'Plan written in StoryOS', reason: 'number 5644 is already held' }] };
+    expect(runNotes(run)).toEqual(['1 Linear issue was not imported because the number is already held by another record here, which was left as it is: ISSUE-5644 (held by "Plan written in StoryOS").']);
+    expect(lastRunLine(run), 'the Health row names it too, on every run that still leaves it out').toBe('3 issues, 1 not imported because another record holds the number (ISSUE-5644)');
+    expect(runNotes({ issues: 3, skipped_issues: [] }), 'none skipped: no note').toEqual([]);
+    expect(lastRunLine({ issues: 3, skipped_issues: [] }), 'none skipped: nothing on the Health row').toBe('3 issues');
+  });
   it('never prints undefined or NaN for a run recorded before the new fields', () => {
     const old = { issues: 5, comments: 9, drift_flagged: 0, left_scope: 0, duration_ms: 4000 };
     const out = [...runSummaryParts(old), ...runNotes(old), lastRunLine(old)].join(' | ');

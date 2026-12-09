@@ -314,7 +314,7 @@ describe('the prefix and the numbers refuse to take anything over', () => {
     expect((await adm('GET', `/workspaces/${wsP}/databases/${holder.id}`)).json().identifierPrefix).toBe('ISSUE');
   });
 
-  it('a number a hand-made record already holds refuses the run, names the holder, and overwrites nothing', async () => {
+  it('a number a hand-made record already holds leaves that issue out, names the holder, and overwrites nothing', async () => {
     const wsN = (await adm('POST', '/workspaces', { name: 'Clash WS' })).json().id;
     await adm('POST', `/workspaces/${wsN}/integrations/linear`, { api_key: 'lin_api_test', import_options: { scope: 'all', include_history: true }, team_keys: ['ISSUE'] });
     use([issueShape(TEAM, 1), issueShape(TEAM, 2)]);
@@ -325,9 +325,8 @@ describe('the prefix and the numbers refuse to take anything over', () => {
     // Linear now has an issue that is number 3
     use([issueShape(TEAM, 1), issueShape(TEAM, 2), issueShape(TEAM, 3)]);
     const res = await adm('POST', `/workspaces/${wsN}/integrations/linear/sync`);
-    expect(res.statusCode, res.body).toBeGreaterThanOrEqual(400);
-    expect(res.body).toMatch(/team ISSUE:/);
-    expect(res.body).toMatch(/Hand-made|number 3|holder/i);
+    expect(res.statusCode, 'the run completes: one held number no longer stops the team').toBe(201);
+    expect(res.json().skipped_issues).toEqual([{ identifier: 'ISSUE-3', holder_title: 'Hand-made', reason: expect.stringMatching(/number 3 is already held/) }]);
     const after = await issuesOf(wsN);
     expect(after.byTitle('Hand-made').number, 'the hand-made record is untouched').toBe(3);
     expect(after.list.filter((r) => r.number === 3)).toHaveLength(1);
