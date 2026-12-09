@@ -155,12 +155,16 @@ describe('creating the first workspace on the Allow screen (#1407)', () => {
   });
   it('keeps the server sentence for a refused name or a plan limit, so the person knows what to fix', () => {
     expect(readCreatedWorkspace(422, envelope('validation', 'Name is too long'))).toEqual({ kind: 'failed', code: 'refused', message: 'Name is too long' });
-    expect(readCreatedWorkspace(403, envelope('plan_limit', 'Your plan allows 1 workspace'))).toEqual({
+    expect(readCreatedWorkspace(402, envelope('plan_limit', 'Your plan allows 1 workspace'))).toEqual({
       kind: 'failed',
       code: 'refused',
       message: 'Your plan allows 1 workspace',
     });
   });
+  it('a 403 is not-a-session even with a sentence — only 402 is the plan limit', () => {
+    expect(readCreatedWorkspace(403, envelope('forbidden', 'x'))).toEqual({ kind: 'failed', code: 'not_a_session' });
+  });
+
   it('a 403 with no sentence is not-a-session, an expired code is expired, a 5xx is unavailable', () => {
     expect(readCreatedWorkspace(403, null)).toEqual({ kind: 'failed', code: 'not_a_session' });
     expect(readCreatedWorkspace(410, envelope('gone', 'expired'))).toMatchObject({ kind: 'failed', code: 'expired' });

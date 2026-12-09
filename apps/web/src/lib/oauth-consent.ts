@@ -163,8 +163,9 @@ export function readCreatedWorkspace(status: number, body: unknown): WorkspaceCr
       : { kind: 'failed', code: 'invalid' };
   }
   const message = asRecord(rec.error).message;
-  // 422 (name) and a plan-limit 403 are the person's to fix or know about; the rest read as the consent failures do.
-  if (status === 422 || (status === 403 && typeof message === 'string' && message !== '')) {
+  // 422 (name) and the plan limit are the person's to fix or know about; the rest read as the consent failures do.
+  // The plan limit answers 402 (confirmed by the API half, PR #1709). A 403 stays "not a signed-in person" even with a sentence.
+  if (status === 422 || status === 402) {
     return { kind: 'failed', code: 'refused', message: typeof message === 'string' ? message : undefined };
   }
   return { kind: 'failed', ...failure(status, body) };
