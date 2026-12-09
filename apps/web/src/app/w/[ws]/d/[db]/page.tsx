@@ -1,4 +1,5 @@
 'use client';
+import { AgencyEdgeContext, useViewSeen } from '@/lib/agency-edge';
 import { entityGateView } from '@/components/quill/entity-gate';
 import { entityState } from '@/lib/entity-state';
 import { databaseDisplayName } from '@/lib/system-databases';
@@ -99,6 +100,7 @@ function DatabasePageInner() {
   // #965 — WHY a record-grid view is empty: filters, the personal filter, or Find, never "add your first".
   const emptyCause = useEmptyViewCause(ws, db, config, personalFilter);
   const { createRecord } = useRecordMutations(ws, db, activeView?.id);
+  const lastLookedAt = useViewSeen(ws, db, activeView?.id); // #1205: opening a view marks it seen; the edge compares against the time BEFORE
   const clearPersonal = useClearPersonalFilter(ws, db);
 
   const viewSensors = useSortableSensors();
@@ -457,6 +459,7 @@ function DatabasePageInner() {
         </ErrorBoundary>
       )}
 
+      <AgencyEdgeContext.Provider value={lastLookedAt}>
       <div className="min-h-0 flex-1">
         {/* Ticket #1291 — an EMPTY database is one screen in every record view (table, board and calendar drew only a bare header row). */}
         {emptyCause.cause === 'empty' && activeView && RECORD_VIEW_TYPES.includes(activeView.type) ? (
@@ -540,6 +543,7 @@ function DatabasePageInner() {
           />
         )}
       </div>
+      </AgencyEdgeContext.Provider>
     </div>
   );
 }

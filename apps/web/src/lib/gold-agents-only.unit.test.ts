@@ -91,6 +91,9 @@ export const AGENT_GOLD: Record<string, number> = {
   // The 'made by an agent / automation / MCP' badge (ticket #831's original gold-means-agency mark; ticket #1206 restored it). It moved
   // out of the Activity panel into its own file in ticket #1287 so the audit log wears the same one; the two gold sites moved with it.
   'components/entity/source-badge.tsx': 2,
+  // The edge on a table row or board card an agent or MCP client changed since you last looked (ticket #1205, design #831). ONE definition,
+  // used by both surfaces, so they cannot drift; the row and the card import AGENCY_EDGE_CLASS rather than painting gold themselves.
+  'lib/agency-edge.ts': 1,
 };
 
 /** Files that DEFINE or carry the tokens rather than paint with them. */

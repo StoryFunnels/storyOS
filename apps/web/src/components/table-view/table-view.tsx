@@ -1,8 +1,9 @@
 'use client';
+import { AgencyEdgeContext, agencyEdgeFor } from '@/lib/agency-edge';
 import { isAlwaysOnField } from '../views/always-on-fields';
 import { Tooltip } from '@/components/ui/tooltip';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Link from 'next/link';
 import { Check, ChevronRight, Plus, Trash2 } from 'lucide-react';
@@ -416,6 +417,7 @@ export function TableView({
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const agencySince = useContext(AgencyEdgeContext); // #1205: when this view was last looked at, before this visit
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -1313,6 +1315,7 @@ export function TableView({
               // would make every flat table's title cell take the nested
               // rendering branch below, caret placeholder and all.
               const hierarchyInfo = hierarchyField ? hierarchyRows[item.index] : undefined;
+              const agencyEdge = agencyEdgeFor(row.last_ai_change_at, agencySince);
               return (
                 <div
                   key={row.id}
@@ -1324,7 +1327,9 @@ export function TableView({
                       'relative flex w-14 shrink-0 items-center justify-center',
                       pinned && 'sticky left-0 z-10',
                       selected.has(row.id) ? 'bg-active' : 'bg-card group-hover:bg-hover',
+                      agencyEdge?.className,
                     )}
+                    title={agencyEdge?.title}
                   >
                     {/*
                       #659/#739 — the view-relative row index (1, 2, 3…) is

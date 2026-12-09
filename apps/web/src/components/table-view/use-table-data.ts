@@ -90,6 +90,8 @@ export interface RecordRow {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** #1204/#1294 — when an agent or MCP client last changed this record; null = never. Drives the gold edge (#1205). */
+  last_ai_change_at?: string | null;
   /** Persisted computed values; for an ai field also its `<id>:computed_at` / `<id>:error` siblings (#620). */
   computed_values?: Record<string, unknown>;
 }

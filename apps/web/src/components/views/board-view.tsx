@@ -1,5 +1,6 @@
 'use client';
 
+import { useAgencyEdge } from '@/lib/agency-edge';
 import { useRouter } from 'next/navigation';
 import {
   ALL_HIDDEN_LINK_TARGET,
@@ -921,11 +922,14 @@ export function Card({
     .map((field) => ({ field, value: fieldValue(row, field) }))
     .filter(({ value }) => !(value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)));
 
+  const agencyEdge = useAgencyEdge(row.last_ai_change_at); // #1205
   return (
     <div
+      title={agencyEdge?.title}
       className={cn(
         'cursor-pointer rounded-[var(--radius-card)] border border-border-default bg-card hover:border-border-strong',
         s.pad,
+        agencyEdge?.className,
         /* #631 — `overlay` is the cursor-following ghost, NOT a dragged-in-place
            row, which is what --shadow-lifted already names ("something detached
            from the page: the <DragPreview> ghosts that follow the cursor"). This
