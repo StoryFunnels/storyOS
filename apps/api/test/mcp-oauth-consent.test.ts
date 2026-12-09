@@ -366,11 +366,12 @@ describe('#1030 an approved token reaches only what was approved', () => {
     expect((await bearer(a.token, 'POST', `/workspaces/${ws}/invites`, invitePayload)).statusCode, "the admin's AI can").toBeLessThan(300);
   });
 
-  it('#1079 an OAuth connection still cannot do an account-level (session-only) thing, e.g. create a workspace', async () => {
+  it('#1079 an OAuth connection still cannot do an account-level (session-only) thing, e.g. mint a token', async () => {
     const u = (await signUpUser(app, 'Session Only')).token;
-    await workspace(u, 'SO WS');
+    const ws = await workspace(u, 'SO WS');
     const { token } = await connect(u, null);
-    expect((await bearer(token, 'POST', '/workspaces', { name: 'By an AI' })).statusCode).toBe(403);
+    expect((await bearer(token, 'POST', '/me/tokens', { name: 'By an AI', workspace_id: ws })).statusCode).toBe(403);
+    // Ticket #1407: create-a-workspace is the ONE exception, and only for an all-workspaces connection (connect-start-from-claude.test.ts).
   });
 
   it('#1079 an old READ-ONLY grant is not upgraded: it is refused until the client reconnects; an old WRITE grant still works', async () => {

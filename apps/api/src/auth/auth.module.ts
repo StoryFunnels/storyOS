@@ -45,6 +45,6 @@ export { AUTH } from './auth.tokens';
     },
     AuthGuard,
   ],
-  exports: [AUTH, AuthGuard],
+  exports: [AUTH, AuthGuard, OauthConsentService],
 })
 export class AuthModule {}

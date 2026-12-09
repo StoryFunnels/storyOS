@@ -19,7 +19,7 @@ is the whole contract. Details for each line follow below.
 
 | | What | When |
 |---|---|---|
-| **Linear → StoryOS** | Teams, issues (with Linear's own numbers, dates and status history), cycles, projects, project milestones, labels, workflow statuses, people, comments, attachments (GitHub pull request links and other links) and project documents, written into the mirrored space. | When you press **Import**, and on the schedule if an admin turned it on. |
+| **Linear → StoryOS** | Teams, issues (with Linear's own numbers and dates, and status history if you ask for it), cycles, projects, project milestones, labels, workflow statuses, people, comments, attachments (GitHub pull request links and other links) and project documents, written into the mirrored space. | When you press **Import**, and on the schedule if an admin turned it on. |
 | **StoryOS → Linear** | **Comments only**, and only if an admin turned write-back on. Each is signed `<author> · via StoryOS`. | A comment is queued once, picked up within about a minute, and retried only if delivery fails (30 seconds, 2 minutes, 10 minutes, 1 hour, then it is marked as not delivered). |
 | **Everything else** | Nothing. The only thing the write-back writes to Linear is a new comment; it never edits an issue's title, status, assignee or any other field. (A retry also reads the issue's comments, see below.) | |
 
@@ -41,8 +41,29 @@ is the whole contract. Details for each line follow below.
    don't match Linear's, the preview refuses and shows both numbers rather than a number you can't
    trust. While a sync is running, Preview answers at once that it would only compete with the
    sync and asks you to try again when it finishes, instead of waiting behind it. A second Preview is refused while one is running.
-4. Hit **Import**. Re-run any time to pick up changes made in Linear since. A manual Import reads
+4. Choose what to bring over (see *What an import brings over* below), then hit **Import**. Re-run any time to pick up changes made in Linear since. A manual Import reads
    everything from Linear, and is refused while another sync is running.
+
+   **Import starts the run and comes back at once; it does not wait for it to finish.** The button reads
+   *Importing…* for as long as the run goes, with the time since it started and, when it reports one, which team it is on
+   (for example "Team 2 of 5"). The page follows the run, so reloading it or coming back later still shows it.
+   When it ends the page shows the result (issues, cycles, projects, new comments, how many left scope and how many
+   descriptions were flagged) or the error. Pressing Import while a run is going does not start a second one and does
+   not show an error: the page follows the run already under way. A run that is no longer alive frees its lock within
+   10 minutes, and a long run that is alive keeps it however long it takes. Over the API, `POST .../integrations/linear/sync`
+   answers `202` with `started_at`, and the outcome is read from `GET .../integrations/linear` (`sync.running`, then
+   `last_success_at` and `last_run`, or `last_error`).
+
+### What an import brings over
+
+Two choices, made before the first import, saved with the Linear settings and followed by the scheduled mirror:
+
+- **Scope.** *Open + closed in the last 90 days* is the default: every open issue of any age, plus issues completed or canceled in the last 90 days. *Everything* reads every issue Linear holds, however old.
+- **Include each issue's change history.** Off by default, because it is slow. When it is on, the state history described below is imported. Comments are always imported; they are not an option.
+
+The preview shows a count for each scope option. A count reads "more than N" for a very large team. An import under the default scope does not mark older records as having left Linear, because it cannot tell an issue that is gone from one it did not ask for. A paused *Everything* import resumes team by team under the options it started with; asking for different options starts over. A workspace that imported before these options existed keeps everything, with history, until an admin chooses.
+
+Over the API, `POST .../integrations/linear/sync` takes `{ scope, include_history }`, and the Linear settings return `import_options`.
 
 ### Keeping it in sync
 
@@ -148,7 +169,7 @@ lists a Duplicate status; the sync summary says which it was.
 | Issue | Record in **Issues**, numbered with Linear's own number where the database allows it (see [Numbers and identifiers](#numbers-and-identifiers)) |
 | Issue created / updated | The record's own created and last-updated times: Linear's, not the day of the import |
 | Issue started / completed / due | **Started**, **Completed** and **Due Date** date fields (the day, in UTC) |
-| Issue history (state changes) | Rows in the record's field history on **State**, at their real times, marked as an import, with the person as the actor when they match a member |
+| Issue history (state changes), if *Include change history* is on | Rows in the record's field history on **State**, at their real times, marked as an import, with the person as the actor when they match a member |
 | Issue title / identifier / URL | Name / Identifier / URL |
 | Issue / project description (markdown) | Record description (rich text) — headings, lists, links, code preserved. Only written when the record has no description yet, so re-imports never overwrite edits. |
 | Workflow state | **State** select with **your team's own Linear statuses**, named as in Linear and in Linear's order, so *Ready For Staging* and *Deployed* stay distinct. The status name is also kept in a **Linear Status** text field. |
@@ -450,7 +471,7 @@ with `get_linear_ownership`.
 
 ## What is intentionally NOT imported
 
-- **Linear's issue history other than state changes.** Edits to titles, priorities, assignees and so on are not
+- **Linear's issue history, unless you turn it on, and then only state changes.** Edits to titles, priorities, assignees and so on are not
   replayed; the state timeline is. On a plan that keeps no field history, no history is imported and the report says so.
 
 ## Limits

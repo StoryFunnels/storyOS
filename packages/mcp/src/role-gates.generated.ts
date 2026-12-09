@@ -12,6 +12,7 @@ export const TOOL_MIN_ROLE: Record<string, 'member' | 'admin'> = {
   create_skill: 'member',
   create_space: 'member',
   create_space_group: 'member',
+  create_workspace: 'member',
   delegate_to_agent: 'admin',
   delete_folder: 'member',
   delete_skill: 'member',

@@ -28,3 +28,14 @@ export function withReturnPath(callback: string, next: string | null | undefined
   if (safe === '/') return callback;
   return `${callback}${callback.includes('?') ? '&' : '?'}next=${encodeURIComponent(safe)}`;
 }
+
+/**
+ * Ticket #1407 — the login page's "Sign up" link and the sign-up page's "Sign in" link. Someone sent to the Allow page (or a
+ * record) while signed out, who has no account yet, flips between the two pages; the destination has to ride along or the
+ * flip drops it and they land in the workspace picker instead of where they were going. `/` is the default, so it adds nothing.
+ */
+export function withNext(path: '/login' | '/signup', next: string | null | undefined): string {
+  const safe = safeNextPath(next);
+  if (safe === '/') return path;
+  return `${path}?next=${encodeURIComponent(safe)}`;
+}

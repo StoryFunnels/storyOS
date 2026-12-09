@@ -66,7 +66,7 @@ export type ButtonAction = ({ condition?: ActionCondition } & (
     }
   // MN-263: call any API and (optionally) capture the response back onto
   // fields. `headers` is write-only the same way send_webhook's is (#249).
-  // Ticket #42 / #826: publish to LinkedIn or X. Gated by default; `require_approval: false` is admin-only server-side.
+  // Ticket #42 / #826: publish to LinkedIn, X or YouTube. Gated by default; `require_approval: false` is admin-only server-side.
   | PostSocialAction
   // Ticket #1056: run an agent from a rule or a button — on a schedule, that is an agent working while nobody is signed in.
   | RunAgentAction
@@ -104,7 +104,7 @@ export const ACTION_TYPE_GROUPS: Array<{ label: string; options: Array<{ value: 
       { value: 'notify_user', label: 'Notify a person' },
       { value: 'send_slack_message', label: 'Send a Slack message' },
       { value: 'send_email', label: 'Send an email' },
-      { value: 'post_social', label: 'Post to LinkedIn or X' },
+      { value: 'post_social', label: 'Post to LinkedIn, X or YouTube' },
       { value: 'run_agent', label: 'Run an agent' },
     ],
   },

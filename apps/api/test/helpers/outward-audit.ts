@@ -69,6 +69,7 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'GET /oauth/consent': { verdict: 'self_guarded', why: 'consent is a person approving a client: session only' },
   'GET /workspaces/:ws/time-off': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'POST /oauth/consent': { verdict: 'self_guarded', why: 'consent is a person approving a client: session only' },
+  'POST /oauth/consent/workspace': { verdict: 'self_guarded', why: 'the Allow page\'s first-workspace step: a live consent request of the signed-in person is required, and the controller refuses anything but a session (ticket #1407)' },
   'GET /workspaces': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'GET /workspaces/:ws': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'GET /workspaces/:ws/spaces': { verdict: 'internal', why: 'read: returns data to the caller only' },

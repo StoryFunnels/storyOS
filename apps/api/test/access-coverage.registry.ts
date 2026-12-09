@@ -265,6 +265,7 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'POST /api/v1/public/forms/:token/relations/:fieldId': publicRoute('PublicFormsController: no AuthGuard — by design (webhook, health, docs or public share); signature/token checked in the handler'),
   'POST /api/v1/referrals/attribute': workspaceLevel('account-level: the caller\'s own data, no workspace content'),
   'POST /api/v1/users/me/avatar': workspaceLevel('account-level: the caller\'s own data, no workspace content'),
+  'POST /api/v1/oauth/consent/workspace': workspaceLevel('account-level: creates the caller\'s own first workspace against their own pending OAuth request, session only; returns only the id and name just created'),
   'POST /api/v1/workspaces': workspaceLevel('account-level: the caller\'s own data, no workspace content'),
   'POST /api/v1/workspaces/:ws/agent-write-gates': adminOnly(),
   'POST /api/v1/workspaces/:ws/action-gates': workspaceLevel('UNAUDITED: no access primitive referenced in action-gates/ — audit whether it can return scoped content'),

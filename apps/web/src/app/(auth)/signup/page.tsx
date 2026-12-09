@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { safeNextPath } from '@/lib/safe-next';
-import { withReturnPath } from '@/lib/return-to';
+import { withNext, withReturnPath } from '@/lib/return-to';
 import { inviteJoinPath, inviteTokenFromNext } from '@/lib/invite-join';
 import { Suspense, useEffect, useState } from 'react';
 import posthog from 'posthog-js';
@@ -119,7 +119,7 @@ function SignupForm() {
             (measured at 16px tall). py-3 pads it toward the 44px guideline;
             the paragraph grows to fit rather than needing a negative-margin
             trick, since a slightly taller line here isn't a redesign. */}
-        <Link className="inline-block px-1 py-3 text-ink underline" href="/login">
+        <Link className="inline-block px-1 py-3 text-ink underline" href={withNext('/login', nextUrl)}>
           Sign in
         </Link>
       </p>

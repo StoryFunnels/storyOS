@@ -83,7 +83,7 @@ import { STATE_CATEGORIES } from '@storyos/schemas/state-category';
 /** #1014 — how a state category reads in a tool's parameter docs. */
 const STATE_CATEGORY_PARAM =
   'State category: backlog | unstarted | started | completed | canceled (completed and canceled mean finished). Workflow options only (and select options that say it); inferred from the label when omitted on a workflow.';
-import { listDatabases, listSkills, listWorkspaces, resolveDatabase, resolveFolder, resolveMemberIds, resolveSkill, resolveSpaceGroup, resolveWorkspace } from './resolve.js';
+import { NO_WORKSPACE_YET, listDatabases, listSkills, listWorkspaces, resolveDatabase, resolveFolder, resolveMemberIds, resolveSkill, resolveSpaceGroup, resolveWorkspace } from './resolve.js';
 import type { SkillRef } from './resolve.js';
 import { databaseUrl, recordUrl, viewUrl, webBaseUrl } from './links.js';
 import {
@@ -697,6 +697,7 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   // read
   get_started: 'read',
   list_workspaces: 'read',
+  create_workspace: 'admin', // ticket #1407: the API lets a connection approved for ALL workspaces (never a PAT) call it
   get_workspace: 'read',
   list_databases: 'read',
   describe_database: 'read',
@@ -1249,6 +1250,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       const overview = [
         'StoryOS MCP — read AND build a workspace of user-defined relational databases.',
         '',
+        'START (ticket #1407): list_workspaces. No workspace yet → create_workspace with the name the person gives. A workspace with no databases is empty → list_templates then apply_template (e.g. a content calendar), or propose_schema → build_schema, or create_database. Do not tell the person to go to the web app first.',
         'READ:  list_workspaces → list_databases → describe_database (READ THE SCHEMA first) → query_records / search / get_record.',
         'VIEWS: describe_database returns each view\'s id, filter and sorts. Pass query_records a `view` to get exactly what that view shows — a shared ?view=<uuid> link works directly (#332).',
         'WRITE: describe_database first, then create_record / update_record. Fill the FULL field template, not just a couple of fields.',
@@ -1327,9 +1329,18 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         `SECTIONS — the reference text is fetched one section at a time: call get_started with section='<name>' (exactly one of the names below, one per line). ${TOOL_NOTES_HEADING} <tool> is that tool's full description; the long grammars are TOOL NOTES create_automation, install_pack, add_field, create_source.`,
         ...sections.keys(),
       ].join('\n');
-      if (!workspace) return text(intro);
+      if (!workspace) {
+        // ticket #1407: say where this caller stands. Best-effort: a failed lookup leaves the plain orientation, never an error.
+        const mine = await listWorkspaces(client).catch(() => null);
+        return text(mine && mine.length === 0 ? `STATE: ${NO_WORKSPACE_YET}\n\n${intro}` : intro);
+      }
       const ws = await resolveWorkspace(client, workspace);
       const dbs = await listDatabases(client, ws.id);
+      if (dbs.length === 0) {
+        return text(
+          `STATE: workspace "${ws.name}" is empty (no databases). Next: list_templates then apply_template (e.g. a content calendar), or propose_schema then build_schema, or create_database.\n\n${intro}\n\nWorkspace map:\n${JSON.stringify({ workspace: { id: ws.id, name: ws.name }, databases: [] }, null, 2)}`,
+        );
+      }
       const map = {
         workspace: { id: ws.id, name: ws.name },
         databases: dbs.map((d) => ({ id: d.id, name: d.name, ref: d.qualifiedSlug ?? d.apiSlug, space: d.spaceSlug ?? null })),
@@ -1342,10 +1353,44 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_workspaces',
     {
       title: 'List workspaces',
-      description: 'Every workspace the token can access (id, name, role, description).',
+      description: 'Every workspace the token can access (id, name, role, description). Empty = a new account: create_workspace.',
       inputSchema: {},
     },
-    handle<Record<string, never>>(async () => text(await listWorkspaces(client))),
+    handle<Record<string, never>>(async () => {
+      const all = await listWorkspaces(client);
+      return text(all.length === 0 ? NO_WORKSPACE_YET : all);
+    }),
+  );
+
+  // ticket #1407 - a brand-new person starts from Claude: their account has no workspace and nothing else works until one exists.
+  reg(
+    'create_workspace',
+    {
+      title: 'Create a workspace',
+      description:
+        'Make a workspace you will admin; the first call for an account with none. Same plan limit as the web app (a refusal says so). `template` (a slug from list_templates) also applies it, so the workspace is not empty.',
+      inputSchema: {
+        name: z.string().min(1).max(100).describe('The workspace name the person gave.'),
+        template: z.string().optional().describe('Starter template slug from list_templates, applied right after (e.g. a content calendar).'),
+      },
+    },
+    handle<{ name: string; template?: string }>(async ({ name, template }) => {
+      const ws = await unwrap<{ id: string; name: string }>(client.POST('/api/v1/workspaces', { body: { name } } as never));
+      if (!template) return text({ workspace: ws, next: 'Empty workspace: list_templates then apply_template, or create_database / build_schema.' });
+      try {
+        const applied = await unwrap<unknown>(
+          client.POST('/api/v1/workspaces/{ws}/templates/{slug}/apply', { params: { path: { ws: ws.id, slug: template } } as never, body: {} as never }),
+        );
+        return text({ workspace: ws, applied_template: template, result: applied });
+      } catch (e) {
+        // The workspace exists whatever happens next: say so, so a retry does not make a second one.
+        return text({
+          workspace: ws,
+          template_error: e instanceof Error ? e.message : String(e),
+          next: `The workspace WAS created. Do not call create_workspace again: call list_templates, then apply_template with workspace "${ws.id}".`,
+        });
+      }
+    }),
   );
 
   reg(
@@ -7109,7 +7154,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my connected AI clients',
       short:
-        "The AI clients the CALLING person has connected, as one list: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens, each with its `reaches`: all_workspaces, one_workspace, needs_reconnect or this_workspace. An OAuth connection has no access level of its own: it acts as the person, so their workspace role and grants decide what it can do. A personal access token (connected: token) DOES carry a scope, read, write or admin, set when it was created and enforced on every call: a read token is refused a write. Lists only the caller's own connections; read-only. [Full notes: get_started section \"TOOL NOTES list_ai_connections\"]",
+        "The AI clients the CALLING person has connected, as one list: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens, each with its `reaches`: all_workspaces, one_workspace, needs_reconnect or this_workspace. An OAuth connection has no access level of its own: their workspace role and grants decide what it can do. A personal access token (connected: token) DOES carry a scope, read, write or admin, enforced on every call. Own connections only; read-only. [Full notes: get_started section \"TOOL NOTES list_ai_connections\"]",
       description:
         "The AI clients the CALLING person has connected, as one list: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens for this workspace, each with its name, how it connected (oauth or token), when, and for a token when it was last used (null for OAuth, which is not tracked). Each row says what it `reaches`: all_workspaces (the default for an OAuth connection: every workspace the person belongs to), one_workspace (limited to the one in `approved`), needs_reconnect (refused until the client is reconnected), or this_workspace (a token). An OAuth connection has no access level of its own: it acts as the person, so their workspace role and grants decide what it can do (a guest's AI reaches only what that guest has been granted). A personal access token (connected: token) DOES carry a scope, read, write or admin, set when it was created and enforced on every call: a read token is refused a write, and it can never exceed the person's own role. It needs no admin role and lists only the caller's own connections, never a colleague's. Read-only: disconnecting a client is something a person does in Settings, never an assistant, so there is no tool for it.",
       inputSchema: { workspace: z.string() },
@@ -7907,7 +7952,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'What I am working on',
       short:
-        "The surfaces a person actually opens, for the identity this token belongs to, as `kind`: \"assigned\" (default; open records assigned to them, with who set them and when), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, each with `rule_label` (the automation rule asking: its name if you may read that database's automations, else \"A rule in <database>\") and unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; lists are per database, at most 50 rows each, with an exact `total` and `truncated: true` when cut, so a count is never the size of one page. Your own surfaces only. [Full notes: get_started section \"TOOL NOTES get_my_work\"]",
+        "The surfaces a person actually opens, for the identity this token belongs to, as `kind`: \"assigned\" (default; open records assigned to them, with who set them and when), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, each with `rule_label` (the automation rule asking: its name if you may read that database's automations, else \"A rule in <database>\") and unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; per database, at most 50 rows, with an exact `total` and `truncated: true` when cut. Your own surfaces only. [Full notes: get_started section \"TOOL NOTES get_my_work\"]",
       description:
         'The surfaces a person actually opens, for the identity this token belongs to. kind:"assigned" (default) = open records assigned to them, each with `assigned_by` ({id, name, kind: "user"|"agent"}) and `assigned_at` = who LAST set them into a person field and when (both null when no change ever did: the record was created with them set, or imported); kind:"created" = open records they made (assigned_by is null there); kind:"assigned_by_me" = open records whose current assignee THEY set to someone else, with `assigned_at` (what they are waiting on from others); kind:"waiting" = what waits on THEM: `approvals` they can decide (pending, not expired) and `mentions` of them they have neither replied to nor read, each list with its own exact `total`; kind:"recent" = what they touched most recently; kind:"favorites" = what they starred. ' +
         'Finished records (a completed or canceled state) are never returned. Record lists come per database, ordered overdue, due within a week, in progress, then the rest, each by most recently changed, at most 50 rows per database; every group and the top level carry the exact `total`, and `truncated: true` when rows were cut, so a count is never the size of one page. ' +
@@ -8196,7 +8241,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my Runners',
       short:
-        "The StoryOS Runners YOU own (a Runner is a program on your own computer that wakes your agents inside your own Claude Code, on your own subscription), each with status, connection (online, offline, paused, outdated, tool_missing, revoked), working hours, reserve and hold. An agent set to \"Your own AI\" with no active, online Runner waits, which is the usual reason an agent is not running. Only your own, never a colleague's. Adding or changing a Runner is done by a person in StoryOS (Settings, Runners); there is deliberately no tool for it. [Full notes: get_started section \"TOOL NOTES list_runners\"]",
+        "The StoryOS Runners YOU own (a Runner is a program on your own computer that wakes your agents inside your own Claude Code, on your own subscription), each with status, connection (online, offline, paused, outdated, tool_missing, revoked), working hours, reserve and hold. An agent set to \"Your own AI\" with no active, online Runner waits, which is the usual reason an agent is not running. Only your own. Adding or changing one is a person's job (Settings, Runners): no tool. [Full notes: get_started section \"TOOL NOTES list_runners\"]",
       description:
         '#1131: the StoryOS Runners YOU own (a Runner is a program on your own computer that wakes your agents inside your own Claude Code, on your own subscription). Only your own, never a colleague\'s, even for an admin. Each has status (pending = paired but not turned on yet; active; a removed Runner is not listed), connection (online, offline, paused, outdated = needs an update, tool_missing = the chosen tool is no longer found, revoked), tools (what it found on that computer), chosen_tool, runner_version, protocol_version, last_seen_at, offline_since (derived: set only while the Runner is active and has not been heard from for 2 minutes), connected (true = active and heard from within those 2 minutes; the one definition the counts use), paused_until and agents (the agents assigned to it). The result also carries counts for the whole set: total_count (listed Runners, pending included), connected_count ("N Runners connected"), offline_count (active but silent), at_limit_count (active with the tool\'s limit still in force) and needs_attention (true when any Runner is offline or at its limit); use them instead of counting the list. #1137: how the person shares their subscription: working_hours (days, start, end, timezone; null = any hour), reserve_percent ("leave me X%"), reserve_measurable (false = the tool does not report plan usage, so the reserve cannot be kept: say so, never claim it is) and hold (why it is not claiming right now: limit_reached, working_hours or reserve, and when it resumes). ' +
         'Read this to see why an agent is not running: an agent set to "Your own AI" with no active, online Runner waits. Adding, turning on, changing and removing a Runner are done by a person in StoryOS (Settings, Runners); there is deliberately no tool for them, because a Runner decides where your agents\' instructions and the workspace\'s data go.',
@@ -8216,7 +8261,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List the agent wake queue',
       short:
-        "The queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason), how many events merged into it (coalesced_count) and ONE derived run_state, computed by the server and not meant to be recomputed (needs_approval, running, done, failed, canceled, waiting_for_runner, runner_offline, waiting_for_limit, waiting_for_hours, waiting_for_reserve, waiting_for_budget, waiting_for_turn). Filter with agent and record. Only wakes whose record and agent you can read are listed. Waking, claiming and finishing a wake are not tools. [Full notes: get_started section \"TOOL NOTES list_agent_wakes\"]",
+        "The queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason), how many events merged into it (coalesced_count) and ONE server-derived run_state (needs_approval, running, done, failed, canceled, waiting_for_runner, runner_offline, waiting_for_limit, waiting_for_hours, waiting_for_reserve, waiting_for_budget, waiting_for_turn). Filter with agent and record. Lists only wakes you can read. Waking, claiming and finishing a wake are not tools. [Full notes: get_started section \"TOOL NOTES list_agent_wakes\"]",
       description:
         "#1130: the queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason: state_change, assigned, mention, automation, manual, approval_decided), how many events merged into it (coalesced_count: five comments in a minute are ONE wake), and ONE derived run_state you should read and never recompute: needs_approval, running, done, failed, canceled, waiting_for_runner (no Runner assigned, or it is not turned on), runner_offline (since when), waiting_for_limit (until when, and which tool), waiting_for_hours (until the Runner's working hours open), waiting_for_reserve (the person's reserve, where the tool reports it), waiting_for_budget (the agent used its monthly token budget or run cap, ticket #1138: `until` is when the UTC month resets and `budget_metric` says tokens or runs; raising the budget resumes it sooner), waiting_for_turn (one job at a time). " +
         "A wake a trigger's condition refused (ticket #1324 follow-up: e.g. the record is marked Do Not Contact) is listed too, as status canceled with `skipped` {code: condition_not_met or condition_invalid, message}: the record reached the state and the agent was NOT woken. Newest first. Filter with agent (the Agents-database record's uuid) and record (a record uuid, or its number together with `database`). Only wakes whose record and agent YOU can read are listed; a hidden one is neither shown nor counted. The answer carries `visibility` (ticket #1228): 'full' means this is everything the queue holds; 'limited' means at least one wake (or the whole Agents database) is not yours to read, so an EMPTY or short list does not mean nothing woke the agent: say you cannot see all of it, never \"nothing has woken it\". It is a yes/no, never a count of what you cannot see. Use it to answer \"is the agent working on this?\" after setting an agent in a record's agent field or @-mentioning it. Waking, claiming and finishing a wake are not tools: they happen when something changes in the workspace, or are done by a Runner.",

@@ -124,6 +124,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/oauth/consent/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Name and create your first workspace from the Allow page (a live consent request is required); returns {id, name} */
+        post: operations["ConsentWorkspaceController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}": {
         parameters: {
             query?: never;
@@ -5665,6 +5682,10 @@ export interface components {
             slug?: string;
             invite_token?: string;
         };
+        ConsentWorkspaceDto: {
+            consent_code: string;
+            name: string;
+        };
         UpdateWorkspaceDto: {
             name?: string;
             private_attachments?: boolean;
@@ -8463,6 +8484,27 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateWorkspaceDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ConsentWorkspaceController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentWorkspaceDto"];
             };
         };
         responses: {

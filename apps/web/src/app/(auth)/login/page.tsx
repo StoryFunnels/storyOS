@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { safeNextPath } from '@/lib/safe-next';
-import { withReturnPath } from '@/lib/return-to';
+import { withNext, withReturnPath } from '@/lib/return-to';
 import { inviteJoinPath, inviteTokenFromNext } from '@/lib/invite-join';
 import { Suspense, useEffect, useState } from 'react';
 import posthog from 'posthog-js';
@@ -99,7 +99,7 @@ function LoginForm() {
           toward the 44px guideline without redesigning this line. */}
       <p className="mt-4 text-body text-muted">
         No account?{' '}
-        <Link className="inline-block px-1 py-3 text-ink underline" href="/signup">
+        <Link className="inline-block px-1 py-3 text-ink underline" href={withNext('/signup', nextUrl)}>
           Sign up
         </Link>
         {' · '}
