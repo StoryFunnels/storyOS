@@ -31,6 +31,10 @@ export interface DatabaseRef {
   identifierPrefix?: string | null;
 }
 
+/** Ticket #1407 - a brand-new account has no workspace, and the next step is a tool, not the web app. */
+export const NO_WORKSPACE_YET =
+  'This account has no workspace yet. Ask the person what to call theirs, then call create_workspace with that name (optionally a starter template slug from list_templates). After that: apply_template, or build a database.';
+
 export async function listWorkspaces(client: Client): Promise<WorkspaceRef[]> {
   return unwrap<WorkspaceRef[]>(client.GET('/api/v1/workspaces'));
 }
@@ -45,6 +49,7 @@ export async function resolveWorkspace(client: Client, ref: string): Promise<Wor
   if (partial.length > 1) {
     throw new Error(`"${ref}" matches multiple workspaces: ${partial.map((w) => w.name).join(', ')}. Be more specific.`);
   }
+  if (list.length === 0) throw new Error(NO_WORKSPACE_YET);
   throw new Error(`No workspace matches "${ref}". Available: ${list.map((w) => w.name).join(', ') || '(none)'}.`);
 }
 

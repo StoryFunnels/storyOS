@@ -15,7 +15,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '../auth/auth.guard';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { MinRole, WorkspaceAccessGuard } from './workspace-access.guard';
-import { RequiresScope, SessionOnly } from '../auth/token-scope.guard';
+import { AllWorkspacesConnectionMayCall, RequiresScope, SessionOnly } from '../auth/token-scope.guard';
 import type { WorkspaceRequest } from './workspace-access.guard';
 import {
   AcceptInviteDto,
@@ -60,6 +60,7 @@ export class WorkspacesController {
   }
 
   @SessionOnly() // #1049: account-level, no :ws, so no workspace binding applies: a person only
+  @AllWorkspacesConnectionMayCall() // #1407: ...and a connection approved for ALL workspaces, so a new account can start from Claude
   @Post()
   @ApiOperation({
     summary:
@@ -71,6 +72,8 @@ export class WorkspacesController {
     // token branch returns before anything is created, and a refused token (unknown, used, expired, other email, already a member)
     // throws the same coded errors as POST /invites/accept rather than falling through to a create.
     if (body.invite_token !== undefined) {
+      // Ticket #1407: an invite is accepted by a person, never by a connected AI (the connection may call this route only to create).
+      if (req.auth.via !== 'session') throw new ForbiddenException('An invite is accepted by a person signed in to StoryOS: an AI connection cannot do it.');
       const joined = await this.invites.accept(req.user, body.invite_token);
       const workspace = (await this.workspaces.listForUser(req.user.id)).find((w) => w.id === joined.workspace_id);
       return { ...workspace, joined_via_invite: true };

@@ -212,6 +212,36 @@
         ]
       }
     },
+    "/api/v1/oauth/consent/workspace": {
+      "post": {
+        "operationId": "ConsentWorkspaceController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentWorkspaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Name and create your first workspace from the Allow page (a live consent request is required); returns {id, name}",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/workspaces/{ws}": {
       "get": {
         "operationId": "WorkspaceController_get",
@@ -13738,6 +13768,25 @@
             "maxLength": 256
           }
         }
+      },
+      "ConsentWorkspaceDto": {
+        "type": "object",
+        "properties": {
+          "consent_code": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "consent_code",
+          "name"
+        ]
       },
       "UpdateWorkspaceDto": {
         "type": "object",

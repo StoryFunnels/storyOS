@@ -34,7 +34,7 @@ export class OauthConsentService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   /** The pending request for THIS person, or 404/410. Someone else's code answers exactly like an unknown one. */
-  private async pending(userId: string, code: string) {
+  async pending(userId: string, code: string) {
     const [row] = await this.db.select().from(verification).where(eq(verification.identifier, code)).limit(1);
     if (!row) throw new NotFoundException('This authorization request was not found');
     let value: PendingAuthorization;

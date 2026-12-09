@@ -66,6 +66,19 @@ One thing to know before you cache anything: **`me` in a view's filter is resolv
 against the calling identity.** The same view returns different rows for different callers. That
 is correct, not a bug — but it means "the records in this view" is not a global answer.
 
+## New to StoryOS — starting from Claude with no account first
+
+Someone with no account adds the connector, signs up on the way through the consent step, names
+their first workspace on the Allow page, and presses Allow. The connection is approved for **all**
+their workspaces, so that workspace is reachable at once.
+
+If a connection ever sees no workspace (`list_workspaces` is empty), `create_workspace` makes one:
+a name, and optionally a starter `template` slug from `list_templates` that is applied right away.
+It uses the same plan limit as the web app. It is open only to a connection approved for all
+workspaces: an API token, or a connection limited to one workspace, is refused, because the new
+workspace would be outside what it was given. An empty workspace is filled with `apply_template`
+or by building a database (`propose_schema` then `build_schema`, or `create_database`).
+
 ## Descriptions — a one-line purpose at three levels
 
 Workspace, space and database each carry an optional plain-text purpose line, max 200 characters.
