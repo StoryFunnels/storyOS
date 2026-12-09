@@ -36,6 +36,7 @@ describe('the record page source agrees with the helper', () => {
     expect(RECORD_PANEL_TABS.map((t) => t.value)).toEqual(['activity', 'comments', 'about']);
     // The visible words, in order — renaming one is a user-facing change and must fail here, not pass silently.
     expect(RECORD_PANEL_TABS.map((t) => t.label)).toEqual(['Activity', 'Comments', 'About']);
-    expect(src.match(/options=\{RECORD_PANEL_TABS\}/g)?.length).toBe(2);
+    // Ticket #1380: both layouts take the SAME computed list (the base tabs plus the live comment count).
+    expect(src.match(/options=\{panelTabs\}/g)?.length).toBe(2);
   });
 });

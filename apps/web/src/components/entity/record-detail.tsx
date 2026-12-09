@@ -55,7 +55,8 @@ import {
 import { SECTION_LABEL } from '@/components/entity/section-label';
 import { Tabs, tabId, tabPanelId } from '@/components/ui/tabs';
 import { PEEK_TABS } from '@/components/entity/peek-tabs';
-import { RECORD_PANEL_TABS, RECORD_SPLIT_QUERY } from '@/components/entity/record-layout';
+import { RECORD_SPLIT_QUERY } from '@/components/entity/record-layout';
+import { commentsQueryOptions, panelTabsWithCount } from '@/components/entity/live-record-panels';
 import { commentDrafts } from '@/components/entity/comment-draft';
 import type { RecordPanelTab } from '@/components/entity/record-layout';
 import { useMediaQuery } from '@/lib/use-media-query';
@@ -214,6 +215,13 @@ export function RecordDetail({
   const { updateRecord } = useRecordMutations(ws, db);
 
   const record = useRecordQuery(ws, db, rec);
+  // Ticket #1380: the Comments tab's count, re-read on an interval, so a comment posted by an agent or the API while this page is open
+  // shows on the tab without a click. The thread (CommentsPanel) shares this query's cache entry, so opening the tab never duplicates it.
+  const liveComments = useQuery({
+    ...commentsQueryOptions(ws, db, record.data?.id ?? ''),
+    enabled: canComment && variant !== 'peek' && Boolean(record.data?.id),
+  });
+  const panelTabs = panelTabsWithCount(liveComments.data?.length);
 
   const members = useMembers(ws, !readOnly);
   const memberList = useMemo(
@@ -1228,7 +1236,7 @@ export function RecordDetail({
               <Tabs
                 label="Item panel"
                 idBase={`rec-${recordId}`}
-                options={RECORD_PANEL_TABS}
+                options={panelTabs}
                 value={tab}
                 onChange={setTab}
                 className="px-0"
@@ -1284,7 +1292,7 @@ export function RecordDetail({
           <div className="shrink-0 px-2 pt-[7px]">
             <Segmented
               label="Item panel"
-              options={RECORD_PANEL_TABS}
+              options={panelTabs}
               value={tab}
               onChange={setTab}
             />
