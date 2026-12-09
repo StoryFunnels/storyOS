@@ -37,6 +37,7 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import type { Db } from '../db/client';
 import {
   activityEvents,
+  apiTokens,
   comments,
   databases,
   documents,
@@ -94,6 +95,7 @@ import { currentActingAgent, isApprovedAgentWrite } from './agent-write-context'
 import { assertAgentCreateWithinReach } from '../agents/agent-create-reach';
 import {
   AGENT_MANAGER_ONLY,
+  AGENT_RESTORE_BY_AGENT,
   agentManagerOnlyMessage,
   agentPackKind,
   agentRecordsActorMayNotManage,
@@ -5020,6 +5022,47 @@ export class RecordsService implements OnModuleInit {
     return title ? `record "${title}" in ${dbName}` : `a record in ${dbName}`;
   }
 
+  /**
+   * ticket #1356 — an AGENT-ORIGIN credential (an agent-bound token, a run credential, Tyron's turn token: judged by the credential the work
+   * originated with, never by the `source` label alone, as #1352) may not restore an agent record from the trash. An agent credential acts as
+   * its manager, so the manager rule (#1401) passes it, yet the record it would revive can hold wider settings than the credential. Only a
+   * person restores an agent. The in-memory origin check comes first, so a person's restore costs no query.
+   */
+  private async assertAgentCredentialMayNotRestoreAgents(databaseId: string, source: ChangeSource): Promise<void> {
+    if (source !== 'agent' && this.originatingAgentCreator(source, undefined) === null) return;
+    if ((await agentPackKind(this.db, databaseId)) !== 'agents') return;
+    throw new ForbiddenException(AGENT_RESTORE_BY_AGENT);
+  }
+
+  /**
+   * ticket #1373 — trashing an agent revokes every credential minted for it (`api_tokens.agent_id`: its tokens and any live per-run
+   * credential). Until now a trashed agent's token merely failed to resolve while the record sat in the trash, and a restore revived it,
+   * with every leaked copy. Inside the delete's own transaction, so a delete that did not commit revokes nothing.
+   */
+  private async revokeAgentCredentialsIn(tx: Pick<Db, 'update'>, workspaceId: string, agentIds: string[]): Promise<void> {
+    await tx
+      .update(apiTokens)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(apiTokens.workspaceId, workspaceId), inArray(apiTokens.agentId, agentIds), isNull(apiTokens.revokedAt)));
+  }
+
+  /**
+   * ticket #1373 — a restored agent comes back SWITCHED OFF (its `enabled` checkbox cleared) in the restore's own transaction, so the access
+   * its stored settings describe (scopes, target spaces and databases, budget, triggers) is granted again by a person on purpose, not by the
+   * undelete. Only an agent that was on is touched (an agent that was off stays as it is, nothing else is written). Returns the ids switched
+   * off, so the restore's activity event can say so.
+   */
+  private async switchOffRestoredAgentsIn(tx: Pick<Db, 'update'>, agentsDatabaseId: string, ids: string[]): Promise<Set<string>> {
+    const [enabled] = await this.db.select({ id: fields.id }).from(fields).where(and(eq(fields.databaseId, agentsDatabaseId), eq(fields.apiName, 'enabled'))).limit(1);
+    if (!enabled) return new Set();
+    const switched = await tx
+      .update(records)
+      .set({ values: sql`jsonb_set(${records.values}, ARRAY[${enabled.id}::text], 'false'::jsonb)`, updatedAt: new Date() })
+      .where(and(inArray(records.id, ids), sql`${records.values} -> ${enabled.id}::text = 'true'::jsonb`))
+      .returning({ id: records.id });
+    return new Set(switched.map((r) => r.id));
+  }
+
   async softDelete(
     workspaceId: string,
     databaseId: string,
@@ -5034,8 +5077,10 @@ export class RecordsService implements OnModuleInit {
     await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId, 'remove');
     const held = await this.checkDeleteGate(workspaceId, databaseId, [recordId], actorId, source);
     if (held) return held;
+    const isAgentsDb = (await agentPackKind(this.db, databaseId)) === 'agents';
     await this.db.transaction(async (tx) => {
       await tx.update(records).set({ deletedAt: new Date() }).where(eq(records.id, recordId));
+      if (isAgentsDb) await this.revokeAgentCredentialsIn(tx, workspaceId, [recordId]); // ticket #1373
       await tx.insert(activityEvents).values({
         workspaceId,
         recordId,
@@ -5234,6 +5279,7 @@ export class RecordsService implements OnModuleInit {
       if (held) return held;
     }
     const allIds: string[] = [];
+    const isAgentsDb = (await agentPackKind(this.db, databaseId)) === 'agents';
     for (const batch of chunk(recordIds, RecordsService.BULK_OP_CHUNK_SIZE)) {
       const rows = await this.db.query.records.findMany({
         where: and(
@@ -5247,6 +5293,7 @@ export class RecordsService implements OnModuleInit {
       if (ids.length === 0) continue;
       await this.db.transaction(async (tx) => {
         await tx.update(records).set({ deletedAt: new Date() }).where(inArray(records.id, ids));
+        if (isAgentsDb) await this.revokeAgentCredentialsIn(tx, workspaceId, ids); // ticket #1373
         await tx
           .insert(activityEvents)
           .values(
@@ -5292,6 +5339,8 @@ export class RecordsService implements OnModuleInit {
   ) {
     // ticket #1401 — restoring an agent (or a trigger bound to one) brings it back to work: the same "admin or manager" rule as deleting it.
     await this.assertMayManageAgentRecords(workspaceId, databaseId, recordIds, actorId, 'remove');
+    await this.assertAgentCredentialMayNotRestoreAgents(databaseId, source); // ticket #1356
+    const isAgentsDb = (await agentPackKind(this.db, databaseId)) === 'agents';
     const allIds: string[] = [];
     for (const batch of chunk(recordIds, RecordsService.BULK_OP_CHUNK_SIZE)) {
       const rows = await this.db.query.records.findMany({
@@ -5306,6 +5355,7 @@ export class RecordsService implements OnModuleInit {
       if (ids.length === 0) continue;
       await this.db.transaction(async (tx) => {
         await tx.update(records).set({ deletedAt: null }).where(inArray(records.id, ids));
+        const switchedOff = isAgentsDb ? await this.switchOffRestoredAgentsIn(tx, databaseId, ids) : new Set<string>(); // ticket #1373
         await tx
           .insert(activityEvents)
           .values(
@@ -5314,7 +5364,7 @@ export class RecordsService implements OnModuleInit {
               recordId: id,
               actorId,
               type: 'record.restored',
-              payload: {},
+              payload: switchedOff.has(id) ? { agent_switched_off: true } : {},
               source,
             })),
           );
@@ -5340,19 +5390,24 @@ export class RecordsService implements OnModuleInit {
     });
     if (!row) throw new NotFoundException('Record not found in trash');
     await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId, 'remove'); // ticket #1401
+    await this.assertAgentCredentialMayNotRestoreAgents(databaseId, source); // ticket #1356
+    const isAgentsDb = (await agentPackKind(this.db, databaseId)) === 'agents';
     await this.db.transaction(async (tx) => {
       await tx.update(records).set({ deletedAt: null }).where(eq(records.id, recordId));
+      const switchedOff = isAgentsDb ? await this.switchOffRestoredAgentsIn(tx, databaseId, [recordId]) : new Set<string>(); // ticket #1373
       await tx.insert(activityEvents).values({
         workspaceId,
         recordId,
         actorId,
         type: 'record.restored',
-        payload: {},
+        payload: switchedOff.has(recordId) ? { agent_switched_off: true } : {},
         source,
       });
     });
+    // Re-read an agent: it comes back switched off (ticket #1373) and the answer must show the stored state.
+    const restored = isAgentsDb ? ((await this.db.query.records.findFirst({ where: eq(records.id, recordId) })) ?? row) : row;
     const defs = await this.fieldDefs(databaseId);
-    return this.project({ ...row, deletedAt: null }, defs);
+    return this.project({ ...restored, deletedAt: null }, defs);
   }
 
   async listTrash(databaseId: string) {
