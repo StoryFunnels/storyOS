@@ -160,7 +160,9 @@ export class TimeOffDbService {
     const defs = await this.db.query.fields.findMany({ where: eq(fieldsTable.databaseId, databaseId) });
     const id = (api: string) => defs.find((f) => f.apiName === api)!.id;
     const kindOptions = await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, id('kind')) });
-    await this.ensureViews(databaseId, { start: id('start'), end: id('end'), key: id('entry_key'), workedOn: id('worked_on'), workingDays: id('working_days') });
+    // The Timeline's rows show only who and what; every other column (dates, counts, created/updated, the id) is what its bars draw.
+    const timelineHidden = defs.filter((f) => !['name', 'person', 'kind'].includes(f.apiName)).map((f) => f.id);
+    await this.ensureViews(databaseId, { start: id('start'), end: id('end'), key: id('entry_key'), timelineHidden });
     return {
       relationId: relation.id,
       ids: { kind: id('kind'), start: id('start'), end: id('end'), workedOn: id('worked_on'), workingDays: id('working_days'), key: id('entry_key') },
@@ -175,10 +177,10 @@ export class TimeOffDbService {
 
   /**
    * Table (the default "All records", newest first), Calendar (by Start) and Timeline (Start to End); the key column hidden in each.
-   * The Timeline also hides the columns its bars already draw (Start, End, Worked on, Working days), or they fill the width and push
-   * the bars off screen.
+   * The Timeline shows only Name, Person and Kind beside its bars: with every column showing they fill the width and push the bars
+   * off screen.
    */
-  private async ensureViews(databaseId: string, f: { start: string; end: string; key: string; workedOn: string; workingDays: string }) {
+  private async ensureViews(databaseId: string, f: { start: string; end: string; key: string; timelineHidden: string[] }) {
     const existing = await this.db.query.views.findMany({ where: eq(viewsTable.databaseId, databaseId) });
     const hidden = { hidden_field_ids: [f.key] };
     if (!existing.some((v) => v.type === 'calendar')) {
@@ -190,7 +192,7 @@ export class TimeOffDbService {
         {
           name: 'Timeline',
           type: 'timeline',
-          config: { hidden_field_ids: [f.key, f.start, f.end, f.workedOn, f.workingDays], start_date_field_id: f.start, end_date_field_id: f.end } as never,
+          config: { hidden_field_ids: f.timelineHidden, start_date_field_id: f.start, end_date_field_id: f.end } as never,
         },
         TIME_OFF_PROJECTION_ACTOR,
       );
