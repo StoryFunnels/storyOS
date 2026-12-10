@@ -7,8 +7,14 @@
  * top: a redirect URI must be one a real AI client uses, so a client for `https://evil.example/cb` cannot even be created.
  */
 
-/** Hosts the well-known hosted AI clients redirect to over https (their connector callback pages). */
-export const DEFAULT_REDIRECT_HOSTS = ['claude.ai', 'claude.com', 'chatgpt.com', 'chat.openai.com', 'platform.openai.com'] as const;
+/**
+ * Hosts the well-known hosted AI clients redirect to over https (their connector callback pages).
+ * Ticket #1414: Grok's custom connectors register `https://grok.com/connectors-oauth-exchange-code/` (and the same path on
+ * `console.x.ai` when a Business admin adds the connector). That path is as reported by other servers' operators, not by xAI's
+ * own docs, so the host is allowed (as for every other client here) rather than that one path pinned; at authorize time the
+ * request must still match a registered URI byte for byte, and the person still presses Allow.
+ */
+export const DEFAULT_REDIRECT_HOSTS = ['claude.ai', 'claude.com', 'chatgpt.com', 'chat.openai.com', 'platform.openai.com', 'grok.com', 'console.x.ai'] as const;
 
 /** Native clients (Claude Code, Codex, Gemini CLI and the like) listen on a loopback port; http is the norm there (RFC 8252 §7.3). */
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
