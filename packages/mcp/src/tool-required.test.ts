@@ -51,7 +51,7 @@ describe('ticket #1413 - tools/list declares `required` exactly where the server
     for (const t of tools) {
       const declared = [...((t.inputSchema as { required?: string[] }).required ?? [])].sort();
       if (declared.length) withRequired++;
-      let text = '';
+      let text: string;
       try {
         const r = await client.callTool({ name: t.name, arguments: {} });
         text = ((r.content ?? []) as Array<{ text?: string }>).map((c) => c.text ?? '').join('\n');

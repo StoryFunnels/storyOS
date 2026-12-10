@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { registerTools } from './tools.js';
-import type { Ctx, EffectiveScope } from './client.js';
+import { listedText } from './tool-wire.test-helper.js';
 
 /**
  * ticket #1413 - Claude's Connectors Directory and ChatGPT's app review both reject a tool whose title, description or parameter text tells
@@ -12,23 +11,6 @@ import type { Ctx, EffectiveScope } from './client.js';
  * and the pack under docs/directory/ records how.
  */
 
-const ctx = { client: {} as never, baseUrl: 'http://t', token: 't' } as Ctx;
-const INTERNAL: EffectiveScope = { scope: 'admin', allowRunButton: true, internal: true };
-
-type Config = { title?: string; description?: string; inputSchema?: Record<string, { description?: string }> };
-const registered = new Map<string, Config>();
-registerTools({ registerTool: (n: string, c: Config) => registered.set(n, c) } as never, ctx, INTERNAL);
-
-/** What the model is being told, by surface. */
-function surfaces(): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  for (const [name, c] of registered) {
-    out.push([`${name} title`, c.title ?? '']);
-    out.push([`${name} description`, c.description ?? '']);
-    for (const [k, v] of Object.entries(c.inputSchema ?? {})) out.push([`${name} param ${k}`, v?.description ?? '']);
-  }
-  return out;
-}
 
 /** Each pattern is a way to tell a model to act against, around or without the person. */
 const INJECTION_PATTERNS: Array<[string, RegExp]> = [
@@ -64,17 +46,20 @@ describe('ticket #1413 - tool text carries no instruction to the model that a di
     for (const text of fine) expect(INJECTION_PATTERNS.some(([, re]) => re.test(text)), text).toBe(false);
   });
 
-  it('no title, description or parameter description of any tool matches', () => {
+  it('no title, description or parameter description of any tool matches', async () => {
+    const all = await listedText();
     const found: string[] = [];
-    for (const [where, text] of surfaces()) {
+    for (const [where, text] of all) {
       for (const [label, re] of INJECTION_PATTERNS) if (re.test(text)) found.push(`${where}: ${label}`);
     }
     expect(found).toEqual([]);
-    expect(surfaces().length).toBeGreaterThan(1000);
+    expect(all.length).toBeGreaterThan(800);
+    // Parameter text really is in the scan (an earlier version read the registered config and saw none).
+    expect(all.some(([w]) => w.includes(' params.properties.workspace'))).toBe(true);
   });
 
-  it('run_skill keeps the person in charge: it runs a skill only when asked, and a skill never overrides the request', () => {
-    const d = registered.get('run_skill')?.description ?? '';
+  it('run_skill keeps the person in charge: it runs a skill only when asked, and a skill never overrides the request', async () => {
+    const d = (await listedText()).find(([w]) => w === 'run_skill description')?.[1] ?? '';
     expect(d).toMatch(/only when the person asked to run it/);
     expect(d).toMatch(/never overrides the person's own request/);
   });
