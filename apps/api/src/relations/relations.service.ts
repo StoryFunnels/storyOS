@@ -628,6 +628,7 @@ export class RelationsService implements OnModuleInit {
   ) {
     const ctx = await this.resolveLinkContext(databaseId, recordId, fieldId);
     if (membership) await this.assertTargetAccess(membership, ctx.targetDatabaseId);
+    if (membership) await this.access.assertLinksWritable(membership, [databaseId, ctx.targetDatabaseId]); // ticket #1421
     await this.assertAgentLinkManaged(workspaceId, databaseId, ctx.record.id, ctx.targetDatabaseId, targetIds, actorId); // ticket #1401
     const targets = await this.loadTargets(ctx.targetDatabaseId, targetIds);
 
@@ -706,6 +707,7 @@ export class RelationsService implements OnModuleInit {
   ) {
     const ctx = await this.resolveLinkContext(databaseId, recordId, fieldId);
     if (targetIds.length && membership) await this.assertTargetAccess(membership, ctx.targetDatabaseId);
+    if (membership) await this.access.assertLinksWritable(membership, [databaseId, ctx.targetDatabaseId]); // ticket #1421
     await this.assertAgentLinkManaged(workspaceId, databaseId, ctx.record.id, ctx.targetDatabaseId, targetIds, actorId); // ticket #1401
     if (ctx.relation.cardinality === 'one_to_many' && ctx.side === 'a' && targetIds.length > 1) {
       throw new ConflictException('This record can link to only one target (one-to-many)');
@@ -830,6 +832,7 @@ export class RelationsService implements OnModuleInit {
   ) {
     const ctx = await this.resolveLinkContext(databaseId, recordId, fieldId);
     if (membership) await this.assertTargetAccess(membership, ctx.targetDatabaseId);
+    if (membership) await this.access.assertLinksWritable(membership, [databaseId, ctx.targetDatabaseId]); // ticket #1421
     await this.assertAgentLinkManaged(workspaceId, databaseId, ctx.record.id, ctx.targetDatabaseId, targetIds, actorId); // ticket #1401
     // #1178 — after the field, record and target access are resolved, before any link is removed: the agent's own `delete` policy holds
     // a run credential's removal (202). Link rows are removed for good (no trash), so it is held like a delete.

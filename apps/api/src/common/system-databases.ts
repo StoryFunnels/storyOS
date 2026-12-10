@@ -14,6 +14,7 @@
  *
  * - Agentic OS pack (`AgentsService.ensurePack`): Agents, Runs, Agent Triggers.
  * - Members (#128, `MembersDbService`): the membership projection.
+ * - Time off (ticket #1421, `TimeOffDbService`): the projection of `time_off_bookings`, linked to Members.
  *
  * #1063 — identity is the pair `is_system` + a fixed `system_key` (`agents` | `agent_triggers` | `agent_runs` | `members`), never the
  * display name. The flag alone said "some system database"; the key says WHICH, so a system database can be renamed or relabelled
@@ -21,8 +22,21 @@
  * one. Like the flag, the key cannot be set over HTTP. A database has at most one key and a workspace at most one database per key
  * (partial unique index). Names are ONLY what a database is called when it is created; never resolve an existing one by them.
  */
-export const SYSTEM_DATABASE_KEYS = ['agents', 'agent_triggers', 'agent_runs', 'members'] as const;
+/** Ticket #1421 adds `time_off`: the Time off projection (`TimeOffDbService`), read-only to every person (`READ_ONLY_SYSTEM_KEYS`). */
+export const SYSTEM_DATABASE_KEYS = ['agents', 'agent_triggers', 'agent_runs', 'members', 'time_off'] as const;
 export type SystemDatabaseKey = (typeof SYSTEM_DATABASE_KEYS)[number];
+
+/**
+ * Ticket #1421 — system databases no PERSON writes: a projection whose source of truth lives elsewhere, so a hand edit could only
+ * make it disagree with that source. `AccessService` caps every caller's role on one at viewer (admins included) and refuses links
+ * into it from the other side of a relation; the owning service writes without a membership and is never capped. Time off: the
+ * source is `time_off_bookings`. Members is NOT here: ADR-0017 OPEN-4 leaves its write model undecided, and this ticket does not
+ * decide it.
+ */
+export const READ_ONLY_SYSTEM_KEYS: readonly SystemDatabaseKey[] = ['time_off'];
+
+/** Ticket #1421 — what a person hears when they try to write one (403). Time off is the only one today. */
+export const READ_ONLY_SYSTEM_REFUSAL = 'Time off keeps this database from the calendar: mark or change days on the Time off page.';
 
 /**
  * Ticket #1296 (Otto's ruling, least privilege) — what a WHOLE-SPACE grant to an agent covers: the space's USER databases, never a

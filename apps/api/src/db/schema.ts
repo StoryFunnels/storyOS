@@ -387,7 +387,7 @@ export const databases = pgTable(
      */
     isSystem: boolean('is_system').notNull().default(false),
     /**
-     * #1063 — WHICH system database this is (`agents` | `agent_triggers` | `agent_runs` | `members`), null for every user database.
+     * #1063 — WHICH system database this is (`agents` | `agent_triggers` | `agent_runs` | `members` | `time_off`), null for every user database.
      * The flag above says "a service owns this"; the key is how the service finds it, so the display name is free text again and a
      * relabel cannot break the agent runtime. Set only by the provisioning service, never over HTTP. See common/system-databases.ts.
      */
@@ -417,7 +417,7 @@ export const databases = pgTable(
     check('databases_identifier_prefix_valid', sql`${t.identifierPrefix} IS NULL OR ${t.identifierPrefix} ~ '^[A-Z][A-Z0-9]{1,9}$'`),
     // #1063 — at most one database per key in a workspace; user databases (null key) are unconstrained.
     uniqueIndex('databases_workspace_system_key_uq').on(t.workspaceId, t.systemKey).where(sql`${t.systemKey} IS NOT NULL`),
-    check('databases_system_key_valid', sql`${t.systemKey} IS NULL OR (${t.isSystem} AND ${t.systemKey} IN ('agents', 'agent_triggers', 'agent_runs', 'members'))`),
+    check('databases_system_key_valid', sql`${t.systemKey} IS NULL OR (${t.isSystem} AND ${t.systemKey} IN ('agents', 'agent_triggers', 'agent_runs', 'members', 'time_off'))`),
   ],
 );
 

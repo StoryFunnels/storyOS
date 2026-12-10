@@ -2652,6 +2652,8 @@ export class RecordsService implements OnModuleInit {
       }
       const side = config.side;
       const targetDatabaseId = side === 'a' ? relation.databaseBId : relation.databaseAId;
+      // Ticket #1421 — a person never moves links into or out of a read-only system database (the Members "Time off" field).
+      if (membership) await this.access.assertLinksWritable(membership, [relation.databaseAId, relation.databaseBId]);
 
       // Ids and public numbers both allowed; numbers are the friendly form. A JSON
       // payload (e.g. from create_record, where relations are written inline with
@@ -3787,6 +3789,7 @@ export class RecordsService implements OnModuleInit {
     // granted a different database in the space, or a member without a grant on a restricted one) hears "Database not found", exactly
     // what the same request against a database id that does not exist says. "Record not found" here confirmed the record exists.
     if (effective === null && (await this.access.effectiveForDatabase(membership, database)) === null) throw new NotFoundException('Database not found');
+    if (effective !== null) await this.access.assertNotReadOnly(membership, databaseId, min); // ticket #1421: say why, in words
     this.access.assertRank(effective, min, 'Record');
   }
 
