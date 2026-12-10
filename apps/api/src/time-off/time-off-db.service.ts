@@ -22,13 +22,17 @@ import { MembersDbService } from '../members/members-db.service';
 import { RecordsService } from '../records/records.service';
 import { RelationsService } from '../relations/relations.service';
 import { ViewsService } from '../views/views.service';
+import { READ_ONLY_SYSTEM_WRITERS } from '../common/system-databases';
 import { daysOf, isWorkingDay } from './time-off.service';
 
 /** What the database is called when it is provisioned. Never how it is found: that is the `time_off` system key. */
 export const TIME_OFF_DB_NAME = 'Time off';
 
-/** Every write this projection makes is the system's, never a person's (the Members projection's convention, ADR-0017). */
-export const TIME_OFF_PROJECTION_ACTOR = 'system:time-off-projection';
+/**
+ * Every write this projection makes is the system's, never a person's (the Members projection's convention, ADR-0017), and it is the
+ * one actor `AccessService.assertSystemWriter` lets write the Time off database and its links.
+ */
+export const TIME_OFF_PROJECTION_ACTOR = READ_ONLY_SYSTEM_WRITERS.time_off!;
 
 const VACATION = 'Vacation';
 const DAY_OFF = 'Day off';
@@ -139,7 +143,7 @@ export class TimeOffDbService {
         database_b_id: membersId,
         cardinality: 'one_to_many',
         field_a_name: 'Person',
-      });
+      }, TIME_OFF_PROJECTION_ACTOR);
       relation = (await this.db.query.relations.findFirst({ where: eq(relationsTable.id, made.id) }))!;
     }
     await this.ensureField(databaseId, 'kind', {
@@ -278,6 +282,8 @@ export class TimeOffDbService {
     const memberRow = await this.membersDb.resolveMembersForUsers(workspaceId, [...new Set(wanted.map((e) => e.userId))]);
 
     for (const e of wanted) {
+      // A person whose Members row is not found (not projected yet, or past what resolveMembersForUsers reads) keeps whatever link
+      // the record has: writing an empty one would unlink a correct link on every run.
       const person = memberRow.get(e.userId)?.recordId;
       const values = {
         name: e.title,
@@ -287,7 +293,7 @@ export class TimeOffDbService {
         worked_on: e.workedOn,
         working_days: e.workingDays,
         entry_key: e.key,
-        person: person ? [person] : [],
+        ...(person ? { person: [person] } : {}),
       };
       const row = byKey.get(e.key);
       byKey.delete(e.key);
@@ -312,8 +318,7 @@ export class TimeOffDbService {
         v[ids.end] === e.end &&
         (v[ids.workedOn] ?? null) === e.workedOn &&
         (v[ids.workingDays] ?? null) === e.workingDays &&
-        linked.length === (person ? 1 : 0) &&
-        (!person || linked[0] === person);
+        (!person || (linked.length === 1 && linked[0] === person));
       if (!same) await this.records.update(workspaceId, databaseId, row.id, values, TIME_OFF_PROJECTION_ACTOR, 0, 'automation');
     }
     doomed.push(...[...byKey.values()].map((r) => r.id));

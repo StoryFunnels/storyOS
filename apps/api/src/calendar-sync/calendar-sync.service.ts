@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { runAsImportRun } from '../common/import-run-context';
+import { isReadOnlySystemDatabase, READ_ONLY_SYSTEM_REFUSAL } from '../common/system-databases';
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -189,6 +191,9 @@ export class CalendarSyncService implements OnModuleInit, OnModuleDestroy {
       where: and(eq(databases.id, input.database_id), eq(databases.workspaceId, workspaceId)),
     });
     if (!database) throw new NotFoundException('Database not found');
+    // Ticket #1421 — no binding on a read-only system database: a pull would write it, and a push would leave events behind in the
+    // calendar when the projection hard-deletes a record (a removed booking, an erased person).
+    if (isReadOnlySystemDatabase(database)) throw new ForbiddenException(READ_ONLY_SYSTEM_REFUSAL);
 
     const selectedFieldIds = [
       input.start_field_id,

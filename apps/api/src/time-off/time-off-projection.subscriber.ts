@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { and, eq, or, sql } from 'drizzle-orm';
+import { runWithCredential, runWithEventOrigin } from '../common/credential-context';
 import { env } from '../config/env';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
@@ -23,6 +24,8 @@ export class TimeOffProjectionSubscriber implements OnModuleInit {
   private readonly logger = new Logger(TimeOffProjectionSubscriber.name);
   private readonly chains = new Map<string, Promise<void>>();
   private readonly queued = new Set<string>();
+  /** The last run's failure per workspace, until a run succeeds: an erasure must not report success over it (#418). */
+  private readonly failed = new Map<string, unknown>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -43,20 +46,29 @@ export class TimeOffProjectionSubscriber implements OnModuleInit {
     if (this.queued.has(workspaceId)) return;
     this.queued.add(workspaceId);
     const next = (this.chains.get(workspaceId) ?? Promise.resolve())
-      .then(() => {
+      .then(async () => {
         this.queued.delete(workspaceId);
-        return this.projection.reconcile(workspaceId);
+        // Not the request's credential or event origin: the run is the system's, not the token or Runner run of whoever booked a day.
+        await runWithCredential(null, () => runWithEventOrigin(null, () => this.projection.reconcile(workspaceId)));
+        this.failed.delete(workspaceId);
       })
-      .catch((error) => this.logger.warn(`Time off projection failed for workspace ${workspaceId}: ${String(error)}`))
+      .catch((error) => {
+        this.failed.set(workspaceId, error);
+        this.logger.warn(`Time off projection failed for workspace ${workspaceId}: ${String(error)}`);
+      })
       .finally(() => {
         if (this.chains.get(workspaceId) === next) this.chains.delete(workspaceId);
       });
     this.chains.set(workspaceId, next);
   }
 
-  /** Waits for the workspace's queued runs (tests, and the global erasure, which must not return before the rows are gone). */
-  async settle(workspaceId: string): Promise<void> {
+  /**
+   * Waits for the workspace's queued runs (tests, and both erasures, which must not return before the rows are gone). With `rethrow`,
+   * a failed last run is thrown instead of swallowed: an erasure that left a person's days behind must not answer success.
+   */
+  async settle(workspaceId: string, rethrow = false): Promise<void> {
     while (this.chains.has(workspaceId)) await this.chains.get(workspaceId);
+    if (rethrow && this.failed.has(workspaceId)) throw this.failed.get(workspaceId);
   }
 
   private async backfillAll(): Promise<void> {

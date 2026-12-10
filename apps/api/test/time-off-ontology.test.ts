@@ -7,7 +7,7 @@ import { call, joinAs } from './helpers/members';
 import type { Person } from './helpers/members';
 import { DB } from '../src/db/db.module';
 import type { Db } from '../src/db/client';
-import { activityEvents, recordVersions } from '../src/db/schema';
+import { activityEvents, recordFieldChanges, recordVersions } from '../src/db/schema';
 import { MembersProjectionSubscriber } from '../src/members/members-projection.subscriber';
 import { TimeOffProjectionSubscriber } from '../src/time-off/time-off-projection.subscriber';
 import { READ_ONLY_SYSTEM_REFUSAL } from '../src/common/system-databases';
@@ -58,6 +58,16 @@ const recordsOf = async (dbId: string, who: Person = admin) => {
 };
 const memberRow = async (who: Person) => (await recordsOf((await membersDb()).id)).find((r) => r.values['user_id'] === who.id)!;
 const chipIds = (v: unknown) => ((v as Array<{ id: string }> | undefined) ?? []).map((c) => c.id);
+const versionsOf = async (ids: string[]) => (ids.length ? (await db.select().from(recordVersions).where(inArray(recordVersions.recordId, ids))).length : 0);
+/** An unauthenticated request: the public form path. */
+const pub = (method: string, url: string, payload?: unknown) => app.inject({ method: method as never, url: `/api/v1${url}`, payload: payload as never });
+/** The CSV import's multipart body (the shape test/import.test.ts sends). */
+function multipart(fields: Record<string, string>, csv: string) {
+  const boundary = 'X-TIME-OFF-BOUNDARY';
+  const parts = Object.entries(fields).map(([name, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
+  parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="data.csv"\r\nContent-Type: text/csv\r\n\r\n${csv}\r\n--${boundary}--\r\n`);
+  return { payload: parts.join(''), headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
+}
 
 async function signUpPerson(name: string): Promise<Person> {
   const u = await signUpUser(app, name);
@@ -155,9 +165,19 @@ describe('nobody writes it by hand', () => {
     row = (await recordsOf(dbId)).find((r) => r.title === 'Onto Member · Vacation')!;
   });
 
-  it('admins and members read it as viewers', async () => {
-    expect((await timeOffDb(admin))!.my_access).toBe('viewer');
-    expect((await timeOffDb(member))!.my_access).toBe('viewer');
+  it('admins and members read it and may comment, nothing more', async () => {
+    expect((await timeOffDb(admin))!.my_access).toBe('commenter');
+    expect((await timeOffDb(member))!.my_access).toBe('commenter');
+    const comment = await as(member, 'POST', `/workspaces/${ws}/databases/${dbId}/records/${row.id}/comments`, { body: [{ type: 'text', text: 'Enjoy it' }] });
+    expect(comment.statusCode, comment.body).toBe(201);
+  });
+
+  it('a second run with nothing changed writes nothing', async () => {
+    const ids = (await recordsOf(dbId)).map((r) => r.id);
+    const before = await versionsOf(ids);
+    app.get(TimeOffProjectionSubscriber).dispatch(ws);
+    await settle();
+    expect(await versionsOf(ids)).toBe(before);
   });
 
   it('creating, changing or deleting a record is refused, for an admin too, in words that say why', async () => {
@@ -187,7 +207,49 @@ describe('nobody writes it by hand', () => {
     const linkUrl = `/workspaces/${ws}/databases/${members}/records/${otherRow.id}/links/${field.id}`;
     expect((await as(admin, 'POST', linkUrl, { record_ids: [row.id] })).statusCode).toBe(403);
     expect((await as(admin, 'PUT', `/workspaces/${ws}/databases/${members}/records/${person.id}/links/${field.id}`, { record_ids: [] })).statusCode).toBe(403);
+    expect((await as(admin, 'DELETE', `/workspaces/${ws}/databases/${members}/records/${person.id}/links/${field.id}`, { record_ids: [row.id] })).statusCode).toBe(403);
+    const fresh = await as(admin, 'POST', `/workspaces/${ws}/databases/${members}/records`, { values: { name: 'Hand-made', time_off: [row.id] } });
+    expect(fresh.statusCode).toBe(403);
     expect(chipIds((await memberRow(member)).values['time_off'])).toContain(row.id);
+  });
+
+  it('a public form cannot write into it: not a personal form on Time off, not the Members Time off field on a shared one', async () => {
+    const formConfig = (fields: Array<{ field_id: string }>) => ({
+      sorts: [], hidden_field_ids: [], card_field_ids: [], column_widths: {},
+      form: { title: 'Days', access: 'public', fields },
+    });
+    const own = await as(member, 'POST', `/workspaces/${ws}/databases/${dbId}/views/personal`, { name: 'My form', type: 'form', config: formConfig([]) });
+    const ownToken = own.json()?.config?.form?.public_token as string | undefined;
+    if (own.statusCode === 201 && ownToken) {
+      const sent = await pub('POST', `/public/forms/${ownToken}`, { values: { name: 'Sneaked in' } });
+      expect(sent.statusCode, sent.body).toBeGreaterThanOrEqual(400);
+    }
+    const members = (await membersDb()).id;
+    const field = (await as(admin, 'GET', `/workspaces/${ws}/databases/${members}`)).json().fields.find((f: { apiName: string }) => f.apiName === 'time_off');
+    const shared = await as(admin, 'POST', `/workspaces/${ws}/databases/${members}/views`, { name: 'Who', type: 'form', config: formConfig([{ field_id: field.id }]) });
+    expect(shared.statusCode, shared.body).toBe(201);
+    const token = shared.json().config.form.public_token as string;
+    expect((await pub('GET', `/public/forms/${token}/relations/${field.id}?q=Vacation`)).statusCode).toBe(404);
+    expect((await pub('POST', `/public/forms/${token}/relations/${field.id}`, { title: 'Sneaked in' })).statusCode).toBe(404);
+    const sent = await pub('POST', `/public/forms/${token}`, { values: { name: 'Form person', time_off: [row.id] } });
+    expect(sent.statusCode, sent.body).toBeGreaterThanOrEqual(400);
+    expect((await recordsOf(dbId)).map((r) => r.title)).not.toContain('Sneaked in');
+  });
+
+  it("a member's CSV import cannot add a relation into it", async () => {
+    const own = await as(member, 'POST', `/workspaces/${ws}/databases`, { space_id: (await membersDb()).spaceId, name: 'Notes' });
+    expect(own.statusCode, own.body).toBe(201);
+    const mapping = JSON.stringify([
+      { column: 'name', to: { kind: 'title' } },
+      { column: 'days', to: { kind: 'relation', target_database_id: dbId, field_name: 'Days' } },
+    ]);
+    const { payload, headers } = multipart({ mapping, dry_run: 'false' }, 'name;days\nA note;Onto Member · Vacation');
+    const res = await app.inject({ method: 'POST', url: `/api/v1/workspaces/${ws}/databases/${own.json().id}/import`, headers: { authorization: `Bearer ${member.token}`, ...headers }, payload });
+    // The import answers 422 ("nothing was imported") around the refusal, and says why in the refusal's own words.
+    expect(res.statusCode, res.body).toBe(422);
+    expect(res.body).toContain(READ_ONLY_SYSTEM_REFUSAL);
+    const fields = (await as(admin, 'GET', `/workspaces/${ws}/databases/${dbId}`)).json().fields.map((f: { apiName: string }) => f.apiName);
+    expect(fields).not.toContain('notes');
   });
 
   it('a guest does not see it', async () => {
@@ -242,5 +304,21 @@ describe('erasure', () => {
     const left = (await recordsOf(dbId)).map((r) => r.id);
     expect(left.filter((id) => theirs.includes(id))).toEqual([]);
     expect(await db.select().from(recordVersions).where(inArray(recordVersions.recordId, theirs))).toEqual([]);
+  });
+});
+
+describe('erasure of a whole account', () => {
+  it("a person who erases their own account leaves no Time off record or history behind", async () => {
+    const leaver = await joinAs(app, admin.token, ws, 'Onto Leaver', 'member');
+    await settle();
+    await book(leaver, { kind: 'vacation', start: '2027-06-07', end: '2027-06-08' });
+    const dbId = (await timeOffDb())!.id;
+    const theirs = (await recordsOf(dbId)).filter((r) => r.title.startsWith('Onto Leaver')).map((r) => r.id);
+    expect(theirs).toHaveLength(1);
+    const res = await as(leaver, 'POST', '/me/gdpr/erase', { confirm: true });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    expect((await recordsOf(dbId)).map((r) => r.id)).not.toContain(theirs[0]);
+    expect(await versionsOf(theirs)).toBe(0);
+    expect(await db.select().from(recordFieldChanges).where(inArray(recordFieldChanges.recordId, theirs))).toEqual([]);
   });
 });

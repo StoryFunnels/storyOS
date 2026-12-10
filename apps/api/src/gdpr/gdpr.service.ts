@@ -590,7 +590,7 @@ export class GdprService {
       anonymisedEmail: anonymisedEmailFor(userId),
       tombstone: true,
     });
-    await this.timeOffProjection.settle(workspaceId); // ticket #1421: the event above queued it
+    await this.timeOffProjection.settle(workspaceId, true); // ticket #1421: the event above queued it; a failure is not a success
     return result;
   }
 
@@ -653,7 +653,7 @@ export class GdprService {
     // Ticket #1421 — no membership events here (#1080 above), so the Time off projection is run directly in every workspace the
     // person left: their bookings are gone, and so must be their rows in each Time off database.
     for (const m of mine) this.timeOffProjection.dispatch(m.workspaceId);
-    for (const m of mine) await this.timeOffProjection.settle(m.workspaceId);
+    for (const m of mine) await this.timeOffProjection.settle(m.workspaceId, true);
     return { anonymized: true, user_id: userId, scope: 'global', identity_erased: true, workspaces_left: mine.length, removed: result };
   }
 

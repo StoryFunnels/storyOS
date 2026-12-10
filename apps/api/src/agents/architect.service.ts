@@ -6,6 +6,7 @@ import { AgentWriteGatesService } from '../action-gates/agent-write-gates.servic
 import { assertSpaceCanHoldDatabases, spaceCanHoldDatabases } from '../access/access.service';
 import { AiCreditsService } from '../billing/ai-credits.service';
 import { decideField, decideRelation, decideState, fieldKeptReason, isSystemDatabase, optionsMissing } from './plan-decisions';
+import { isReadOnlySystemDatabase } from '../common/system-databases';
 import { DatabasesService } from '../databases/databases.service';
 import { FieldsService } from '../fields/fields.service';
 import { RecordsService } from '../records/records.service';
@@ -138,7 +139,8 @@ export class ArchitectService {
     // the same find-by-name idempotency rule `ensurePack` uses, so the Architect
     // and the pack agree on what "already there" means.
     const live = await this.databases.list(membership);
-    const byName = new Map(live.map((d) => [norm(d.name), d]));
+    // Ticket #1421 — a read-only system database (Time off) is never what a plan's database "is": the plan would add fields to it.
+    const byName = new Map(live.filter((d) => !isReadOnlySystemDatabase(d)).map((d) => [norm(d.name), d]));
 
     const plan = {
       ...draft,
@@ -360,7 +362,8 @@ export class ArchitectService {
     trackedIds?: Map<string, string>,
   ): Promise<Map<string, string>> {
     const live = await this.databases.list(membership);
-    const byName = new Map(live.map((d) => [norm(d.name), d]));
+    // Ticket #1421 — a read-only system database (Time off) is never what a plan's database "is": the plan would add fields to it.
+    const byName = new Map(live.filter((d) => !isReadOnlySystemDatabase(d)).map((d) => [norm(d.name), d]));
     const inHomeSpace = scopeToHomeSpace ? await this.homeSpaceMatcher(membership, targetSpace, trackedIds) : undefined;
     const ids = new Map<string, string>();
 
