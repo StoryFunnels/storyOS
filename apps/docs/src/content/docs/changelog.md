@@ -7,6 +7,11 @@ What changed in StoryOS, week by week, newest first. Each line links to the docs
 the change, and each docs change that documents a shipped change adds its line here. The date is the
 day the change reached the product.
 
+## Week of 7 December 2026
+
+- **10 Dec** — Time off is part of the workspace: while it is on, a read-only **Time off** database beside **Members** holds one record per vacation and per day off, each linked to the person's **Members** record, with Table, Calendar and Timeline views. An admin is offered Time off once, and a connected AI can switch it on with `update_workspace` `time_off`. [The Time off database](/guides/time-off/#the-time-off-database)
+- **8 Dec** — **Time off**, a team calendar of who is away: each member marks their own vacation and days off, 24 days a year that carry over, no approvals. An admin turns it on in **Settings → General**. [Time off](/guides/time-off/)
+
 ## Week of 9 November 2026
 
 - **9 Dec** — A Linear issue whose number is already held by another record (made in StoryOS, or in the trash) is left out of the import and listed with the record that holds its number on the Last run line, instead of stopping the whole team's sync. The list is kept between runs, and the issue's comments and attachments are left out with it. The holder is never changed. [Numbers and identifiers](/guides/migrate-from-linear/#numbers-and-identifiers)

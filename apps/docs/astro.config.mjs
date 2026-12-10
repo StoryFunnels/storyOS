@@ -139,6 +139,7 @@ export default defineConfig({
             { label: 'Sources', slug: 'guides/sources' },
             { label: 'Copying a record into another database', slug: 'guides/copy-record' },
             { label: 'Sync with Google Calendar', slug: 'guides/google-calendar-sync' },
+            { label: 'Time off', slug: 'guides/time-off' },
             { label: 'The StoryOS Runner', slug: 'guides/runner' },
             { label: 'Hiring an agent', slug: 'guides/hiring-an-agent' },
             { label: 'Adding and removing a Runner', slug: 'guides/adding-and-removing-a-runner' },
