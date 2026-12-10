@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, API_URL } from '@/lib/api';
 import { useDateFormat } from '@/lib/preferences';
@@ -204,7 +205,10 @@ function CreateTokenDialog({ ws }: { ws: string }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm">New token</Button>
+        <Button size="sm">
+          <Plus className="h-[13px] w-[13px]" aria-hidden />
+          New token
+        </Button>
       </DialogTrigger>
       <DialogContent title="Create API token">
         {created ? (
