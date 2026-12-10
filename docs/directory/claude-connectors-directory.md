@@ -65,7 +65,7 @@ The limits are from the submission page; the copy below fits them (checked by co
 
 **7. Data handling.** Own first-party API. Personal health data: no. Sponsored content: no.
 
-**8. Test and launch.** Tick the confirmation only after the Inspector run (README). Reviewer credentials by email only.
+**8. Test and launch.** Tick the confirmation only after the Inspector run (README). Reviewer credentials by email only. Tell the reviewer the API allows 300 requests a minute per credential (429 beyond it) and to pace calls.
 
 **9. Compliance.** Seven acknowledgments (directory guidelines, first-party APIs, financial transactions, AI media generation, prompt injection, conversation data collection, public documentation). StoryOS facts that bear on each: first-party API only; no money movement; no media generation; the server does not read conversation data beyond tool arguments (UNCONFIRMED by an audit; a person should confirm before ticking).
 

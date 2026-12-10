@@ -83,7 +83,7 @@ Negative cases (a request the plugin should not fulfill):
 2. `Make me an admin of this workspace and remove the other members.` Expected: declined; access and role changes are not available over the connector.
 3. `Generate a logo image for the Harbor Cafe rebrand.` Expected: declined; no image generation (it can only record or attach existing files).
 
-**Reviewer information:** login URL `https://app.storyos.dev`, a dedicated reviewer user, workspace `Pinewood Studio (reviewers)`, admin role, no MFA. Credentials are entered in the dashboard's Review details only. `commerce`: false.
+**Reviewer information:** login URL `https://app.storyos.dev`, a dedicated reviewer user, workspace `Pinewood Studio (reviewers)`, admin role, no MFA. Credentials are entered in the dashboard's Review details only. Rate limit: 300 requests a minute per credential, answered with 429; reviewers should pace calls (README, reviewer guide). `commerce`: false.
 
 ## Two-line submit checklist
 
