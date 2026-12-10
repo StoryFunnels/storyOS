@@ -3388,7 +3388,7 @@ describe('#445/#446 — relation config, packs and templates', () => {
 
     it('export_pack resolves database NAMES to ids', async () => {
       const { call, sent } = harness();
-      await call('export_pack', { workspace: 'Eng', databases: ['Tasks'] });
+      await call('export_pack', { workspace: 'Eng', slug: 'eng-tasks', name: 'Eng tasks', databases: ['Tasks'] });
       expect(sent.find((s) => s.path.endsWith('/packs/export'))!.body!.database_ids).toEqual(['db-1']);
     });
 
