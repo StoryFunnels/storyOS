@@ -5573,26 +5573,35 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Export pack',
       description:
-        'Turn part of this workspace into a pack manifest — the installable form of a schema you just built. Creates nothing; it hands back the manifest. An agent that a rule runs (`run_agent`) is exported with the pack and the rule names it by `$agent:<name>` ref, never by id, so the schedule survives a re-install. This closes the loop packs exist for: an agent that has designed a good workspace can make it reusable instead of describing how to rebuild it.',
+        'Turn part of this workspace into a pack manifest — the installable form of a schema you just built. Needs a `slug`, a `name`, and exactly one slice: `databases` or `space`. Creates nothing; it hands back the manifest. An agent that a rule runs (`run_agent`) is exported with the pack and the rule names it by `$agent:<name>` ref, never by id, so the schedule survives a re-install.',
       inputSchema: {
         workspace: z.string(),
+        slug: z
+          .string()
+          .min(1)
+          .max(80)
+          .regex(/^[a-z0-9-]+$/, 'slug must be lowercase letters, digits and dashes')
+          .describe('Identifier of the exported pack: lowercase letters, digits and dashes, e.g. "pinewood-studio".'),
+        name: z.string().min(1).max(200).describe('Display name of the exported pack.'),
         databases: z
           .array(z.string())
           .optional()
-          .describe('Databases to include (name, qualified slug, or id). Omit for the workspace default slice.'),
-        space: z.string().optional().describe('Limit the export to one space.'),
-        name: z.string().optional().describe('Name for the exported pack.'),
+          .describe('Databases to include (name, qualified slug, or id). Give this or `space`, not both.'),
+        space: z.string().optional().describe('Include every database in the space with this name. Give this or `databases`, not both.'),
       },
     },
-    handle<{ workspace: string; databases?: string[]; space?: string; name?: string }>(
-      async ({ workspace, databases, space, name }) => {
+    handle<{ workspace: string; slug: string; name: string; databases?: string[]; space?: string }>(
+      async ({ workspace, slug, name, databases, space }) => {
+        const hasDatabases = Boolean(databases?.length);
+        if (hasDatabases === Boolean(space)) {
+          throw new Error('Give exactly one of `databases` or `space` — the slice of the workspace to export.');
+        }
         const ws = await resolveWorkspace(client, workspace);
-        const body: Record<string, unknown> = {};
-        if (name) body.name = name;
-        if (space) body.space_id = await resolveSpaceId(ws.id, space);
-        if (databases?.length) {
+        const body: Record<string, unknown> = { slug, name };
+        if (space) body.space = space;
+        if (hasDatabases) {
           body.database_ids = await Promise.all(
-            databases.map(async (d) => (await resolveDatabase(client, ws.id, d)).id),
+            databases!.map(async (d) => (await resolveDatabase(client, ws.id, d)).id),
           );
         }
         const res = await unwrap<unknown>(
