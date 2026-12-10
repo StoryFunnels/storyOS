@@ -78,11 +78,19 @@ read it like any other database.
 - Three views: **All records** (a table, newest first), **Calendar**, which places each absence on its
   first day, and **Timeline**, which shows each one from Start to End.
 
-**It is read-only, for admins too.** The calendar is the one place days are kept, and the database
-follows it: a change on the calendar shows in the database within moments. Creating, editing or
-deleting its records, changing its fields or its name, and changing a person's **Time off** links on
-**Members** are all refused, with the answer "mark or change days on the Time off page". This way the
-calendar and the database can never disagree.
+**It is read-only, for admins too.** You can read it, filter it and comment on its records. The
+calendar is the one place days are kept, and the database follows it: a change on the calendar shows
+in the database within moments. Everything else is refused, with the answer "mark or change days on
+the Time off page":
+
+- creating, editing or deleting its records;
+- changing its fields or its name;
+- changing a person's **Time off** links on **Members**;
+- relating another database to it, including by an import;
+- writing into it through a public form;
+- syncing it with Google Calendar.
+
+This way the calendar and the database can never disagree.
 
 The database holds the days of current admins and members only, the same people the calendar shows.
 When someone leaves the workspace, their days leave the calendar and the database. Turning Time off
