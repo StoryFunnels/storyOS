@@ -7,7 +7,6 @@ import type { ThemePreference } from '@/lib/theme';
 import { usePreferences, useUpdatePreferences } from '@/lib/preferences';
 import type { UserPreferences } from '@/lib/preferences';
 import { formatDate, formatDateTime, friendlyDateExample, DEFAULT_REGIONAL } from '@/lib/format';
-import { MenuSelect } from '@/components/ui/menu-select';
 import { Segmented } from '@/components/ui/segmented';
 import { DefaultWorkspaceSelect } from '@/components/settings/default-workspace-select';
 import { SettingsBox, SettingsPageBody, SettingsPageHeader, SettingsRow } from '@/components/settings/settings-chrome';
@@ -38,12 +37,14 @@ const WEEK_OPTIONS: { value: Regional['firstDayOfWeek']; label: string }[] = [
   { value: 'saturday', label: 'Saturday' },
 ];
 
+/** A segmented control whose options wrap inside it when the row is narrower than they are (a phone), never clipped. */
+const WRAPPING_SEGMENTED = 'max-w-full flex-wrap';
+
 /**
  * Preferences (ticket #1189, Dara's #974 design): one box, one row per preference, the words on the left and the control on the
- * right. Every choice the page offered is still offered. A choice of two or three short options is the drawn segmented control,
- * as in the design: the theme and the time format (ticket #1283 item 2). The date format (four options, one of them a sentence) and
- * the first day of the week (four, including a day the design leaves out) keep the product's own menu, the same `MenuSelect` the
- * rest of Settings uses instead of the browser's native select (Dara's ruling on ticket #1191).
+ * right. Every choice the page offered is still offered. Every preference is the drawn segmented control, as in the design, so all
+ * the choices are visible at rest: the theme, the date format, the time format and the first day of the week (ticket #1411; the date
+ * format and the week were menus before it). The default workspace stays a menu, because its list varies.
  */
 export default function PreferencesPage() {
   const { preference, setPreference } = useTheme();
@@ -79,13 +80,13 @@ export default function PreferencesPage() {
             title="Date format"
             description={`How dates display across the app. Now: ${formatDate(new Date(), { ...regional }, { relative: false })}`}
           >
-            <MenuSelect
+            {/* Every choice visible at rest (ticket #1411). max-w-full + flex-wrap: at 390 the four labels wrap onto a second line inside the control instead of being clipped. */}
+            <Segmented
               label="Date format"
               value={regional.dateFormat}
-              options={dateOptions(new Date())}
-              disabled={prefs.isLoading}
-              onChange={(v) => setRegional({ dateFormat: v as Regional['dateFormat'] })}
-              className="max-w-none min-w-44"
+              onChange={(v) => setRegional({ dateFormat: v })}
+              options={dateOptions(new Date()).map((o) => ({ ...o, disabled: prefs.isLoading }))}
+              className={WRAPPING_SEGMENTED}
             />
           </SettingsRow>
           <SettingsRow title="Time format" description={`12-hour or 24-hour clock. Now: ${formatDateTime(new Date(), regional, { relative: false })}`}>
@@ -97,13 +98,12 @@ export default function PreferencesPage() {
             />
           </SettingsRow>
           <SettingsRow title="Week starts on" description="The first day of the week, where one is shown.">
-            <MenuSelect
+            <Segmented
               label="Week starts on"
               value={regional.firstDayOfWeek}
-              options={WEEK_OPTIONS}
-              disabled={prefs.isLoading}
-              onChange={(v) => setRegional({ firstDayOfWeek: v as Regional['firstDayOfWeek'] })}
-              className="max-w-none min-w-44"
+              onChange={(v) => setRegional({ firstDayOfWeek: v })}
+              options={WEEK_OPTIONS.map((o) => ({ ...o, disabled: prefs.isLoading }))}
+              className={WRAPPING_SEGMENTED}
             />
           </SettingsRow>
           <SettingsRow title="Default workspace" description="Opens when you go to the app root. Your choice is saved to your account.">
