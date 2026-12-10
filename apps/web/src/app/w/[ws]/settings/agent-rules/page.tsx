@@ -166,7 +166,7 @@ export default function AgentRulesPage() {
             Full audit log →
           </Link>
         }
-        lead="What agents and API tokens changed lately, newest first, each with the credential that did it and the member it ran as. Select one for the full chain."
+        lead="What agents and API tokens changed lately; open one for the full chain."
       >
         <AgentActions ws={ws} />
       </Section>

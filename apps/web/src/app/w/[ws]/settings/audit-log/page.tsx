@@ -136,73 +136,6 @@ export default function AuditLogPage() {
       />
 
       <SettingsPageBody>
-        {feed === 'loading' ? (
-          <p className="text-body text-muted">Loading…</p>
-        ) : feed === 'error' ? (
-          <AuditLoadError onRetry={() => void log.refetch()} retrying={log.isFetching} />
-        ) : feed !== 'rows' ? (
-          <SettingsBox>
-            {feed === 'empty-filtered' ? (
-              <EmptyState variant="filtered" data-testid="audit-empty" title="Nothing matches these filters" body="Open Filter below to change them." />
-            ) : (
-              <EmptyState variant="list" data-testid="audit-empty" title="Nothing in this range." />
-            )}
-          </SettingsBox>
-        ) : (
-          <SettingsBox>
-            {entries.map((e) => {
-              return (
-                <div
-                  key={e.id}
-                  data-testid="audit-row"
-                  className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-border-default px-3.5 py-2 first:border-t-0"
-                >
-                  <span className="shrink-0 text-label text-muted sm:w-36">
-                    {dateTime(e.created_at)}
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col sm:w-44 sm:flex-none sm:shrink-0">
-                    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-body text-ink">
-                      {/* The API names the member; an id is never printed, and "(removed)" follows only when the API says so (ticket #1287). */}
-                      <AuditActor entry={e} memberName={memberName} />
-                      <span className="min-w-0 max-w-full">
-                        <SourceBadge source={e.source} agentName={e.agent_name} inlineName />
-                      </span>
-                    </span>
-                    {/* actor = the member (ADR-0016); the badge, shared with the record's Activity, names the agent inline (ticket #1277). */}
-                  </span>
-                  <span
-                    className="min-w-0 basis-full break-words text-body text-ink-secondary sm:basis-0 sm:flex-1"
-                    data-testid="audit-what"
-                  >
-                    <AuditWhat entry={e} ws={ws} memberName={memberName} />
-                  </span>
-                  {/* The id is the value the "Record or object ID" filter takes. It is not printed (an id is not a sentence); it is one click away. */}
-                  {e.record_id && <CopyRecordIdButton id={e.record_id} />}
-                </div>
-              );
-            })}
-          </SettingsBox>
-        )}
-
-        {feed === 'rows' && log.isFetchNextPageError && (
-          <p role="alert" className="text-body text-error" data-testid="audit-more-error">
-            Could not load more. Try again.
-          </p>
-        )}
-
-        {log.hasNextPage && (
-          <div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void log.fetchNextPage()}
-              disabled={log.isFetchingNextPage}
-            >
-              {log.isFetchingNextPage ? 'Loading…' : 'Load more'}
-            </Button>
-          </div>
-        )}
-
         <AdvancedSection title="Filter" summary={auditFilterSummary(resolved.applied)}>
           <div className="grid grid-cols-1 gap-x-4 gap-y-3 px-3.5 py-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
@@ -279,6 +212,64 @@ export default function AuditLogPage() {
             </p>
           </div>
         </AdvancedSection>
+        {feed === 'loading' ? (
+          <p className="text-body text-muted">Loading…</p>
+        ) : feed === 'error' ? (
+          <AuditLoadError onRetry={() => void log.refetch()} retrying={log.isFetching} />
+        ) : feed !== 'rows' ? (
+          <SettingsBox>
+            {feed === 'empty-filtered' ? (
+              <EmptyState variant="filtered" data-testid="audit-empty" title="Nothing matches these filters" body="Open Filter above to change them." />
+            ) : (
+              <EmptyState variant="list" data-testid="audit-empty" title="Nothing in this range." />
+            )}
+          </SettingsBox>
+        ) : (
+          <SettingsBox>
+            {entries.map((e) => {
+              return (
+                <div key={e.id} data-testid="audit-row" className="flex flex-col gap-0.5 border-t border-border-default px-3.5 py-2 first:border-t-0">
+                  {/* Ticket #1410: two lines. Who and the badge on the first, the time right-aligned on it; what changed on the second. */}
+                  <div className="flex min-w-0 items-center gap-x-2">
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-body text-ink">
+                      {/* The API names the member; an id is never printed, and "(removed)" follows only when the API says so (ticket #1287). */}
+                      <AuditActor entry={e} memberName={memberName} />
+                      {/* actor = the member (ADR-0016); the badge, shared with the record's Activity, names the agent inline (ticket #1277). */}
+                      <span className="min-w-0 max-w-full">
+                        <SourceBadge source={e.source} agentName={e.agent_name} inlineName />
+                      </span>
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap text-label text-muted">{dateTime(e.created_at)}</span>
+                    {/* The id is the value the "Record or object ID" filter takes. It is not printed (an id is not a sentence); it is one click away, never behind hover (#900). */}
+                    {e.record_id && <CopyRecordIdButton id={e.record_id} />}
+                  </div>
+                  <span className="min-w-0 break-words text-body text-ink-secondary" data-testid="audit-what">
+                    <AuditWhat entry={e} ws={ws} memberName={memberName} />
+                  </span>
+                </div>
+              );
+            })}
+          </SettingsBox>
+        )}
+
+        {feed === 'rows' && log.isFetchNextPageError && (
+          <p role="alert" className="text-body text-error" data-testid="audit-more-error">
+            Could not load more. Try again.
+          </p>
+        )}
+
+        {log.hasNextPage && (
+          <div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void log.fetchNextPage()}
+              disabled={log.isFetchingNextPage}
+            >
+              {log.isFetchingNextPage ? 'Loading…' : 'Load more'}
+            </Button>
+          </div>
+        )}
       </SettingsPageBody>
     </div>
   );
