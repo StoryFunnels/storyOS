@@ -577,7 +577,7 @@ function describeFields(db: DatabaseDetail) {
  * genuine caller mistake still reads as a shape problem rather than a parse one.
  */
 export function coerceStringified<T extends z.ZodTypeAny>(schema: T): z.ZodTypeAny {
-  return z.preprocess((value) => {
+  const wrapped = z.preprocess((value) => {
     if (typeof value !== 'string') return value;
     if (schema.safeParse(value).success) return value; // already valid — leave it alone
     const trimmed = value.trim();
@@ -592,6 +592,12 @@ export function coerceStringified<T extends z.ZodTypeAny>(schema: T): z.ZodTypeA
       return value; // let the schema produce its own error
     }
   }, schema);
+  // ticket #1413: z.preprocess is a pipe whose INPUT side is a bare transform, so zod reports the key as optional ('optin') and tools/list
+  // declared no `required` on any tool, while validation (the inner schema) still rejected a missing argument. Give the wrapper the inner
+  // schema's own optionality, so the JSON Schema a client reads says what the server enforces. Validation itself is unchanged.
+  const optin = (schema as unknown as { _zod?: { optin?: string } })._zod?.optin;
+  Object.defineProperty((wrapped as unknown as { _zod: object })._zod, 'optin', { value: optin, configurable: true, writable: true });
+  return wrapped;
 }
 
 /** Apply the coercion to every declared param of one tool's inputSchema. */
