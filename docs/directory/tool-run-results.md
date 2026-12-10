@@ -114,7 +114,7 @@ Per-tool outcome (calls = number of calls it took, including repeats):
 | `delete_record_template` | 1 | succeeded |
 | `create_record_from_template` | 1 | succeeded |
 | `apply_template` | 3 | succeeded |
-| `remove_sample_data` | 1 | succeeded |
+| `remove_sample_data` | 1 | succeeded, and deleted the rig's sample records for real: do not run it on the demo workspace |
 | `create_space` | 4 | succeeded |
 | `get_or_create_personal_space` | 1 | succeeded |
 | `update_space` | 1 | succeeded |
