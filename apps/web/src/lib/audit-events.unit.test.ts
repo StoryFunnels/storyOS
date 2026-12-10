@@ -253,6 +253,7 @@ const SENTENCES: Record<string, [payload: unknown, sentence: string]> = {
   'portal_recipient.rotated': [named('Acme'), 'Replaced the portal link for “Acme”'],
   'portal_recipient.revoked': [named('Acme'), 'Revoked the portal link for “Acme”'],
   'linear_ownership.changed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, to: 'storyos' }, 'Handed ownership to StoryOS for the Linear team “ENG”'],
+  'linear_ownership.failed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, to: 'storyos' }, 'The switch to StoryOS did not complete (still owned by Linear) for the Linear team “ENG”'],
   'linear_status_write_back.changed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, enabled: true }, 'Turned on writing status changes to Linear for the team “ENG”'],
   'publishing.enabled': [named('Post scheduled posts to X: @acme'), 'Turned on publishing: “Post scheduled posts to X: @acme”'],
   'publishing.disabled': [named('Post scheduled posts to X: @acme'), 'Paused publishing: “Post scheduled posts to X: @acme”'],

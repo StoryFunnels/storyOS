@@ -29,6 +29,24 @@ export interface TeamOwnershipEntry {
   counter?: { database_id: string; before: number; after: number; headroom: number };
 }
 
+/**
+ * Ticket #1424 - the cutover's final read as a background job, per team: `running` while it reads and writes, then `done` (the owner is
+ * `storyos`) or `failed` (the owner stayed `linear`, and `error` says why). Kept apart from `team_ownership` on purpose: that entry is
+ * the switch itself and is written only when the switch is thrown, so a job that is running or failed can never read as a half-flip.
+ */
+export interface TeamCutoverJob {
+  state: 'running' | 'done' | 'failed';
+  started_at: string;
+  requested_by: string;
+  finished_at?: string;
+  /** While running (and kept on a failure, as where it stopped): the stage, how many issues the read found and how many are written. */
+  progress?: { stage: 'reading' | 'writing' | 'finishing'; issues_total: number | null; issues_written: number; updated_at: string };
+  /** Why a failed job failed, in the words of the error (capped). */
+  error?: string;
+  /** Linear issues the final read could not place because another record holds their number (made in StoryOS, or in the trash): named, never silently dropped. */
+  skipped_issues?: Array<{ identifier: string; holder_title: string }>;
+}
+
 /** Ticket #1390 - per team: whether a status change made in StoryOS is written to the Linear issue. Off unless an admin turned it on. */
 export interface TeamStatusWriteBackEntry {
   enabled: boolean;
@@ -43,6 +61,8 @@ export interface OwnershipSettings {
   team_ownership?: Record<string, TeamOwnershipEntry>;
   status_write_back?: Record<string, TeamStatusWriteBackEntry>;
   team_spaces?: Record<string, { space_id?: string; space_name?: string }>;
+  /** Ticket #1424 - the cutover job of each team that has had one. */
+  team_cutover?: Record<string, TeamCutoverJob>;
 }
 
 export const DEFAULT_COUNTER_HEADROOM = 50;

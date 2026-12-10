@@ -16,6 +16,11 @@ import { LinearService } from '../../src/integrations/linear.service';
  * shape the endpoint had when it ran inside the request (201 + the summary; the run's HttpException status + body on failure).
  * The 202 contract itself is tested through the underlying fastify instance, which this does not touch
  * (`app.getHttpAdapter().getInstance().inject`, see linear-sync-background.test.ts).
+ *
+ * The same, for the same reason, for `PUT .../integrations/linear/teams/:key/ownership` with owner `storyos` (ticket #1424): the cutover's
+ * final read is a background job answering 202, and the suites that exist to check what a cutover DOES wait for it and read the answer it
+ * had when it ran in the request (200 + the result; the failure's status + message). The 202 contract is tested through the fastify
+ * instance, in linear-cutover-background.test.ts.
  */
 export async function createTestApp(): Promise<NestFastifyApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -30,19 +35,22 @@ export async function createTestApp(): Promise<NestFastifyApplication> {
 }
 
 const LINEAR_SYNC_URL = /^\/api\/v1\/workspaces\/([0-9a-f-]{36})\/integrations\/linear\/sync(\?|$)/;
+const LINEAR_CUTOVER_URL = /^\/api\/v1\/workspaces\/([0-9a-f-]{36})\/integrations\/linear\/teams\/([^/?]+)\/ownership(\?|$)/;
 
 function settleLinearSync(app: NestFastifyApplication): void {
   const raw = app.inject.bind(app) as (opts: unknown) => Promise<{ statusCode: number; body: string; headers: unknown; json: () => unknown }>;
   const wrapped = async (opts: unknown) => {
     const res = await raw(opts);
     const o = opts as { method?: string; url?: string } | undefined;
-    const ws = o?.method?.toUpperCase() === 'POST' ? LINEAR_SYNC_URL.exec(o.url ?? '')?.[1] : undefined;
+    const method = o?.method?.toUpperCase();
+    const cutover = method === 'PUT' ? LINEAR_CUTOVER_URL.exec(o?.url ?? '') : null;
+    const ws = method === 'POST' ? LINEAR_SYNC_URL.exec(o?.url ?? '')?.[1] : cutover?.[1];
     if (!ws || res.statusCode !== 202) return res;
-    const run = app.get(LinearService).settled(ws);
+    const run = cutover ? app.get(LinearService).settledCutover(ws, decodeURIComponent(cutover[2]!)) : app.get(LinearService).settled(ws);
     if (!run) return res; // already finished and cleared: nothing to wait for (a test that wants the outcome reads the status)
     try {
       const summary = await run;
-      return { statusCode: 201, body: JSON.stringify(summary), headers: res.headers, json: () => summary };
+      return { statusCode: cutover ? 200 : 201, body: JSON.stringify(summary), headers: res.headers, json: () => summary };
     } catch (error) {
       // The error envelope the real filter writes ({ error: { code, message } }), reduced to what the suites read: the status and the message.
       const status = error instanceof HttpException ? error.getStatus() : 500;
