@@ -46,6 +46,8 @@ export interface DatabaseSummary {
   /** #1058 — the API marks the databases it provisions itself (Agents, Runs, Agent Triggers, Members). On the list payload
    *  already (the row is spread); never set over HTTP. */
   isSystem?: boolean;
+  /** #1063 — WHICH system database (`members`, `time_off`, …), null for every user database. On the payloads (the row is spread). */
+  systemKey?: string | null;
   /** #924 / ADR-0018 — closed to members and guests without a grant. */
   restricted?: boolean;
   spaceSlug?: string | null;
