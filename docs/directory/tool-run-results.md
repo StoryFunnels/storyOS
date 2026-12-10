@@ -19,7 +19,8 @@ Recorded 2026-12-10 by a scripted MCP client, the closest equivalent to MCP Insp
 | Annotations equal the table | 219 of 219 |
 | `inputSchema` valid JSON Schema | 219 of 219 |
 | Read-only tools called | 99: 70 succeeded, 29 rejected with a clean error message, 0 crashed or returned a protocol error |
-| Write tools | 120 listed; 20 exercised (lifecycle below); the rest were **not called** |
+| Write tools | 120 listed; **all 120 called** in the second pass below (102 succeeded, 18 refused, 0 crashed) |
+| Second pass: listing repeated on the PR #1719 head (a525ec4d) | 219 listed, 219 annotated, 219 equal to the table, 219 schemas compile, **214 declare `required`** (the other 5 take no required argument; the test in PR #1719 proves declared equals enforced) |
 
 The 29 rejected reads are not failures of the tool: 22 needed an argument the rig had no fixture for (a document, an automation, a skill, a source, a credential, an activity event) and answered with a validation message naming the missing argument; 7 were given an id that was the wrong kind of id (an agent that is a record in the Agents database, not an agent id) and answered "not found". None returned an unhandled error. I did not go on to build those fixtures, so those 29 tools have **not** been seen succeeding.
 
@@ -27,9 +28,151 @@ The 29 rejected reads are not failures of the tool: 22 needed an argument the ri
 
 Called in this order, each result checked: `create_space`, `create_database`, `describe_database`, `add_field`, `create_records` (3 records), `add_comment`, `watch_record`, `set_favorite`, `create_view`, `create_folder`, `create_document`, `delete_record`, `restore_records`, `delete_records` (2 records), `restore_records`, `delete_view`, `delete_document`, `delete_folder`, `delete_field`. All succeeded. `update_record`, `upsert_record` and `update_records` were also called and answered with a clean refusal because the values I passed used a wrong field name or a non-unique key; they were not re-run with corrected values.
 
+## Second pass: every write tool called (PR #1719 head a525ec4d)
+
+Run 2026-12-10 on a fresh Pinewood rig built from the PR #1719 head, through the real MCP HTTP server and API with the MCP SDK client, calls paced at about 2.4 per second (under the 300 a minute limit, which was not changed). Fixtures were built on the rig first (a scratch space, two databases, a relation, records, comments, a template, views, a skill, an automation, an installed pack), and every destructive tool was called only on objects that run created. Where a first call was refused because of a wrong argument of mine, the call was repeated with a corrected one; the table gives the best outcome and how many calls it took.
+
+| Outcome | Tools |
+|---|---|
+| Called | 120 of 120 write tools (254 calls including repeats) |
+| Succeeded | 102 |
+| Refused cleanly (the message says what to fix, or that nothing exists to act on) | 17 |
+| Refused, error unclear or tool unusable | 1 (`export_pack`) |
+| Succeeded, but with an unclear error on the way | 3 (`set_personal_collection_filter`, `copy_records` real copy, the `confirm` argument of four delete tools) |
+| Crashed (500, unhandled error, protocol error) | 0 |
+
+Issues filed for the unclear ones (Next = Marek, epic Platform Foundations, nothing fixed here): **#1416** `export_pack` can never succeed (the API requires a slug and name the tool does not take); **#1417** `set_personal_collection_filter` answers only "filters: Invalid input"; **#1418** `copy_records` real copy does not name the fields without a destination; **#1419** `confirm` is a string on `delete_database`, `delete_space`, `delete_source`, `delete_webhook` and a boolean on `delete_document`, `delete_automation`, `delete_skill`, `uninstall_pack`, and the error does not say what string.
+
+What the refusals mean: all but `export_pack` are environment or input limits that a reviewer on the real Pinewood reviewer workspace may or may not share. No connection, source, webhook or social account exists on the rig, so `discover_source_fields`, `create_source`, `update_source`, `sync_source`, `delete_source`, `update_webhook`, `delete_webhook` and `retry_social_publish` were only seen refusing, not succeeding. `time_off` needs a workspace feature that is off. `create_workspace` needs a signed-in session, so it cannot be called with a token. `run_button` needs a database with a button field. `rerun_run` and `rerun_action` were called on a real run from the rig but the rule no longer matched. `remove_sample_data` ran for real and removed the rig's 9 sample records (so it is not a tool to point a reviewer at on the Pinewood workspace).
+
+Per-tool outcome (calls = number of calls it took, including repeats):
+
+| Tool | Calls | Outcome |
+|---|---|---|
+| `create_workspace` | 1 | refused cleanly: needs a signed-in session; a token or AI connection cannot create a workspace |
+| `create_record` | 1 | succeeded |
+| `upsert_record` | 1 | succeeded |
+| `update_record` | 2 | succeeded |
+| `update_record_description` | 3 | succeeded |
+| `delete_record` | 2 | succeeded |
+| `link_records` | 4 | succeeded |
+| `unlink_records` | 2 | succeeded |
+| `add_comment` | 2 | succeeded |
+| `delete_records` | 2 | succeeded |
+| `restore_records` | 4 | succeeded |
+| `duplicate_record` | 3 | refused cleanly: the copy would repeat a value in a unique field (names the field and the record) |
+| `copy_records` | 5 | dry run succeeded; real copy refused, UNCLEAR: does not name the fields (#1418) |
+| `move_record` | 1 | succeeded |
+| `update_comment` | 2 | succeeded |
+| `delete_comment` | 2 | succeeded |
+| `restore_version` | 2 | succeeded |
+| `restore_document_version` | 2 | succeeded |
+| `watch_record` | 1 | succeeded |
+| `time_off` | 1 | refused cleanly: time off is not turned on for the workspace |
+| `attach_file` | 1 | succeeded |
+| `delete_attachment` | 1 | succeeded |
+| `run_button` | 1 | refused cleanly: no button field on the rig database (says none are available) |
+| `propose_schema` | 1 | refused cleanly: no matching scenario, suggests how to phrase the goal |
+| `build_schema` | 2 | succeeded |
+| `install_pack` | 4 | succeeded |
+| `create_records` | 5 | succeeded |
+| `update_records` | 1 | succeeded |
+| `undo_batch_update` | 1 | succeeded |
+| `enqueue_bulk_record_job` | 1 | succeeded |
+| `create_database` | 4 | succeeded |
+| `add_field` | 8 | succeeded |
+| `update_field` | 1 | succeeded |
+| `delete_field` | 3 | succeeded |
+| `create_view` | 4 | succeeded |
+| `create_personal_view` | 1 | succeeded |
+| `update_view` | 1 | succeeded |
+| `delete_view` | 1 | succeeded |
+| `restore_view` | 1 | succeeded |
+| `create_document` | 3 | succeeded |
+| `update_document` | 1 | succeeded |
+| `delete_document` | 3 | succeeded |
+| `move_document_to_space` | 1 | succeeded |
+| `copy_document_to_personal_space` | 1 | succeeded |
+| `create_folder` | 1 | succeeded |
+| `update_folder` | 1 | succeeded |
+| `delete_folder` | 1 | succeeded |
+| `create_space_group` | 1 | succeeded |
+| `update_space_group` | 1 | succeeded |
+| `delete_space_group` | 1 | succeeded |
+| `create_relation` | 3 | succeeded |
+| `set_auto_link` | 3 | succeeded |
+| `run_auto_link` | 3 | succeeded |
+| `nominate_workflows` | 3 | succeeded |
+| `convert_user_field_to_members_relation` | 1 | refused cleanly: the field is not a user field (lists the user fields) |
+| `convert_members_relation_to_user_field` | 1 | refused cleanly: the field is not a relation (lists the relations) |
+| `fix_select_drift` | 2 | succeeded |
+| `delete_relation` | 2 | succeeded |
+| `uninstall_pack` | 3 | succeeded |
+| `export_pack` | 4 | refused, UNCLEAR and unusable: asks for a slug the tool does not accept (#1416) |
+| `create_record_template` | 1 | succeeded |
+| `update_record_template` | 1 | succeeded |
+| `delete_record_template` | 1 | succeeded |
+| `create_record_from_template` | 1 | succeeded |
+| `apply_template` | 3 | succeeded |
+| `remove_sample_data` | 1 | succeeded |
+| `create_space` | 4 | succeeded |
+| `get_or_create_personal_space` | 1 | succeeded |
+| `update_space` | 1 | succeeded |
+| `delete_space` | 4 | succeeded (#1419) |
+| `restore_space` | 2 | succeeded |
+| `update_workspace` | 1 | succeeded |
+| `delete_database` | 7 | succeeded (#1419) |
+| `restore_database` | 2 | succeeded |
+| `update_database` | 1 | succeeded |
+| `duplicate_database` | 2 | succeeded |
+| `change_field_type` | 1 | succeeded |
+| `reorder_fields` | 3 | succeeded |
+| `reorder_options` | 3 | succeeded |
+| `reorder_views` | 2 | succeeded |
+| `create_skill` | 2 | succeeded |
+| `update_skill` | 1 | succeeded |
+| `delete_skill` | 4 | succeeded |
+| `import_skill` | 2 | succeeded |
+| `run_skill` | 2 | succeeded |
+| `setup_agents` | 1 | succeeded |
+| `run_agent` | 2 | succeeded |
+| `delegate_to_agent` | 2 | succeeded |
+| `create_agent_trigger` | 4 | succeeded |
+| `rerun_run` | 3 | refused cleanly: the rule no longer matches the record |
+| `rerun_action` | 2 | refused cleanly: no queued action at that index |
+| `duplicate_view` | 1 | succeeded |
+| `set_default_view` | 1 | succeeded |
+| `publish_view` | 1 | succeeded |
+| `copy_view_to_personal_space` | 1 | succeeded |
+| `share_view` | 1 | succeeded |
+| `unshare_view` | 1 | succeeded |
+| `set_personal_filter` | 3 | succeeded |
+| `set_personal_collection_filter` | 5 | refused, UNCLEAR: "filters: Invalid input"; clear:true worked (#1417) |
+| `create_space_view` | 1 | succeeded |
+| `update_space_view` | 1 | succeeded |
+| `delete_space_view` | 1 | succeeded |
+| `set_favorite` | 1 | succeeded |
+| `mark_notifications` | 1 | succeeded |
+| `retry_social_publish` | 1 | refused cleanly: no such publish (no social account on the rig) |
+| `discover_source_fields` | 1 | refused cleanly: no connection on the rig (names the unknown provider) |
+| `create_source` | 1 | refused cleanly: explains the external key must be a mapped field |
+| `update_source` | 1 | refused cleanly: no source on the rig |
+| `delete_source` | 2 | refused cleanly on the missing source; the confirm type was unclear (#1419) |
+| `sync_source` | 1 | refused cleanly: no source on the rig |
+| `update_webhook` | 1 | refused cleanly: no webhook on the rig |
+| `delete_webhook` | 2 | refused cleanly on the missing webhook; the confirm type was unclear (#1419) |
+| `create_automation` | 2 | succeeded |
+| `update_automation` | 2 | succeeded |
+| `take_over_automation` | 2 | succeeded |
+| `delete_automation` | 3 | succeeded |
+| `test_automation` | 2 | succeeded |
+| `create_portal_recipient` | 1 | succeeded |
+| `revoke_portal_recipient` | 1 | succeeded |
+| `rotate_portal_recipient` | 1 | succeeded |
+
 ## Findings
 
-1. **`tools/list` declared no `required` array on any tool, but the server rejects missing arguments.** Found in this run (for example `list_databases` without `workspace` answered "expected string, received undefined" while its schema listed `workspace` as optional), so Inspector showed every field as optional. **Fixed in PR #1719** (commit 2c8b39f4): 219 of 225 tools now declare `required`, and a test calls every tool with no arguments and requires the declared list to equal what the server's validation names. The run above predates the fix and was not repeated.
+1. **`tools/list` declared no `required` array on any tool, but the server rejects missing arguments.** Found in this run (for example `list_databases` without `workspace` answered "expected string, received undefined" while its schema listed `workspace` as optional), so Inspector showed every field as optional. **Fixed in PR #1719** (commit 2c8b39f4): 219 of the 225 registered tools declare `required` (214 of the 219 listed over the wire to a standard connection), and a test calls every tool with no arguments and requires the declared list to equal what the server's validation names. The first run predates the fix; the listing was repeated on the fixed head in the second pass.
 2. **Rate limit during review.** The API's 300 requests per minute per credential stopped the first full run (`ThrottlerException: Too Many Requests` on four reads). **Not changed, by decision:** a reviewer running every tool quickly will get 429s, so the reviewer guide in `README.md` tells them to pace calls (about 2.5 per second worked) and to repeat a call after a 429.
 3. **Listed descriptions carried internal ticket and document references** (for example `#230`, `ticket #1195`, `personal-space.md`, `ADR-0010`). Found in 29 tools by the first count and in 35 once parameter descriptions were scanned too. **Fixed in PR #1719** (commit a525ec4d): all removed with their meaning kept, and a test scans `tools/list` and fails on a new one. Listed description total after the change: 59,884 of the 60,000 budget.
 4. Everything else matched: every listed tool has a title and the four hints, the hints equal the table, and every schema compiles.
