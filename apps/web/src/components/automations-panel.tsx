@@ -6,6 +6,8 @@ import { MousePointerClick, Play, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { AUTOMATION_TOP_N_LIMIT_CEILING } from '@storyos/schemas';
 import { api, API_URL, apiErrorMessage } from '@/lib/api';
+import { usePdfExportStatus } from '@/components/automations/attach-pdf-editor';
+import { usesAttachPdf } from '@/lib/attach-pdf';
 import { useSession } from '@/lib/auth-client';
 import { useDateFormat } from '@/lib/preferences';
 import { ButtonActionsEditor } from '@/components/table-view/button-actions-editor';
@@ -219,6 +221,9 @@ export function AutomationsPanel({
       if (error) throw error;
     },
     onSuccess: invalidate,
+    // Ticket #1349: turning a rule on can be refused (a PDF action with no renderer: 422 pdf_export_unavailable). Show the API's own sentence;
+    // the switch is the rule's stored state, so it simply stays off.
+    onError: (e) => toast.error(apiErrorMessage(e, 'Could not change the rule')),
   });
 
   // Ticket #1361 (AC6) — Take over. On success the cached rule is swapped for the API's answer (flag cleared, `enabled` as it was:
@@ -510,7 +515,8 @@ function RuleRow({
                 )}
               />
               {fmt.dateTime(run.createdAt)} · {run.status}
-              {run.error ? ` — ${run.error.slice(0, 80)}` : ''} · {run.durationMs}ms
+              {/* Ticket #1349: the run's error is the API's sentence ("No PDF was made: … The email after it didn't send."), shown whole and as written. */}
+              {run.error ? <span data-testid="run-error"> — {run.error}</span> : ''} · {run.durationMs}ms
             </p>
           ))}
         </div>
@@ -598,6 +604,7 @@ function RuleEditor({
   // touch `actions` at all, so opening either view and saving with no
   // changes is byte-identical to not having opened it (#285's own AC).
   const [actionsView, setActionsView] = useState<'list' | 'canvas'>('list');
+  const pdfStatus = usePdfExportStatus();
   const confirm = useConfirm();
   const membersQuery = useMembers(ws, true);
   const members = (membersQuery.data ?? []).map((m) => ({ id: m.user.id, name: m.user.name }));
@@ -730,9 +737,13 @@ function RuleEditor({
         : rule
           ? { sort: null, limit: null }
           : {};
+    // Ticket #1349: with no renderer the API refuses a rule that is created ON when it holds an attach_pdf action (422 pdf_export_unavailable).
+    // Saving it switched off is allowed, so a NEW rule is created off; an edit sends no `enabled` at all (an unrelated edit is not re-judged).
+    const createOff = !rule && usesAttachPdf(actions) && pdfStatus.isSuccess && !pdfStatus.data.available;
     const body = {
       name,
       trigger,
+      ...(createOff ? { enabled: false } : {}),
       condition: isWebhookTrigger ? undefined : buildCondition(),
       actions,
       ...topN,
@@ -1190,7 +1201,7 @@ function RuleEditor({
             onChange={setActions}
             restrictToWebhookSafe={isWebhookTrigger}
             ruleId={rule?.id}
-            trigger={{ type: triggerType, hasFilter: Boolean(conditionField) }}
+            trigger={{ type: triggerType, hasFilter: Boolean(conditionField), anyField: triggerType === 'record_updated' && !triggerFieldId }}
           />
         )}
       </div>
