@@ -3123,7 +3123,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       description: 'Time off: who is away; mark or remove your own days.',
       inputSchema: {
         workspace: z.string(),
-        action: z.enum(['list', 'mark', 'change', 'remove']).optional().describe('list (default); mark, change or remove your own.'),
+        action: z
+          .enum(['list', 'mark', 'change', 'remove'])
+          .optional()
+          .describe('list (default); mark, change or remove your own. Off in a workspace: an admin turns it on with update_workspace time_off.'),
         from: z.string().optional().describe('list: YYYY-MM-DD, default today.'),
         to: z.string().optional().describe('list: YYYY-MM-DD, default 4 weeks on.'),
         start: z.string().optional().describe('Vacation: first day.'),
@@ -6088,6 +6091,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           .nullable()
           .optional()
           .describe('Accent colour for the public portal page, as a 6-digit hex like "#3366ff". Pass null to clear.'),
+        time_off: z.boolean().optional().describe('Time off, the team calendar of days away: true turns it on, false off.'),
       },
     },
     handle<{
@@ -6096,7 +6100,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       description?: string | null;
       portal_logo_url?: string | null;
       portal_accent_color?: string | null;
-    }>(async ({ workspace, rename_to, description, portal_logo_url, portal_accent_color }) => {
+      time_off?: boolean;
+    }>(async ({ workspace, rename_to, description, portal_logo_url, portal_accent_color, time_off }) => {
       const ws = await resolveWorkspace(client, workspace);
       const body: Record<string, unknown> = {};
       if (rename_to) body.name = rename_to;
@@ -6117,13 +6122,16 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
        * Nor `default_agent_model` (#1180), for the same reason: the model every agent runs on is a cost decision the server refuses from
        * any non-human source, so a tool for it could only ever 403. An admin sets it in Agent rules.
        *
-       * Nor `time_off` (ticket #1403), the team calendar's switch: whether a team keeps its days away in StoryOS is a person's call,
-       * and the time_off tool reads and marks days only where an admin already turned it on in Settings > General.
+       * `time_off` (ticket #1422, Anton 2026-12-10) IS exposed: turning the team calendar on is setup an admin asks an AI for in one
+       * call, and the server lets an admin's token do it (unlike the two switches above). It lives here, not as an action on the
+       * time_off tool, because a tool's role gate is derived from every route its block calls (#1081): a PATCH /workspaces inside
+       * time_off would make that whole tool admin-only and take list and mark away from members.
        *
        * `branding` (#539) is the opposite call: cosmetic client-portal
        * configuration, not a security posture, so it's exposed like rename/
        * description above rather than excluded like private_attachments.
        */
+      if (time_off !== undefined) body.time_off = time_off;
       if (portal_logo_url !== undefined || portal_accent_color !== undefined) {
         body.branding = {
           ...(portal_logo_url !== undefined ? { logo_url: portal_logo_url } : {}),
@@ -6136,7 +6144,12 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           body: body as never,
         }),
       );
-      return text(res);
+      // Ticket #1422 — one call is the whole setup: say where it shows up, so the AI can tell the person.
+      return text(
+        time_off === true
+          ? { ...(res as object), next: 'Time off is on: the calendar is in the sidebar, and a read-only Time off database (Table, Calendar, Timeline) sits beside Members.' }
+          : res,
+      );
     }),
   );
 
