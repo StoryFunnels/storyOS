@@ -357,6 +357,7 @@ export const FANOUT_CONSUMERS: Record<string, FanoutEntry> = {
   'records/rollup-invalidation.subscriber.ts': { verdict: 'none', why: 'recomputes derived values inside StoryOS' },
   'relations/auto-link.subscriber.ts': { verdict: 'none', why: 'links records inside StoryOS' },
   'integrations/shopify-catalogue.subscriber.ts': { verdict: 'none', why: 'refreshes a local catalogue cache; no push to Shopify' },
+  'integrations/linear-duplicate-state.ts': { verdict: 'none', why: 'ticket #1387: sets one StoryOS record\'s State to the team\'s Duplicate option after a duplicate link is written, only in a team StoryOS owns; it writes inside StoryOS as the member who linked (source automation) and contacts nothing outside. Whether that state change is then written to Linear is the ticket #1390 consumer\'s own gate, not this one\'s' },
   'workspaces/workspace-activation-events.service.ts': { verdict: 'none', why: 'internal activation bookkeeping; does not act on an agent write' },
   'workspaces/invites.service.ts': { verdict: 'none', why: 'an hourly purge of revoked-invite tombstones older than 30 days (#1304): deletes only invites rows inside StoryOS; sends nothing, and no agent or run credential is ever the actor' },
   'activity/version-history-retention.service.ts': { verdict: 'none', why: 'a daily purge of old record_versions, record_field_changes and document_versions rows (#1386): deletes rows inside StoryOS; sends nothing, and no agent or run credential is ever the actor' },
