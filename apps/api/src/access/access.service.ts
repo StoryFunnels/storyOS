@@ -500,8 +500,9 @@ export class AccessService {
     const closed = await this.closedResources(membership);
     if (membership.role !== 'guest' && !closed) return capped('creator');
     const grants = await this.guestGrants(membership);
+    const readOnly = await this.readOnlyDatabaseIds(membership.workspaceId); // once, not per row (#1287's no-N+1 rule)
     const out = new Map<string, EffectiveRole | null>();
-    for (const d of databaseRows) out.set(d.id, await this.resolveDatabaseRole(membership, d, grants, closed));
+    for (const d of databaseRows) out.set(d.id, this.capWith(readOnly, d.id, await this.resolveHeldRole(membership, d, grants, closed)));
     return out;
   }
 
@@ -558,13 +559,14 @@ export class AccessService {
     const closed = await this.closedResources(membership);
     if (membership.role !== 'guest' && !closed) return capped('creator');
     const grants = await this.guestGrants(membership);
+    const readOnly = await this.readOnlyDatabaseIds(membership.workspaceId); // once, not per record (#1287's no-N+1 rule)
     const out = new Map<string, EffectiveRole | null>();
     for (const r of recordRows) {
-      let best = await this.resolveDatabaseRole(membership, { id: r.databaseId, spaceId: r.spaceId }, grants, closed);
+      let best = await this.resolveHeldRole(membership, { id: r.databaseId, spaceId: r.spaceId }, grants, closed);
       for (const grant of grants) {
         if (grant.recordId === r.id && (!best || ACCESS_RANK[grant.role] > ACCESS_RANK[best])) best = grant.role;
       }
-      out.set(r.id, await this.capReadOnly(membership.workspaceId, r.databaseId, best));
+      out.set(r.id, this.capWith(readOnly, r.databaseId, best));
     }
     return out;
   }
