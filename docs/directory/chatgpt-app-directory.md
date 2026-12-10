@@ -1,6 +1,6 @@
 # ChatGPT directory: submission (ticket #1413)
 
-Not submitted. OpenAI's current docs call directory entries **plugins** and have moved the old "app" submission flow into a plugin ZIP plus a dashboard. The ticket and December 2025 coverage say "app"; whether a separate classic app flow still exists is UNCONFIRMED. This file follows the current docs, so check the dashboard on the day.
+Not submitted. **This file deliberately follows OpenAI's current "plugin" documentation** (a decision recorded on the ticket): OpenAI's pages now call directory entries plugins and submit them as a plugin ZIP plus a dashboard. The ticket and December 2025 coverage say "app". The submission page (read 2026-12-10) mentions only a "previous submission form" whose existing plugin can be downloaded as a ZIP, and says ZIP packages with app references (`apps` / `.app.json`) cannot currently be submitted; it does not say whether a separate classic app flow still exists, and no other public page read does. That one point stays UNCONFIRMED: it can only be settled in the dashboard. Check the dashboard on the day.
 
 Sources: [plugin guidelines](https://developers.openai.com/apps-sdk/app-submission-guidelines), [submission checklist](https://developers.openai.com/apps-sdk/deploy/submission).
 
@@ -8,22 +8,22 @@ Sources: [plugin guidelines](https://developers.openai.com/apps-sdk/app-submissi
 
 | Requirement (paraphrased) | Status |
 |---|---|
-| Submitter is a verified individual or organization (OpenAI Platform Dashboard); owners submit, others need Apps Management Write | GAP: Ievgen to verify the organization |
+| Submitter is a verified individual or organization (OpenAI Platform Dashboard); owners submit, others need Apps Management Write | GAP: **Ievgen's step**, verify the organization |
 | Stable public HTTPS MCP URL | MET: `https://mcp.storyos.dev/mcp` |
 | OAuth: `authorizationUrl`, `tokenUrl`, `client.mode` (`provided`, `dcr` or `cimd`); API keys and fixed bearer tokens are not accepted for public submissions | MET with `dcr`: the authorization server advertises a registration endpoint. Personal access tokens are not offered to OpenAI |
-| Domain verification: serve the token OpenAI gives at `https://mcp.storyos.dev/.well-known/openai-apps-challenge` as plain text | GAP: not served today |
+| Domain verification: serve the token OpenAI gives at `https://mcp.storyos.dev/.well-known/openai-apps-challenge` as plain text | GAP: not served today. **Ievgen's step** to get the token from OpenAI; a small code or proxy change then serves it |
 | Tool annotations: `readOnlyHint`, `destructiveHint`, `openWorldHint` as explicit booleans on every tool; justifications no longer required | MET after PR #1719 is deployed |
 | Annotation semantics: `readOnlyHint` false for anything that changes state, queues work or sends; `destructiveHint` true for deletion, overwriting, cancellation, access revocation or irreversible sends, and being undoable does not justify false; `openWorldHint` false allowed for a bounded private workspace | MET: the table was built to the same definitions (updates that replace values are marked destructive; reads that only query are read-only; metered or provider-calling POSTs are not read-only) |
-| Each model-callable operation is its own tool; no generic executor for unexposed operations | MET as far as checked: no catch-all request tool. Not exhaustively audited: UNCONFIRMED |
-| Tool descriptions state purpose, limits, side effects, and match behavior; must not tell the model to call other plugins | UNCONFIRMED: not read through against this rule |
-| Privacy policy covering data categories, purposes, recipients, retention, user controls; no restricted data (PCI, PHI, government IDs, credentials) collected | GAP to check: URL exists, contents UNCONFIRMED. Note StoryOS stores credentials for connections a user sets up (for example Slack, social accounts); the policy should say how |
-| Support URL and terms URL, HTTPS, at most 1,024 characters each | MET for terms (`https://storyos.dev/legal/terms/`); support URL is a GAP (README gap 4) |
-| Reviewer credentials: a dedicated demo account with sample data, no MFA, no codes, no magic links | GAP: Pinewood reviewer workspace to build (README) |
-| Five positive test cases (description, prompt, tools triggered, expected behavior) run with the test account, three negative cases | Drafted below, NOT RUN |
-| Demo recording URL, reviewer-accessible | GAP |
+| Each model-callable operation is its own tool; no generic executor for unexposed operations | MET: all 219 listed tools were read on 2026-12-10; there is no catch-all request tool and none takes a free-form method or path |
+| Tool descriptions state purpose, limits, side effects, and match behavior; must not tell the model to call other plugins | MET after PR #1719: read through 2026-12-10, one description reworded (`run_skill`), guard test added. Long notes behind `get_started` scanned by pattern only |
+| Privacy policy covering data categories, purposes, recipients, retention, user controls; no restricted data (PCI, PHI, government IDs, credentials) collected | GAP: read 2026-12-10; no retention, no user controls, no restricted-data statement, partial recipients (README, "Privacy policy and terms checked"). StoryOS stores credentials for connections a user sets up (for example Slack, social accounts); the policy should say how |
+| Support URL and terms URL, HTTPS, at most 1,024 characters each | Terms URL `https://storyos.dev/legal/terms/` exists but is thin (README). Support: `hello@storyos.dev` (decided); the field wants a URL, so `mailto:` is not valid for an HTTPS-only field: UNCONFIRMED whether the dashboard accepts it; otherwise a support page is needed |
+| Reviewer credentials: a dedicated demo account with sample data, no MFA, no codes, no magic links | GAP: **Ievgen's step**, create the Pinewood reviewer workspace and account (README) |
+| Five positive test cases (description, prompt, tools triggered, expected behavior) run with the test account, three negative cases | Drafted below, NOT RUN against the hosted server (the tools named were all seen listed in the rig run) |
+| Demo recording URL, reviewer-accessible | GAP: **Ievgen's step** |
 | Commerce: physical goods only; no ads; suitable for ages 13 to 17 | NOT APPLICABLE: StoryOS sells nothing through the connector and shows no ads. Whether a business-workspace product is "suitable for 13 to 17" in OpenAI's review is UNCONFIRMED |
 | CSP and UI rules | NOT APPLICABLE: no UI widgets |
-| Logo and screenshots | Logo rules read (below); screenshot rules not on the pages read: UNCONFIRMED |
+| Logo and screenshots | Logo rules read (below) and met; the submission page states no screenshot requirement (read 2026-12-10), so none is required as far as published |
 
 Package notes from the checklist: the ZIP holds `plugin.json` (or `.codex-plugin/plugin.json`) and `mcp.json` (`.mcp.json`) and **must not contain secrets, `test_credentials` or `reviewer_instructions`** (the ZIP is rejected). Only one connected server per plugin. After approval OpenAI rescans the hosted server's tools daily; new tools stay held until approved.
 
@@ -35,15 +35,15 @@ Package notes from the checklist: the ZIP holds `plugin.json` (or `.codex-plugin
 | `displayName` | 30 | `StoryOS` (the guidelines say not to append "MCP" or "Plugin") |
 | `shortDescription` (subtitle) | 30 | `Your team's work, in chat` |
 | `longDescription` | 4,000 | see below |
-| `developerName` | 80 | to match the verified organization: Ievgen to fill |
-| `category` | from the dashboard list | closest to Productivity; list UNCONFIRMED |
+| `developerName` | 80 | to match the verified organization: **Ievgen's step** |
+| `category` | from the dashboard list | closest to Productivity (the page names "Productivity or Developer Tools" as examples). The full list is not public: UNCONFIRMED, only the dashboard shows it |
 | `websiteURL` | HTTPS | `https://storyos.dev` |
-| `supportURL` | HTTPS | to be decided |
+| `supportURL` | HTTPS | support address `hello@storyos.dev`; see the support note in the table above |
 | `privacyPolicyURL` | HTTPS | `https://storyos.dev/legal/privacy/` |
 | `termsOfServiceURL` | HTTPS | `https://storyos.dev/legal/terms/` |
 | `defaultPrompt` | up to 3, each at most 128, unique | prompts 1 to 3 below |
-| `logo` | PNG/JPEG/WebP/SVG, at most 5 MiB, square, at least 48x48 | `apps/web/public/brand/mark.svg` |
-| `brandColor` | `#RRGGBB`, at least 2:1 against white | Ievgen to give the brand hex; not invented here |
+| `logo` | PNG/JPEG/WebP/SVG, at most 5 MiB, square, at least 48x48 | `apps/web/public/icon-512.png` (512x512 PNG) or `apps/web/public/brand/mark.svg` (square SVG) |
+| `brandColor` | `#RRGGBB`, at least 2:1 against white | `#2F3B63`: the `--primary` token in the live site's stylesheet, <https://storyos.dev/_astro/license.B1tk2qLx.css>, read 2026-12-10 (`--primary:#2f3b63`; the gold `--brand-mark:#d4a017` is the logo accent and is too light against white). Contrast of `#2F3B63` on white is about 10.9:1 (WCAG relative-luminance formula, computed by hand). The hashed file name changes on each site build, so re-read it on the day |
 
 Descriptions must not compare to others, disparage, make unverifiable claims, or advertise pricing, trials or promotions. (So the long description below does not mention the free plan, unlike the Claude copy.)
 
@@ -87,5 +87,7 @@ Negative cases (a request the plugin should not fulfill):
 
 ## Two-line submit checklist
 
-1. Organization verified; PR #1719 deployed; reviewer account ready; domain-verification token served; Inspector table done; demo recording made.
+Ievgen's steps:
+
+1. Organization verified; PR #1719 deployed; reviewer account created; domain-verification token obtained and the file served; every-tool run repeated on the hosted server; demo recording made; privacy and terms gaps decided.
 2. Build the ZIP with the fields above (no secrets, no reviewer credentials), enter test cases and credentials in Review details, resolve automated findings, Submit for review, then Publish after approval.
