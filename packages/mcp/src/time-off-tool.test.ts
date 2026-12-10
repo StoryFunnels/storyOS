@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerTools } from './tools.js';
+import { TOOL_MIN_ROLE } from './role-gates.generated.js';
 import type { EffectiveScope } from './client.js';
 
 /**
@@ -25,11 +26,16 @@ const CALENDAR = {
   ],
 };
 
-function setup({ off = false, scope = 'write' as EffectiveScope['scope'] } = {}) {
+function setup({ off = false, scope = 'write' as EffectiveScope['scope'], role = 'member' as 'member' | 'admin', refusePatch = false } = {}) {
   const calls: Call[] = [];
   const answer = (method: string) => async (path: string, init: Omit<Call, 'method' | 'path'> = {}) => {
     calls.push({ method, path, ...init });
     if (path === '/api/v1/workspaces') return { data: [{ id: 'ws-1', name: 'JCM Developers', slug: 'jcm-developers' }] };
+    if (method === 'PATCH') {
+      return refusePatch
+        ? { error: { error: { code: 'forbidden', message: 'Requires admin role' } } }
+        : { data: { id: 'ws-1', name: 'JCM Developers', settings: init.body } };
+    }
     if (off) return { error: { error: { code: 'time_off_not_enabled', message: 'Time off is not turned on for this workspace' } } };
     if (method === 'GET') return { data: CALENDAR };
     if (method === 'DELETE') return { data: undefined };
@@ -40,11 +46,12 @@ function setup({ off = false, scope = 'write' as EffectiveScope['scope'] } = {})
   registerTools(
     { registerTool: (n: string, _c: unknown, h: (a: unknown) => Promise<ToolResult>) => handlers.set(n, h) } as unknown as McpServer,
     { client, baseUrl: '', token: '' } as never,
-    { scope, allowRunButton: true, role: 'member' },
+    { scope, allowRunButton: true, role },
   );
   const run = (args: Record<string, unknown>) => handlers.get('time_off')!({ workspace: 'JCM Developers', ...args });
   const sent = () => calls.filter((c) => c.path.includes('/time-off'));
-  return { handlers, run, sent };
+  const patches = () => calls.filter((c) => c.method === 'PATCH');
+  return { handlers, run, sent, patches };
 }
 const json = (r: ToolResult) => JSON.parse(r.content[0]!.text);
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -124,5 +131,42 @@ describe('time_off: who is offered it', () => {
   it('a write-scoped connection gets it; a read-scoped one does not (it writes your days)', () => {
     expect(setup().handlers.has('time_off')).toBe(true);
     expect(setup({ scope: 'read' }).handlers.has('time_off')).toBe(false);
+  });
+});
+
+/**
+ * Ticket #1422 — an admin switches Time off on or off from an AI in one call: `update_workspace` with `time_off`. Not an action on
+ * time_off itself: a tool's role gate is derived from every route its block calls (#1081), so a PATCH /workspaces inside time_off
+ * would make the whole tool admin-only and take list and mark away from members.
+ */
+describe('switching Time off on or off from an AI (ticket #1422)', () => {
+  const update = (h: Map<string, (a: unknown) => Promise<ToolResult>>, args: Record<string, unknown>) =>
+    h.get('update_workspace')!({ workspace: 'JCM Developers', ...args });
+
+  it('an admin turns it on, then off, with one update_workspace call each that sends only the switch', async () => {
+    const { handlers, patches } = setup({ role: 'admin', scope: 'admin' });
+    const on = await update(handlers, { time_off: true });
+    expect(on.isError).toBeFalsy();
+    expect(json(on).settings).toEqual({ time_off: true });
+    expect(json(on).next).toMatch(/Time off/);
+    await update(handlers, { time_off: false });
+    expect(patches().map((c) => [c.path, c.params?.path, c.body])).toEqual([
+      ['/api/v1/workspaces/{ws}', { ws: 'ws-1' }, { time_off: true }],
+      ['/api/v1/workspaces/{ws}', { ws: 'ws-1' }, { time_off: false }],
+    ]);
+  });
+
+  it("the API's refusal comes back as an error result, and nothing else is sent", async () => {
+    const { handlers, patches } = setup({ role: 'admin', scope: 'admin', refusePatch: true });
+    const res = await update(handlers, { time_off: true });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]!.text).toBe('Error: Requires admin role');
+    expect(patches()).toHaveLength(1);
+  });
+
+  it('time_off stays a member tool and says where the switch is; update_workspace stays an admin one', () => {
+    expect(TOOL_MIN_ROLE['time_off']).toBe('member');
+    expect(TOOL_MIN_ROLE['update_workspace']).toBe('admin');
+    expect(setup().handlers.has('update_workspace')).toBe(false);
   });
 });
