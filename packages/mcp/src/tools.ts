@@ -7,6 +7,7 @@ import { TOOL_MIN_ROLE } from './role-gates.generated.js';
 import { unwrap, uploadAttachment } from './client.js';
 import { SCHEMA_VERSION_NOTICE } from './schema-version.js';
 import { INTERNAL_TOOLS } from './tool-profiles.js';
+import { annotationsFor } from './tool-annotations.js';
 // Subpath, not the barrel: markdown/icons are zod-free, and pulling the whole
 // schemas index into this ESM bundle inlines a CJS require('zod') that throws
 // at boot.
@@ -1222,6 +1223,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     const sdkInputSchema = keys.length ? z.object(shape as z.ZodRawShape).catchall(z.unknown()) : shape;
     // ticket #1262: the listed description is a short lead + pointer; the full text goes to get_started (only where get_started is offered).
     const { short, ...listed } = config as { short?: string } & Record<string, unknown>;
+    // ticket #1413: every tool is registered with its annotations, from the one table (tool-annotations.ts), here and nowhere else.
+    listed.annotations = annotationsFor(name, typeof listed.title === 'string' ? listed.title : name);
     const full = typeof listed.description === 'string' ? listed.description : '';
     const canPoint = !effective.wholeDescriptions && (!effective.onlyTools || effective.onlyTools.has('get_started'));
     const lead = canPoint && full ? (short ?? shortenDescription(full)) : null;
@@ -3609,7 +3612,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
   reg(
     'undo_batch_update',
     {
-      title: 'Undo a batch update (#653)',
+      title: 'Undo a batch update',
       description:
         "Revert a prior update_records call using the `restorable` list from ITS response — pass that array back verbatim. Restores each record to its exact pre-edit snapshot; a record edited again since the batch runs restores to the WRONG point in time only if you reuse a stale restorable list, so use the one from the call you actually want to undo.",
       inputSchema: {
@@ -3642,7 +3645,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
   reg(
     'enqueue_bulk_record_job',
     {
-      title: 'Enqueue a durable bulk record job (#694)',
+      title: 'Enqueue a durable bulk record job',
       description:
         'For a selection bigger than update_records/delete_records can take in one call (over 5000 ids): runs as a durable, chunked, resumable background job instead of one request. Returns immediately with a job id — poll get_bulk_record_job with it to see progress. Prefer update_records/delete_records for anything under 5000 ids; they answer in one call.',
       inputSchema: {
@@ -3676,7 +3679,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
   reg(
     'get_bulk_record_job',
     {
-      title: 'Poll a bulk record job (#694)',
+      title: 'Poll a bulk record job',
       description:
         'Status and progress for a job from enqueue_bulk_record_job — total/processed/succeeded, any per-record failures, and (for an update job) the restorable list for undo_batch_update once it settles.',
       inputSchema: {
@@ -7171,7 +7174,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
   reg(
     'list_slack_subscriptions',
     {
-      title: 'List Slack channel subscriptions (admin, read-only)',
+      title: 'List Slack channel subscriptions',
       description: 'Slack channel subscriptions (read-only).',
       inputSchema: { workspace: z.string() },
     },
