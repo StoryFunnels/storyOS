@@ -21,7 +21,7 @@ import { AdvancedSection, SettingsBox, SettingsPageBody, SettingsPageHeader, Set
 import { useSession } from '@/lib/auth-client';
 import { useDateFormat } from '@/lib/preferences';
 import { inviteRowModel, invitationsSummary, sortInvites } from '@/lib/invite-state';
-import { MEMBERS_COPY, ROLE_DESCRIPTIONS } from '@/lib/members-copy';
+import { MEMBERS_COPY, ROLE_DESCRIPTIONS, showsRoleMenu } from '@/lib/members-copy';
 import { confirmRemoveMember, confirmRevokeInvite, confirmRoleChange, type WorkspaceRole } from '@/lib/settings-confirmations';
 import { Label } from '@/components/ui/label';
 import { FreeGuestTip } from '@/components/free-guest-tip';
@@ -183,9 +183,10 @@ function MembersPageContent() {
                   {member.user.id === myUserId && <span className="font-normal text-muted"> · you</span>}
                 </>
               }
-              description={member.user.email}
+              description={<span className="block truncate">{member.user.email}</span>}
+              inlineControls
             >
-              {isAdmin ? (
+              {showsRoleMenu(isAdmin, member.user.id, myUserId) ? (
                 <RoleMenu
                   role={member.role}
                   name={member.user.name}
