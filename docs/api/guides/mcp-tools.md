@@ -228,6 +228,14 @@ them, or change a role or a permission.** That is a decision, not a gap: those a
 `list_grants` is the one to reach for when somebody reports that a database is missing for them and
 present for you — a grant, or its absence, is usually the answer.
 
+## What each tool declares: annotations
+
+Every tool carries MCP annotations: a human `title`, `readOnlyHint`, `destructiveHint`, `openWorldHint`, and
+`idempotentHint` where it is true. Clients use them to decide what to run without asking, and Claude's and ChatGPT's
+directories require them. The full per-tool table is [MCP tool annotations](mcp-tool-annotations.md); it is generated from
+the one table in `packages/mcp/src/tool-annotations.ts`, and a test checks that table against what each tool's code calls
+(a read-only tool cannot issue a write request). A new tool without an entry fails that test.
+
 ## What to do when a tool is missing
 
 Two different causes, and they need different fixes:
