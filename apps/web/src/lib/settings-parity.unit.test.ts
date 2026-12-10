@@ -281,7 +281,7 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/integrations/delegate-agent/page.tsx": { button: 1, link: 1 },
   "app/w/[ws]/settings/integrations/github/page.tsx": { button: 5, link: 1, field: 3, choice: 3, switch: 4, disclosure: 1 }, // ticket #1285: the review settings sit in the shared AdvancedSection; ticket #1348: their three native selects are MenuSelects
   "app/w/[ws]/settings/integrations/google-calendar/page.tsx": { button: 8, link: 1, field: 2, nativeSelect: 8, confirm: 1 },
-  "app/w/[ws]/settings/integrations/linear/page.tsx": { button: 4, field: 2, choice: 1, switch: 2, confirm: 1 }, // ticket #1348: How often is a MenuSelect
+  "app/w/[ws]/settings/integrations/linear/page.tsx": { button: 5, field: 2, choice: 1, switch: 2, confirm: 2 }, // ticket #1424: + the per-team Hand to StoryOS button and its confirm. ticket #1348: How often is a MenuSelect
   "app/w/[ws]/settings/integrations/page.tsx": { link: 4 }, // ticket #1285: the Add-row Connect is the link itself (was a Button inside a Link)
   "app/w/[ws]/settings/integrations/shopify/page.tsx": { button: 6, field: 1, choice: 1 }, // ticket #1348: the Space picker is a MenuSelect
   "app/w/[ws]/settings/integrations/slack/page.tsx": { button: 1, link: 1, field: 3, choice: 1 },

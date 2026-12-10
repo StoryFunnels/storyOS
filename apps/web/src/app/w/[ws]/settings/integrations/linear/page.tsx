@@ -7,6 +7,7 @@ import { AlertTriangle, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, apiErrorMessage } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { SetupDisclosure } from '@/components/settings/setup-disclosure';
 import { IntegrationSetupGuide } from '@/components/integration-setup-guide';
 import { Input } from '@/components/ui/input';
@@ -495,7 +496,7 @@ export default function LinearIntegrationPage() {
         <p className="mb-3 text-body text-ink-secondary">
           Each team is either mirrored from Linear or owned by StoryOS. Handing a team to StoryOS reads it from Linear one last time.
         </p>
-        {ownership.data && ownership.data.length === 0 && <p className="text-body text-muted">No Linear teams yet. Import first.</p>}
+        {ownership.data && ownership.data.length === 0 && <EmptyState variant="list" title="No Linear teams yet. Import first." />}
         <div className="flex flex-col gap-3" data-testid="linear-ownership">
           {(ownership.data ?? []).map((t) => {
             const outcome = cutoverOutcome(t);
