@@ -5438,6 +5438,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/time-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Time off calendar: the people on it and their bookings in a window of days */
+        get: operations["TimeOffController_calendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark my own time off: a vacation (a range of days) or a swap (days off, each worked back on another day) */
+        post: operations["TimeOffController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/bookings/{booking}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the days of one of my own bookings */
+        put: operations["TimeOffController_replace"];
+        post?: never;
+        /** Remove one of my own bookings */
+        delete: operations["TimeOffController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/overview": {
         parameters: {
             query?: never;
@@ -5604,58 +5656,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/time-off": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Time off calendar: the people on it and their bookings in a window of days */
-        get: operations["TimeOffController_calendar"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/time-off/bookings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mark my own time off: a vacation (a range of days) or a swap (days off, each worked back on another day) */
-        post: operations["TimeOffController_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/time-off/bookings/{booking}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Change the days of one of my own bookings */
-        put: operations["TimeOffController_replace"];
-        post?: never;
-        /** Remove one of my own bookings */
-        delete: operations["TimeOffController_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8262,6 +8262,20 @@ export interface components {
             /** @enum {boolean} */
             confirm: true;
         };
+        TimeOffBookingDto: {
+            /** @enum {string} */
+            kind: "vacation" | "swap";
+            /** Format: date */
+            start?: string;
+            /** Format: date */
+            end?: string;
+            pairs?: {
+                /** Format: date */
+                off: string;
+                /** Format: date */
+                work: string;
+            }[];
+        };
         ReviewSubmissionDto: {
             /** @enum {string} */
             action: "approve" | "reject";
@@ -8287,20 +8301,6 @@ export interface components {
         };
         AdminClearEntitlementOverrideDto: {
             reason: string;
-        };
-        TimeOffBookingDto: {
-            /** @enum {string} */
-            kind: "vacation" | "swap";
-            /** Format: date */
-            start?: string;
-            /** Format: date */
-            end?: string;
-            pairs?: {
-                /** Format: date */
-                off: string;
-                /** Format: date */
-                work: string;
-            }[];
         };
     };
     responses: never;
@@ -16689,6 +16689,90 @@ export interface operations {
             };
         };
     };
+    TimeOffController_calendar: {
+        parameters: {
+            query: {
+                year: number;
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeOffBookingDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeOffBookingDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminController_getOverview: {
         parameters: {
             query?: never;
@@ -16907,90 +16991,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    TimeOffController_calendar: {
-        parameters: {
-            query: {
-                year: number;
-                from: string;
-                to: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    TimeOffController_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TimeOffBookingDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    TimeOffController_replace: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                booking: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TimeOffBookingDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    TimeOffController_remove: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                booking: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            204: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -370,4 +370,5 @@ export const FANOUT_CONSUMERS: Record<string, FanoutEntry> = {
   'billing/trial-reminders.service.ts': { verdict: 'none', why: 'trial reminder timer, not caused by an agent write' },
   'runners/runner-sweeper.service.ts': { verdict: 'none', why: 'Runner liveness sweep' },
   'members/members-projection.subscriber.ts': { verdict: 'none', why: 'membership events, not record writes; projects into the Members database' },
+  'time-off/time-off-projection.subscriber.ts': { verdict: 'none', why: 'the Time off switch and membership events, not record writes; projects time_off_bookings into the read-only Time off database (ticket #1421)' },
 };

@@ -8,6 +8,7 @@ import { memberships, spaces, workspaces } from '../db/schema';
 import { redactSecrets } from '../common/redact-secrets';
 import { EntitlementsService } from '../billing/entitlements.service';
 import { MembershipEventsService } from '../events/membership-events.service';
+import { WorkspaceEventsService } from '../events/workspace-events.service';
 
 /** Strip integration secrets from `settings` before a workspace leaves the API (MN-144). */
 function serialize<T extends { settings?: unknown }>(w: T): T {
@@ -20,6 +21,7 @@ export class WorkspacesService {
     @Inject(DB) private readonly db: Db,
     private readonly entitlements: EntitlementsService,
     private readonly membershipEvents: MembershipEventsService,
+    private readonly workspaceEvents: WorkspaceEventsService,
   ) {}
 
   private async uniqueSlug(base: string): Promise<string> {
@@ -153,6 +155,8 @@ export class WorkspacesService {
       .set(set)
       .where(eq(workspaces.id, id))
       .returning();
+    // Ticket #1421 — after the write: the Time off projection reads the switch back, so it must already be stored.
+    if (time_off !== undefined) this.workspaceEvents.emit({ type: 'time_off_switched', workspaceId: id });
     return serialize(ws!);
   }
 

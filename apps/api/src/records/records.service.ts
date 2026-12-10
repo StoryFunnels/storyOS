@@ -2628,6 +2628,8 @@ export class RecordsService implements OnModuleInit {
     links: Record<string, Array<string | number>>,
     /** #1070 — the caller; omitted by internal/system writers. See linkableTargets. */
     membership?: Membership,
+    /** Ticket #1421 — who writes: a link into a read-only system database must come from its own writer (assertSystemWriter). */
+    actorId: string | null = membership?.userId ?? null,
   ): Promise<LinkPlan[]> {
     const plans: LinkPlan[] = [];
     for (const [apiName, raw] of Object.entries(links)) {
@@ -2652,6 +2654,9 @@ export class RecordsService implements OnModuleInit {
       }
       const side = config.side;
       const targetDatabaseId = side === 'a' ? relation.databaseBId : relation.databaseAId;
+      // Ticket #1421 — nobody but its own writer moves links into or out of a read-only system database (the Members "Time off"
+      // field): not a person, and not a public form, an import or a source writing with no membership.
+      await this.access.assertSystemWriter([relation.databaseAId, relation.databaseBId], actorId);
 
       // Ids and public numbers both allowed; numbers are the friendly form. A JSON
       // payload (e.g. from create_record, where relations are written inline with
@@ -2890,7 +2895,7 @@ export class RecordsService implements OnModuleInit {
         const resolved = await this.resolveUserInputs(workspaceId, defs, { [apiName]: value }, actorId);
         const checked = validateRecordValues(defs, resolved, { relations: 'collect' });
         if (checked.issues.length > 0) continue;
-        if (checked.links) await this.planLinks(databaseId, defs, checked.links, membership);
+        if (checked.links) await this.planLinks(databaseId, defs, checked.links, membership, actorId);
         kept[apiName] = value;
       } catch {
         // refused: leave this field to its usual default
@@ -3480,6 +3485,7 @@ export class RecordsService implements OnModuleInit {
     }
     const agentId = options.agentId;
     const agentName = options.agentName;
+    await this.access.assertSystemWriter([databaseId], actorId); // ticket #1421: a read-only system database is written by its writer alone
     for (const input of inputs) {
       await this.assertNotRuntimeOwned(databaseId, Object.keys(input));
       await this.assertAgentSettingsWritable(databaseId, Object.keys(input), source, input);
@@ -3515,7 +3521,7 @@ export class RecordsService implements OnModuleInit {
     );
     // Resolved up front: an unknown target must fail before any record is inserted.
     const linkPlans = await Promise.all(
-      validated.map((v) => (v.links ? this.planLinks(databaseId, defs, v.links, options.membership) : Promise.resolve([]))),
+      validated.map((v) => (v.links ? this.planLinks(databaseId, defs, v.links, options.membership, actorId) : Promise.resolve([]))),
     );
     // ticket #1401 — creating a trigger bound to an agent (or an agent that takes a trigger over) needs that agent managed.
     for (const plans of linkPlans) await this.assertAgentLinkPlansManaged(workspaceId, databaseId, plans, actorId);
@@ -3787,6 +3793,7 @@ export class RecordsService implements OnModuleInit {
     // granted a different database in the space, or a member without a grant on a restricted one) hears "Database not found", exactly
     // what the same request against a database id that does not exist says. "Record not found" here confirmed the record exists.
     if (effective === null && (await this.access.effectiveForDatabase(membership, database)) === null) throw new NotFoundException('Database not found');
+    if (effective !== null) await this.access.assertNotReadOnly(membership, databaseId, min); // ticket #1421: say why, in words
     this.access.assertRank(effective, min, 'Record');
   }
 
@@ -3890,6 +3897,7 @@ export class RecordsService implements OnModuleInit {
   ): Promise<ProjectedRecord> {
     await assertDatabaseInWorkspace(this.db, workspaceId, databaseId); // #1029
     await this.assertMayManageAgentRecords(workspaceId, databaseId, [recordId], actorId); // ticket #1389
+    await this.access.assertSystemWriter([databaseId], actorId); // ticket #1421: a read-only system database is written by its writer alone
     await this.assertNotRuntimeOwned(databaseId, Object.keys(input));
     await this.assertAgentSettingsWritable(databaseId, Object.keys(input), source, input, true);
     await this.assertTriggerConditionWritable(databaseId, input, actorId, async () => {
@@ -3920,7 +3928,7 @@ export class RecordsService implements OnModuleInit {
       }
     }
     // MN-080: resolved before the transaction — a bad target must not half-apply.
-    const linkPlans = validated.links ? await this.planLinks(databaseId, defs, validated.links, membership) : [];
+    const linkPlans = validated.links ? await this.planLinks(databaseId, defs, validated.links, membership, actorId) : [];
     await this.assertAgentLinkPlansManaged(workspaceId, databaseId, linkPlans, actorId); // ticket #1401
     // #31: resolved OUTSIDE the transaction — a plan lookup must not hold a row
     // lock, and it cannot change mid-write. 0 ⇒ capture nothing (no plan is 0 since ticket #1385; Free is 14).

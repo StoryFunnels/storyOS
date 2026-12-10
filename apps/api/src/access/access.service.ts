@@ -12,6 +12,8 @@ import { accessGrants, databases, memberships, records, spaces, views } from '..
 import { notDeleted } from '../db/soft-delete';
 import type { Membership } from '../workspaces/workspace-access.guard';
 import { BOUNDARY_REFUSAL } from './resource-scope';
+import { READ_ONLY_SYSTEM_KEYS, READ_ONLY_SYSTEM_REFUSAL, READ_ONLY_SYSTEM_WRITERS } from '../common/system-databases';
+import type { SystemDatabaseKey } from '../common/system-databases';
 import { forgetForRequest, memoizeForRequest } from './request-memo';
 
 /** Ticket #1173 — the one sentence every refusal to place a database in a personal space carries. */
@@ -137,6 +139,64 @@ export class AccessService {
     );
   }
 
+  /** Ticket #1421 — the workspace's READ-ONLY system databases (`READ_ONLY_SYSTEM_KEYS`, live or trashed), once per request. */
+  private readOnlyDatabaseIds(workspaceId: string): Promise<Set<string>> {
+    return memoizeForRequest(`rosysdb:${workspaceId}`, async () =>
+      new Set(
+        (
+          await this.db.query.databases.findMany({
+            where: and(eq(databases.workspaceId, workspaceId), eq(databases.isSystem, true), inArray(databases.systemKey, [...READ_ONLY_SYSTEM_KEYS])),
+            columns: { id: true },
+          })
+        ).map((d) => d.id),
+      ),
+    );
+  }
+
+  /**
+   * Ticket #1421 — a PERSON's role on a read-only system database is at most commenter (read and comment, never write), whatever
+   * their workspace role or grants say: an admin included. Its owning service writes without a membership, so this never touches it.
+   * Applied wherever a database or record role is resolved (`resolveDatabaseRole` and the batched fast paths), so `my_access`, every
+   * write check and the web's edit affordances all read the same answer. null (no access) stays null.
+   */
+  private async capReadOnly(workspaceId: string, databaseId: string, role: EffectiveRole | null): Promise<EffectiveRole | null> {
+    return this.capWith(await this.readOnlyDatabaseIds(workspaceId), databaseId, role);
+  }
+
+  private capWith(readOnly: Set<string>, databaseId: string, role: EffectiveRole | null): EffectiveRole | null {
+    if (role === null || ACCESS_RANK[role] <= ACCESS_RANK.commenter) return role;
+    return readOnly.has(databaseId) ? 'commenter' : role;
+  }
+
+  /**
+   * Ticket #1421 — the data-layer half: a record, link or relation write that touches a read-only system database must come from
+   * that database's own writer (`READ_ONLY_SYSTEM_WRITERS`), whoever is asking. Called by the write funnels themselves
+   * (`RecordsService.createBatch`/`update`/`planLinks`, `RelationsService.create` and its link routes), so the paths that never ask
+   * a role — a public form (actor null), an import, a copy, a calendar or GitHub mirror, a source — are refused too. The key of a
+   * database never changes, so it is looked up once per request.
+   */
+  async assertSystemWriter(databaseIds: readonly string[], actorId: string | null): Promise<void> {
+    for (const id of new Set(databaseIds)) {
+      const key = await memoizeForRequest(`syskey:${id}`, async () => {
+        const row = await this.db.query.databases.findFirst({ where: eq(databases.id, id), columns: { isSystem: true, systemKey: true } });
+        return row?.isSystem ? (row.systemKey as SystemDatabaseKey | null) : null;
+      });
+      const writer = key ? READ_ONLY_SYSTEM_WRITERS[key] : undefined;
+      if (writer && actorId !== writer) throw new ForbiddenException(READ_ONLY_SYSTEM_REFUSAL);
+    }
+  }
+
+  /**
+   * Ticket #1421 — the refusal in words, for a write a read-only system database would otherwise answer with "Requires contributor
+   * access" (which reads as "ask an admin for more", when nobody can write it). Called before `assertRank` by the two write gates.
+   */
+  async assertNotReadOnly(membership: Membership, databaseId: string, min: EffectiveRole): Promise<void> {
+    if (ACCESS_RANK[min] > ACCESS_RANK.commenter && (await this.readOnlyDatabaseIds(membership.workspaceId)).has(databaseId)) {
+      throw new ForbiddenException(READ_ONLY_SYSTEM_REFUSAL);
+    }
+  }
+
+
   /**
    * ADR-0018 — is anything closed to THIS caller? An admin: never. A guest: always (everything is closed to a guest unless a
    * grant opens it). A member: only in a workspace that has restricted something. The one predicate that replaces the literal
@@ -155,6 +215,16 @@ export class AccessService {
    * A guest is the same function with "open" never true.
    */
   private async resolveDatabaseRole(
+    membership: Membership,
+    database: { id: string; spaceId: string },
+    grants?: Array<typeof accessGrants.$inferSelect>,
+    closed?: Awaited<ReturnType<AccessService['closedResources']>>,
+  ): Promise<EffectiveRole | null> {
+    return this.capReadOnly(membership.workspaceId, database.id, await this.resolveHeldRole(membership, database, grants, closed));
+  }
+
+  /** `resolveDatabaseRole` before the read-only cap: what the caller's role and grants give them. */
+  private async resolveHeldRole(
     membership: Membership,
     database: { id: string; spaceId: string },
     grants?: Array<typeof accessGrants.$inferSelect>,
@@ -422,12 +492,17 @@ export class AccessService {
     membership: Membership,
     databaseRows: ReadonlyArray<{ id: string; spaceId: string }>,
   ): Promise<Map<string, EffectiveRole | null>> {
-    if (membership.role === 'admin') return new Map(databaseRows.map((d) => [d.id, 'admin' as const]));
+    const capped = async (role: EffectiveRole) => {
+      const readOnly = await this.readOnlyDatabaseIds(membership.workspaceId);
+      return new Map(databaseRows.map((d) => [d.id, this.capWith(readOnly, d.id, role)] as const));
+    };
+    if (membership.role === 'admin') return capped('admin');
     const closed = await this.closedResources(membership);
-    if (membership.role !== 'guest' && !closed) return new Map(databaseRows.map((d) => [d.id, 'creator' as const]));
+    if (membership.role !== 'guest' && !closed) return capped('creator');
     const grants = await this.guestGrants(membership);
+    const readOnly = await this.readOnlyDatabaseIds(membership.workspaceId); // once, not per row (#1287's no-N+1 rule)
     const out = new Map<string, EffectiveRole | null>();
-    for (const d of databaseRows) out.set(d.id, await this.resolveDatabaseRole(membership, d, grants, closed));
+    for (const d of databaseRows) out.set(d.id, this.capWith(readOnly, d.id, await this.resolveHeldRole(membership, d, grants, closed)));
     return out;
   }
 
@@ -456,7 +531,7 @@ export class AccessService {
         best = grant.role;
       }
     }
-    return best;
+    return this.capReadOnly(membership.workspaceId, record.databaseId, best); // ticket #1421: a record grant does not lift the cap
   }
 
   /**
@@ -476,17 +551,22 @@ export class AccessService {
     membership: Membership,
     recordRows: ReadonlyArray<{ id: string; databaseId: string; spaceId: string }>,
   ): Promise<Map<string, EffectiveRole | null>> {
-    if (membership.role === 'admin') return new Map(recordRows.map((r) => [r.id, 'admin' as const]));
+    const capped = async (role: EffectiveRole) => {
+      const readOnly = await this.readOnlyDatabaseIds(membership.workspaceId);
+      return new Map(recordRows.map((r) => [r.id, this.capWith(readOnly, r.databaseId, role)] as const));
+    };
+    if (membership.role === 'admin') return capped('admin');
     const closed = await this.closedResources(membership);
-    if (membership.role !== 'guest' && !closed) return new Map(recordRows.map((r) => [r.id, 'creator' as const]));
+    if (membership.role !== 'guest' && !closed) return capped('creator');
     const grants = await this.guestGrants(membership);
+    const readOnly = await this.readOnlyDatabaseIds(membership.workspaceId); // once, not per record (#1287's no-N+1 rule)
     const out = new Map<string, EffectiveRole | null>();
     for (const r of recordRows) {
-      let best = await this.resolveDatabaseRole(membership, { id: r.databaseId, spaceId: r.spaceId }, grants, closed);
+      let best = await this.resolveHeldRole(membership, { id: r.databaseId, spaceId: r.spaceId }, grants, closed);
       for (const grant of grants) {
         if (grant.recordId === r.id && (!best || ACCESS_RANK[grant.role] > ACCESS_RANK[best])) best = grant.role;
       }
-      out.set(r.id, best);
+      out.set(r.id, this.capWith(readOnly, r.databaseId, best));
     }
     return out;
   }
