@@ -177,6 +177,28 @@ export async function recordLinearOwnershipEvent(
 }
 
 /**
+ * Ticket #1424 - a cutover whose final read did not complete. Same shape as `recordLinearOwnershipEvent`, but the owner did NOT change
+ * (`from` is the owner it still has): an audit log that only ever showed the switches that worked could not answer "why is this team
+ * still on Linear". The payload carries the reason (a count or a rate limit), never a record, a title or a credential.
+ */
+export async function recordLinearOwnershipFailure(
+  db: Db | Tx,
+  event: { workspaceId: string; teamKey: string; to: 'linear' | 'storyos'; spaceId?: string | null; error: string },
+): Promise<void> {
+  const actor = currentActor();
+  await db.insert(activityEvents).values({
+    workspaceId: event.workspaceId,
+    recordId: null,
+    actorId: actor?.userId ?? null,
+    type: 'linear_ownership.failed',
+    payload: { object: { kind: 'linear_team', id: event.teamKey, name: `Linear team ${event.teamKey}` }, from: 'linear', to: event.to, space_id: event.spaceId ?? null, error: event.error },
+    source: actor?.source ?? null,
+    agentId: actor?.agentId ?? null,
+    agentName: actor?.agentName ?? null,
+  });
+}
+
+/**
  * Ticket #1390 - status write-back to Linear switched on or off for one team. Same table and attribution as `recordLinearOwnershipEvent`:
  * actor = the admin, the team key as the object. Names a team and a direction, never a record or a credential.
  */

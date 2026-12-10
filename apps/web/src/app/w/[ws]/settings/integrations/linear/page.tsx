@@ -38,6 +38,7 @@ import {
   type SyncStatus,
   type WriteBackStatus,
 } from '@/lib/linear-mirror';
+import { CUTOVER_DISCLOSURE, cutoverOutcome, cutoverShouldPoll, skippedNote, type OwnershipTeam } from '@/lib/linear-cutover';
 
 interface LinearConfig {
   team_keys: string[];
@@ -205,6 +206,31 @@ export default function LinearIntegrationPage() {
       else setStartedAt(r.pressed);
       await qc.invalidateQueries({ queryKey: ['linear-config', ws] });
     },
+  });
+
+  /**
+   * Ticket #1424: who owns each team, and how its cutover job is going. The switch only STARTS the job (202); the page reads the
+   * status, which is why a large team never makes it wait on a request, and why a failure is shown here and not lost.
+   */
+  const ownership = useQuery({
+    queryKey: ['linear-ownership', ws],
+    queryFn: async () => {
+      const { data, error } = await api.GET('/api/v1/workspaces/{ws}/linear/ownership', { params: { path: { ws } } } as never);
+      if (error) throw error;
+      return (data as unknown as { data: OwnershipTeam[] }).data;
+    },
+    refetchInterval: (query) => (cutoverShouldPoll(query.state.data) ? 3000 : false),
+  });
+  const handToStoryOS = useMutation({
+    mutationFn: async (teamKey: string) => {
+      const { error } = await api.PUT('/api/v1/workspaces/{ws}/integrations/linear/teams/{key}/ownership', {
+        params: { path: { ws, key: teamKey } },
+        body: { owner: 'storyos' },
+      } as never);
+      if (error) throw error;
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['linear-ownership', ws] }),
+    onError: (e) => toast.error(apiErrorMessage(e, 'Could not start the switch')),
   });
 
   const cfg = config.data;
@@ -463,6 +489,59 @@ export default function LinearIntegrationPage() {
             ? `Re-syncs every ${intervalWords(interval)}, as the person who switched it on. If it stops succeeding you will be notified once, and this page will say so.`
             : 'Off. The mirror only changes when you press Import.'}
         </p>
+      </Section>
+
+      <Section title="Ownership">
+        <p className="mb-3 text-body text-ink-secondary">
+          Each team is either mirrored from Linear or owned by StoryOS. Handing a team to StoryOS reads it from Linear one last time.
+        </p>
+        {ownership.data && ownership.data.length === 0 && <p className="text-body text-muted">No Linear teams yet. Import first.</p>}
+        <div className="flex flex-col gap-3" data-testid="linear-ownership">
+          {(ownership.data ?? []).map((t) => {
+            const outcome = cutoverOutcome(t);
+            const going = outcome.kind === 'running';
+            return (
+              <div key={t.team_key} className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-border-default p-3" data-testid={`linear-ownership-${t.team_key}`}>
+                <div className="flex items-center gap-3">
+                  <span className="text-body font-semibold text-ink">{t.team_key}</span>
+                  <span className="text-body text-ink-secondary">{t.owner === 'storyos' ? 'Owned by StoryOS' : 'Mirrored from Linear'}</span>
+                  {t.owner === 'linear' && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="ml-auto"
+                      disabled={going || handToStoryOS.isPending || isRunning}
+                      onClick={async () => {
+                        const ok = await confirm({ title: `Hand ${t.team_key} to StoryOS?`, message: CUTOVER_DISCLOSURE, confirmLabel: 'Hand to StoryOS' });
+                        if (ok) handToStoryOS.mutate(t.team_key);
+                      }}
+                    >
+                      {going ? 'Switching…' : 'Hand to StoryOS'}
+                    </Button>
+                  )}
+                </div>
+                {outcome.kind === 'running' && (
+                  <div role="status" data-testid={`linear-cutover-running-${t.team_key}`} className="text-body text-ink-secondary">
+                    <p>{outcome.line} You can leave this page.</p>
+                    {outcome.percent !== null && (
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-hover" aria-hidden>
+                        <div className="h-full bg-ink" style={{ width: `${outcome.percent}%` }} />
+                      </div>
+                    )}
+                  </div>
+                )}
+                {outcome.kind === 'failed' && (
+                  <div data-testid={`linear-cutover-failed-${t.team_key}`}>
+                    <Problem>{outcome.message}</Problem>
+                  </div>
+                )}
+                {outcome.kind === 'done' && skippedNote(outcome.skipped, outcome.skippedCount) && (
+                  <p className="text-label text-ink-secondary">{skippedNote(outcome.skipped, outcome.skippedCount)}</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </Section>
 
       <Section title="Write-back">

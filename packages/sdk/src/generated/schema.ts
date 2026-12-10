@@ -2787,7 +2787,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Cutover: set who owns a Linear team's records (linear = mirrored, storyos = cut over). Admin only; logged in the audit log. */
+        /** Cutover: set who owns a Linear team's records (linear = mirrored, storyos = cut over). Admin only; logged in the audit log. `storyos` answers 202 at once and the final read of the team goes on in the background: follow it with `GET .../linear/ownership` (`cutover.state`: running, then done with the team's owner `storyos` and `cut_over_at`, or failed with `cutover.error` and the owner still `linear`). 409 while a sync or another cutover is running. `linear` (hand it back) answers 200 with the result. */
         put: operations["LinearIntegrationsController_setOwnership"];
         post?: never;
         delete?: never;
@@ -12762,7 +12762,8 @@ export interface operations {
             };
         };
         responses: {
-            200: {
+            /** @description owner storyos: the final read holds the run lock and is going on in the background (`cutover.state` running). */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

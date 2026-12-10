@@ -123,6 +123,8 @@ const PHRASES: Record<string, PhraseFn> = {
   // Ticket #1370 - the cutover switch: which way, and for which Linear team (the object's id is the team key).
   'linear_ownership.changed': (p) =>
     sentence(p.to === 'storyos' ? 'Handed ownership to StoryOS for the Linear team' : 'Gave ownership back to Linear for the Linear team', { name: str(asRecord(p.object).id) }),
+  // Ticket #1424 - a cutover whose final read did not complete: the owner did NOT change.
+  'linear_ownership.failed': (p) => sentence('The switch to StoryOS did not complete (still owned by Linear) for the Linear team', { name: str(asRecord(p.object).id) }),
   // Ticket #1390 - status write-back to Linear, per team (the object's id is the team key).
   'linear_status_write_back.changed': (p) =>
     sentence(p.enabled === true ? 'Turned on writing status changes to Linear for the team' : 'Turned off writing status changes to Linear for the team', { name: str(asRecord(p.object).id) }),

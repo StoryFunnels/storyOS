@@ -38,9 +38,9 @@ import { openFields, sealFields, SEALED_SETTING_FIELDS } from '../common/setting
 import { AccessService } from '../access/access.service';
 import { ImportHistoryService } from '../migration-framework/import-history.service';
 import { DEFAULT_COUNTER_HEADROOM, MAX_COUNTER_HEADROOM, statusWriteBack, storyosOwnedKeys, teamOwnership } from './linear-ownership';
-import type { TeamOwnershipEntry, TeamStatusWriteBackEntry } from './linear-ownership';
+import type { TeamCutoverJob, TeamOwnershipEntry, TeamStatusWriteBackEntry } from './linear-ownership';
 import { statusPushCounts, statusPushFailures } from './linear-status-pushes';
-import { recordLinearOwnershipEvent, recordLinearStatusWriteBackEvent } from '../activity/structural-events';
+import { recordLinearOwnershipEvent, recordLinearOwnershipFailure, recordLinearStatusWriteBackEvent } from '../activity/structural-events';
 import { linearDay, linearIssueNumber, linearTime, MemberMatcher, stateHistoryRows } from './linear-import-support';
 import type { LinearHistoryEntry, LinearPerson } from './linear-import-support';
 import {
@@ -97,6 +97,8 @@ export interface LinearTeamComplete extends LinearTeamData {
   issueTotal: number | null;
   /** Ticket #1364 — every milestone of every project of the team (always read whole, like projects), flattened with its project id. */
   milestones: LinearMilestone[];
+  /** Ticket #1424 - set only when the caller asked to keep a SHORT read (see `fetchTeamData`): Linear's own total and how many issues the walk returned. */
+  short?: { total: number; fetched: number };
 }
 
 export interface LinearTeamData {
@@ -142,6 +144,8 @@ export const DEFAULT_SYNC_INTERVAL_MINUTES = 60;
 export const RUN_LOCK_TIMEOUT_MINUTES = 10;
 /** Ticket #1396 - how often a running sync refreshes its heartbeat; far under the timeout so a few missed beats do not free a live run's lock. */
 export const RUN_HEARTBEAT_MS = 60_000;
+/** Ticket #1424 - a cutover job writes its progress every this many issues (one settings write each, so not every issue). */
+const CUTOVER_PROGRESS_EVERY = 100;
 /** The moment a lock was last known alive: its heartbeat, else (a lock taken before heartbeats existed) when it was taken. */
 const lockAliveAt = (status: { running_since?: string; heartbeat_at?: string } | undefined): string | undefined => status?.heartbeat_at ?? status?.running_since;
 
@@ -270,6 +274,8 @@ interface LinearSettings {
   team_ownership?: Record<string, TeamOwnershipEntry>;
   /** Ticket #1390 — per team key, whether a status change made in StoryOS is written to the Linear issue. Off unless an admin turned it on, and only while StoryOS owns the team. */
   status_write_back?: Record<string, TeamStatusWriteBackEntry>;
+  /** Ticket #1424 - per team key, the cutover job (running, done or failed). The owner stays in `team_ownership`; this is only how the job is going. */
+  team_cutover?: Record<string, TeamCutoverJob>;
 }
 
 const pickCounts = (c: { pending: number; failed: number; unmapped: number } | undefined) => ({ pending: c?.pending ?? 0, failed: c?.failed ?? 0, unmapped: c?.unmapped ?? 0 });
@@ -395,7 +401,7 @@ export async function fetchAllTeams(fetcher: LinearFetcher, apiKey: string): Pro
  * SEPARATE count (`Team.issueCount`) so the comparison is between two independent answers, not the walk checking
  * itself. A mismatch throws: a copy that is short of Linear must never be reported as a success.
  */
-export async function fetchTeamData(fetcher: LinearFetcher, apiKey: string, team: LinearTeam, opts: { since?: string; scopeCutoff?: string } = {}): Promise<LinearTeamComplete> {
+export async function fetchTeamData(fetcher: LinearFetcher, apiKey: string, team: LinearTeam, opts: { since?: string; scopeCutoff?: string; allowShortRead?: boolean; recountOnMismatch?: boolean } = {}): Promise<LinearTeamComplete> {
   const id = team.id;
   const { since } = opts;
   // Ticket #1393 — a cutoff means the SCOPED import: the issues, their total and their comments are all read under the same filter, so the
@@ -433,12 +439,28 @@ export async function fetchTeamData(fetcher: LinearFetcher, apiKey: string, team
     throw new UnprocessableEntityException(`Linear team ${team.key} has issues in status ${stray.map((n) => `"${n}"`).join(', ')} which is not in its workflow states — refusing to map them by guesswork`);
   }
   let total: number | null = null;
+  let short: { total: number; fetched: number } | undefined;
   if (!since) {
     total = count?.team?.issueCount ?? null;
     if (typeof total !== 'number') {
       throw new UnprocessableEntityException(`Linear did not report an issue total for ${team.key} — cannot verify the copy is complete`);
     }
-    if (total !== issues.length) {
+    // Ticket #1424 - Linear's total is asked for at the START of the read, in parallel with the walk, and a real team's walk takes minutes (a
+    // 5,000 issue team is read at Linear's rate limit, over ten minutes): an issue made or archived meanwhile makes the two disagree though
+    // nothing is wrong with the read. The cutover's read (and only it) asks again once the walk is over; a walk that agrees with the total
+    // as it stands NOW is complete as of now, which is the same check taken at the other end.
+    if (total !== issues.length && opts.recountOnMismatch) {
+      const again = cutoff
+        ? await countScopeIds(fetcher, apiKey, commentIssueFilter(id, cutoff), `the in-scope issues of ${team.key}`).then((r) => r.count)
+        : ((await fetcher(TEAM_ISSUE_COUNT_QUERY, { id }, apiKey)) as { team?: { issueCount?: number } }).team?.issueCount;
+      if (again === issues.length) total = again;
+    }
+    // Ticket #1424 - the cutover's final read asks to KEEP a read that came back short (fewer issues than Linear's own total): the issues it
+    // did read are real, and throwing them away left records stale in StoryOS while the cutover was refused anyway. The caller writes them,
+    // decides nothing about what is "absent" from the read (it cannot know), and then refuses. A read with MORE than the total stays an error.
+    if (total !== issues.length && opts.allowShortRead && issues.length < total) {
+      short = { total, fetched: issues.length };
+    } else if (total !== issues.length) {
       throw new UnprocessableEntityException(
         `Linear team ${team.key} has ${total} issues but ${issues.length} were fetched — nothing was written. Re-run; if it persists, the team may include archived issues.`,
       );
@@ -447,7 +469,9 @@ export async function fetchTeamData(fetcher: LinearFetcher, apiKey: string, team
   // #903: a comment on an issue we did not read cannot be placed, and dropping it would be a silent loss. (An incremental
   // read may legitimately return a comment on an unchanged issue; the caller places those through the mirror, and fails if it cannot.)
   const issueIds = new Set(issues.map((i) => i.id));
-  const orphans = since ? [] : linearComments.filter((c) => !c.issue || !issueIds.has(c.issue.id));
+  // A short read (ticket #1424) has no comment on an issue it did not read to place: those are left out here, and the caller refuses the cutover anyway.
+  const orphans = since || short ? [] : linearComments.filter((c) => !c.issue || !issueIds.has(c.issue.id));
+  const placedComments = short ? linearComments.filter((c) => c.issue && issueIds.has(c.issue.id)) : linearComments;
   if (orphans.length > 0) {
     throw new UnprocessableEntityException(`Linear team ${team.key} has ${orphans.length} comments on issues that were not read — refusing to copy without them`);
   }
@@ -457,7 +481,7 @@ export async function fetchTeamData(fetcher: LinearFetcher, apiKey: string, team
       throw new UnprocessableEntityException(`Linear issue ${issue.identifier} has more than ${ISSUE_LABELS_CAP} labels (or its label list is incomplete) — refusing to import it without them`);
     }
   }
-  return { labels: { nodes: labels }, cycles: { nodes: cycles }, projects: { nodes: projects }, issues: { nodes: issues }, states: { nodes: states }, comments: { nodes: linearComments }, issueTotal: total, milestones };
+  return { labels: { nodes: labels }, cycles: { nodes: cycles }, projects: { nodes: projects }, issues: { nodes: issues }, states: { nodes: states }, comments: { nodes: placedComments }, issueTotal: total, milestones, ...(short ? { short } : {}) };
 }
 
 /**
@@ -633,6 +657,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
   heartbeatMs = RUN_HEARTBEAT_MS;
   /** Ticket #1396 - the manual run most recently started, by workspace. A run outlives the request that started it, so this is how a test (and a caller that wants the outcome) waits for it. */
   private readonly background = new Map<string, Promise<unknown>>();
+  /** Ticket #1424 - the cutover job most recently started, by workspace and team. Same reason as `background`. */
+  private readonly cutovers = new Map<string, Promise<unknown>>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -1713,10 +1739,34 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
         return {
           team_key: key, owner: own.owner, space_id: linear.team_spaces?.[key]?.space_id ?? null, changed_at: own.changed_at ?? null, changed_by: own.changed_by ?? null, cut_over_at: own.cut_over_at ?? null,
           status_write_back: { enabled: statusWriteBack(linear, key).allowed, pending, failed, unmapped },
+          cutover: this.cutoverView(linear, key, membership.role === 'admin'),
         };
       })
       .filter((t) => visible === null || (t.space_id !== null && visible.has(t.space_id)));
     return { data };
+  }
+
+  /**
+   * Ticket #1424 - how a team's cutover job is going, as the read shows it, or null when it never had one. A job recorded as `running`
+   * whose run lock is no longer alive (the process that held it died: a deploy, a crash) is shown as `failed` and says so, never as running
+   * for ever. The words of an error and the titles of the records that hold a number are an ADMIN's to read, like sync health: a member
+   * who can see the team gets the state, the progress and the times.
+   */
+  private cutoverView(linear: LinearSettings, key: string, admin: boolean, now = new Date()) {
+    const found = Object.entries(linear.team_cutover ?? {}).find(([k]) => k.toLowerCase() === key.toLowerCase())?.[1];
+    if (!found || typeof found !== 'object') return null;
+    const aliveAt = lockAliveAt(linear.sync_status);
+    const alive = Boolean(aliveAt) && now.getTime() - new Date(aliveAt!).getTime() < RUN_LOCK_TIMEOUT_MINUTES * 60_000;
+    const dead = found.state === 'running' && !alive;
+    const state = dead ? 'failed' : found.state;
+    const error = dead ? 'The cutover was interrupted: the server stopped before the final read finished, so nothing was switched. Start it again.' : found.error;
+    return {
+      state,
+      started_at: found.started_at,
+      finished_at: dead ? (aliveAt ?? found.started_at) : (found.finished_at ?? null),
+      progress: found.progress ?? null,
+      ...(admin ? { requested_by: found.requested_by, ...(error ? { error } : {}), ...(found.skipped_issues ? { skipped_issues: found.skipped_issues } : {}) } : { ...(found.skipped_issues ? { skipped_count: found.skipped_issues.length } : {}) }),
+    };
   }
 
   /** The Issues database of a team's mirror space, found by the stored space id (never by name). */
@@ -1771,7 +1821,12 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
    * is stored, the Issues counter jumps ahead by the headroom, and the inbound sync never writes the team again. `linear`: hand it
    * back; refused until an admin confirms, saying how many records edited here since the cutover the next sync will overwrite.
    * Admin only (the controller), logged in the audit log, and refused while a sync runs so the two cannot interleave: the run lock is
-   * held for the whole flip. A failure leaves the OWNERSHIP state as it was (the switch is only stored after every step before it succeeded); it does not undo what earlier steps already wrote: the final read's records stay written, as after any sync, and a failure between the counter bump and the stored state leaves the counter moved.
+   * held for the whole flip.
+   *
+   * Ticket #1424 - `storyos` is a BACKGROUND JOB (`startCutover`): the request validates, takes the lock and answers 202; the read runs on,
+   * and its outcome is read from `GET .../linear/ownership` (`cutover`). It used to run inside the request, so a team of ~5,400 issues got
+   * the proxy's 524 after two minutes while the read carried on unseen, and a failure went to a response nobody read. Handing back stays in
+   * the request: it reads nothing from Linear.
    */
   async setOwnership(membership: Membership, actorId: string, teamKey: string, input: { owner: 'linear' | 'storyos'; confirm_overwrite?: boolean; counter_headroom?: number }) {
     const workspaceId = membership.workspaceId;
@@ -1780,39 +1835,12 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     if (!key) throw new NotFoundException(`${teamKey} is not one of this workspace's configured Linear teams`);
     const current = teamOwnership(probe, key);
     if (current.owner === input.owner) return { team_key: key, owner: current.owner, unchanged: true, ...(current.cut_over_at ? { cut_over_at: current.cut_over_at } : {}) };
+    if (input.owner === 'storyos') return this.startCutover(membership, actorId, key, input.counter_headroom);
     if (!(await this.acquireRun(workspaceId, new Date()))) {
       throw new ConflictException('A Linear sync is running for this workspace. Wait for it to finish, then switch ownership: the two must not interleave.');
     }
     try {
       const now = new Date().toISOString();
-      if (input.owner === 'storyos') {
-        const headroom = input.counter_headroom ?? DEFAULT_COUNTER_HEADROOM;
-        if (!Number.isInteger(headroom) || headroom < 0 || headroom > MAX_COUNTER_HEADROOM) throw new UnprocessableEntityException(`counter_headroom must be a whole number from 0 to ${MAX_COUNTER_HEADROOM}`);
-        // The last Linear read of this team. Throws on a short or unverifiable read, with the state still `linear`.
-        // An import run, like every other read of Linear: Slack subscriptions post nothing for it and history counts it as an import.
-        const summary = await runAsImportRun(() => this.runSync(membership, actorId, { only: [key] }));
-        const after = await this.readLinear(workspaceId);
-        const issuesDb = await this.issuesDatabaseOfTeam(workspaceId, after, key);
-        let counter: TeamOwnershipEntry['counter'];
-        if (issuesDb) {
-          const before = issuesDb.recordCounter;
-          const res = (await this.db.execute(sql`
-            UPDATE databases SET record_counter = GREATEST(record_counter, coalesce((SELECT max(number) FROM records WHERE database_id = ${issuesDb.id}), 0)) + ${headroom}
-             WHERE id = ${issuesDb.id} RETURNING record_counter`)) as unknown as { rows?: Array<{ record_counter: number }> };
-          counter = { database_id: issuesDb.id, before, after: res.rows![0]!.record_counter, headroom };
-        }
-        const perTeam = summary.per_team.find((t) => t.key === key);
-        // Taken AFTER the final read: what that read wrote is Linear's, not an edit made here, so a hand-back right after counts none of it.
-        const cutAt = new Date().toISOString();
-        const entry: TeamOwnershipEntry = {
-          owner: 'storyos', changed_at: cutAt, changed_by: actorId, cut_over_at: cutAt,
-          final_sync: { mode: summary.mode, issues: summary.issues, linear_issue_total: perTeam?.linear_issue_total ?? null },
-          ...(counter ? { counter } : {}),
-        };
-        await this.writeLinear(workspaceId, { ...after, team_ownership: { ...after.team_ownership, [key]: entry } });
-        await recordLinearOwnershipEvent(this.db, { workspaceId, teamKey: key, from: 'linear', to: 'storyos', spaceId: after.team_spaces?.[key]?.space_id, extra: { final_sync: entry.final_sync, counter_headroom: headroom } });
-        return { team_key: key, owner: 'storyos' as const, cut_over_at: cutAt, final_sync: entry.final_sync, ...(counter ? { counter } : {}), ...('warnings' in summary ? { warnings: summary.warnings } : {}) };
-      }
       const issuesDb = await this.issuesDatabaseOfTeam(workspaceId, probe, key);
       // Fail closed: when the number cannot be counted (the state lost its cut_over_at, or the Issues database cannot be found) it is
       // UNKNOWN, not zero, and an admin must confirm exactly as if edits were known to exist.
@@ -1830,6 +1858,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       await this.writeLinear(workspaceId, {
         ...fresh,
         team_ownership: { ...fresh.team_ownership, [key]: { owner: 'linear', changed_at: now, changed_by: actorId } },
+        // Ticket #1424 - the job of the switch that was just undone says nothing true about a team that is Linear's again.
+        team_cutover: Object.fromEntries(Object.entries(fresh.team_cutover ?? {}).filter(([k]) => k !== key)),
         ...(wasWriting ? { status_write_back: { ...fresh.status_write_back, [key]: { enabled: false, changed_at: now, changed_by: actorId } } } : {}),
       });
       if (wasWriting) await recordLinearStatusWriteBackEvent(this.db, { workspaceId, teamKey: key, enabled: false, extra: { reason: 'team handed back to Linear' } });
@@ -1838,6 +1868,145 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     } finally {
       await this.releaseRun(workspaceId).catch(() => undefined);
     }
+  }
+
+  /**
+   * Ticket #1424 - the cutover job of the team most recently started, going or over: resolves with the cutover result or rejects with
+   * the error that refused it. Kept after it ends (one promise per team, replaced by the next job), as `settled` does for a sync, so that
+   * asking cannot lose a race with a fast job. A test, or a caller that wants the outcome, waits on this; the HTTP answer never does.
+   */
+  settledCutover(workspaceId: string, teamKey: string): Promise<unknown> | undefined {
+    return this.cutovers.get(`${workspaceId}:${teamKey.toLowerCase()}`);
+  }
+
+  /**
+   * Ticket #1424 - start the cutover of ONE team and answer at once. Everything that can be refused WITHOUT reading Linear is refused here, in
+   * the request (a bad headroom is a 422, a running sync a 409), so a 202 means the job holds the run lock and has been written down as
+   * `running`. The final read, the counter, the stored state and the audit event then happen in `runCutover`, in the background.
+   */
+  private async startCutover(membership: Membership, actorId: string, key: string, counterHeadroom?: number) {
+    const workspaceId = membership.workspaceId;
+    const headroom = counterHeadroom ?? DEFAULT_COUNTER_HEADROOM;
+    if (!Number.isInteger(headroom) || headroom < 0 || headroom > MAX_COUNTER_HEADROOM) throw new UnprocessableEntityException(`counter_headroom must be a whole number from 0 to ${MAX_COUNTER_HEADROOM}`);
+    const startedAt = new Date();
+    if (!(await this.acquireRun(workspaceId, startedAt))) {
+      throw new ConflictException('A Linear sync is running for this workspace. Wait for it to finish, then switch ownership: the two must not interleave.');
+    }
+    const job: TeamCutoverJob = { state: 'running', started_at: startedAt.toISOString(), requested_by: actorId, progress: { stage: 'reading', issues_total: null, issues_written: 0, updated_at: startedAt.toISOString() } };
+    try {
+      const fresh = await this.readLinear(workspaceId);
+      await this.writeLinear(workspaceId, { ...fresh, team_cutover: { ...fresh.team_cutover, [key]: job } });
+    } catch (error) {
+      await this.releaseRun(workspaceId).catch(() => undefined);
+      throw error;
+    }
+    // The lock stays fresh for as long as THIS process runs the job (as for a sync, ticket #1396): a dead process frees it within minutes.
+    const beat = setInterval(() => void this.heartbeatRun(workspaceId).catch(() => undefined), this.heartbeatMs);
+    const run = this.runCutover(membership, actorId, key, headroom, job).finally(async () => {
+      clearInterval(beat);
+      await this.releaseRun(workspaceId).catch(() => undefined);
+    });
+    this.cutovers.set(`${workspaceId}:${key.toLowerCase()}`, run);
+    // Observed here so a failure is never an unhandled rejection; `settledCutover` hands the same outcome to whoever waits for it.
+    run.then(
+      () => undefined,
+      (error) => this.logger.warn(`linear cutover of ${key} for ${workspaceId} failed in the background: ${String(error)}`),
+    );
+    return { team_key: key, owner: 'linear' as const, accepted: true as const, cutover: job };
+  }
+
+  /** The cutover job's own record in the settings, changed under a fresh read; progress must never break the job, so a failed write is logged. */
+  private async patchCutover(workspaceId: string, key: string, change: (job: TeamCutoverJob) => TeamCutoverJob) {
+    try {
+      const now = await this.readLinear(workspaceId);
+      const job = now.team_cutover?.[key];
+      if (!job || job.state !== 'running') return; // finished (or never started): a late progress write must not reopen it
+      await this.writeLinear(workspaceId, { ...now, team_cutover: { ...now.team_cutover, [key]: change(job) } });
+    } catch (error) {
+      this.logger.warn(`linear cutover status write for ${workspaceId} failed: ${String(error)}`);
+    }
+  }
+
+  /** The job body: the final read of the team, then (only if it all succeeded) the counter, the stored state and the audit event. Throws what refused it, after recording it. */
+  private async runCutover(membership: Membership, actorId: string, key: string, headroom: number, job: TeamCutoverJob) {
+    const workspaceId = membership.workspaceId;
+    try {
+      // The read runs under what the workspace's own syncs run under (its stored import choice, else what it has always got): without its
+      // sync status it fell back to the defaults of a FIRST import (open and recent only), so older issues were not refreshed.
+      const before = await this.readLinear(workspaceId);
+      // The last Linear read of this team. Throws on an unverifiable read, with the state still `linear`; a read that came back SHORT is saved first.
+      // An import run, like every other read of Linear: Slack subscriptions post nothing for it and history counts it as an import.
+      const summary = await runAsImportRun(() => this.runSync(membership, actorId, {
+        only: [key], status: before.sync_status, keepShortRead: true,
+        onProgress: ({ issues_total, issues_written }) => this.patchCutover(workspaceId, key, (j) => ({ ...j, progress: { stage: 'writing', issues_total, issues_written, updated_at: new Date().toISOString() } })),
+      }));
+      await this.patchCutover(workspaceId, key, (j) => ({ ...j, progress: { stage: 'finishing', issues_total: j.progress?.issues_total ?? summary.issues, issues_written: summary.issues, updated_at: new Date().toISOString() } }));
+      const after = await this.readLinear(workspaceId);
+      const issuesDb = await this.issuesDatabaseOfTeam(workspaceId, after, key);
+      let counter: TeamOwnershipEntry['counter'];
+      if (issuesDb) {
+        const was = issuesDb.recordCounter;
+        const res = (await this.db.execute(sql`
+          UPDATE databases SET record_counter = GREATEST(record_counter, coalesce((SELECT max(number) FROM records WHERE database_id = ${issuesDb.id}), 0)) + ${headroom}
+           WHERE id = ${issuesDb.id} RETURNING record_counter`)) as unknown as { rows?: Array<{ record_counter: number }> };
+        counter = { database_id: issuesDb.id, before: was, after: res.rows![0]!.record_counter, headroom };
+      }
+      const perTeam = summary.per_team.find((t) => t.key === key);
+      // Taken AFTER the final read: what that read wrote is Linear's, not an edit made here, so a hand-back right after counts none of it.
+      const cutAt = new Date().toISOString();
+      const entry: TeamOwnershipEntry = {
+        owner: 'storyos', changed_at: cutAt, changed_by: actorId, cut_over_at: cutAt,
+        final_sync: { mode: summary.mode, issues: summary.issues, linear_issue_total: perTeam?.linear_issue_total ?? null },
+        ...(counter ? { counter } : {}),
+      };
+      const skipped = summary.skipped_issues.map(({ identifier, holder_title }) => ({ identifier, holder_title }));
+      const settled = await this.readLinear(workspaceId);
+      // A failure this very cutover recorded in sync health on an earlier try is over: a team that is cut over is not an unhealthy mirror.
+      const staleError = settled.sync_status?.last_error?.startsWith(`Cutover of ${key} failed`) === true;
+      const health: LinearSyncStatus | undefined = settled.sync_status && staleError ? (({ last_error: _e, last_error_at: _a, ...rest }) => rest)(settled.sync_status) : settled.sync_status;
+      await this.writeLinear(workspaceId, {
+        ...settled,
+        ...(health ? { sync_status: health } : {}),
+        team_ownership: { ...settled.team_ownership, [key]: entry },
+        team_cutover: { ...settled.team_cutover, [key]: { state: 'done', started_at: job.started_at, requested_by: job.requested_by, finished_at: cutAt, ...(skipped.length > 0 ? { skipped_issues: skipped } : {}) } },
+      });
+      await recordLinearOwnershipEvent(this.db, { workspaceId, teamKey: key, from: 'linear', to: 'storyos', spaceId: after.team_spaces?.[key]?.space_id, extra: { final_sync: entry.final_sync, counter_headroom: headroom, ...(skipped.length > 0 ? { skipped_issues: skipped.map((s) => s.identifier) } : {}) } });
+      return { team_key: key, owner: 'storyos' as const, cut_over_at: cutAt, final_sync: entry.final_sync, ...(counter ? { counter } : {}), ...(skipped.length > 0 ? { skipped_issues: skipped } : {}), ...('warnings' in summary ? { warnings: summary.warnings } : {}) };
+    } catch (error) {
+      await this.recordCutoverFailure(membership, actorId, key, job, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Ticket #1424 - a cutover that did not complete says so in THREE places, each in its own try so one failing cannot hide the others: the
+   * team's cutover status (`failed` + why, which is what the page and the API read), the sync health (`last_error`, which used to read
+   * "none" after a failed cutover), and the audit log. The owner is not touched: it is still `linear`. Never silent.
+   */
+  private async recordCutoverFailure(membership: Membership, actorId: string, key: string, job: TeamCutoverJob, error: unknown) {
+    const workspaceId = membership.workspaceId;
+    const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+    const at = new Date().toISOString();
+    try {
+      const fresh = await this.readLinear(workspaceId);
+      const was = fresh.team_cutover?.[key];
+      await this.writeLinear(workspaceId, {
+        ...fresh,
+        sync_status: { ...fresh.sync_status, last_error: `Cutover of ${key} failed: ${message}`.slice(0, 500), last_error_at: at },
+        team_cutover: { ...fresh.team_cutover, [key]: { state: 'failed', started_at: job.started_at, requested_by: job.requested_by, finished_at: at, error: message, ...(was?.progress ? { progress: was.progress } : {}) } },
+      });
+    } catch (writeError) {
+      this.logger.error(`linear cutover of ${key} for ${workspaceId} failed (${message}) and its failure could not be recorded in the settings: ${String(writeError)}`);
+    }
+    try {
+      const space = (await this.readLinear(workspaceId)).team_spaces?.[key]?.space_id;
+      await recordLinearOwnershipFailure(this.db, { workspaceId, teamKey: key, to: 'storyos', spaceId: space, error: message });
+    } catch (auditError) {
+      this.logger.error(`linear cutover of ${key} for ${workspaceId} failed and the audit event could not be written: ${String(auditError)}`);
+    }
+    await this.notifications
+      .notify({ workspaceId, actorId, type: 'connection_error', recipients: [actorId], snippet: `Linear cutover of ${key} failed: ${message.slice(0, 160)}`, allowSelf: true })
+      .catch(() => undefined);
   }
 
   /** Progress that must not break a run: a failed status write is logged, never thrown. */
@@ -1872,7 +2041,17 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     return status?.last_success_at ? LEGACY_IMPORT_OPTIONS : DEFAULT_LINEAR_IMPORT_OPTIONS;
   }
 
-  private async runSync(membership: Membership, actorId: string, run: { scheduled?: boolean; status?: LinearSyncStatus; only?: string[]; startedAt?: string; options?: LinearImportOptions } = {}) {
+  private async runSync(
+    membership: Membership,
+    actorId: string,
+    run: {
+      scheduled?: boolean; status?: LinearSyncStatus; only?: string[]; startedAt?: string; options?: LinearImportOptions;
+      /** Ticket #1424 - the cutover's final read: a read that came back short is still WRITTEN (what it read is real), and then refused. */
+      keepShortRead?: boolean;
+      /** Ticket #1424 - told how far the writes of the team have got, so a background job can show progress. A failing callback never stops the run. */
+      onProgress?: (progress: { issues_total: number; issues_written: number }) => Promise<void>;
+    } = {},
+  ) {
     const fetcher = this.runFetcher(membership.workspaceId);
     const fetchedTeams = await this.fetchTeams(membership.workspaceId, { forSync: true, fetcher });
     const { apiKey, settings, notVisible } = fetchedTeams;
@@ -1967,7 +2146,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     const keepsHistory = await this.importHistory.keepsFieldHistory(membership.workspaceId);
     summary.history.kept = keepsHistory;
     const readTeam = async (team: LinearTeam) => {
-      const data = await fetchTeamData(fetcher, apiKey, team, { since: plan.since, scopeCutoff: scopeStart });
+      const data = await fetchTeamData(fetcher, apiKey, team, { since: plan.since, scopeCutoff: scopeStart, allowShortRead: run.keepShortRead === true, recountOnMismatch: run.keepShortRead === true });
       // Ticket #1393 - under a filtered scope everything that follows is asked for EXACTLY the issues just read (by id), never for whatever a
       // filter would match a moment later: relations, history and attachments are never fetched for an issue outside the scope.
       const inScope = scopeStart ? data.issues.nodes.map((i) => i.id) : undefined;
@@ -2008,6 +2187,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       }
       const { data, relations: relationRows, history: historyRows, members: teamMembers, attachments: teamAttachments } = await readTeam(team);
       summary.per_team.push({ key: team.key, issues_fetched: data.issues.nodes.length, linear_issue_total: data.issueTotal });
+      await run.onProgress?.({ issues_total: data.issues.nodes.length, issues_written: 0 }).catch(() => undefined);
       const { space, issuesDb, projectsDb, sprintsDb, labelsDb, labelsFieldId, descriptionHidden } = await this.ensureTeamPack(membership, team, data.states.nodes, linkWarnings, settings);
       if (descriptionHidden) summary.description_hidden_in.push(`${team.name} (Linear) / ${issuesDb.name} (${issuesDb.id})`);
       // #1365 — the three self relations (older mirrors have none) and the Duplicate state's category.
@@ -2147,6 +2327,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
         await this.importDescription(membership.workspaceId, issuesDb.id, id, issue.description, actorId);
         issueIds.set(issue.id, id);
         summary.issues++;
+        if (run.onProgress && summary.issues % CUTOVER_PROGRESS_EVERY === 0) await run.onProgress({ issues_total: data.issues.nodes.length, issues_written: summary.issues }).catch(() => undefined);
         // The record's own dates are Linear's, stamped after the write (an update bumps updated_at itself).
         const createdAt = linearTime(issue.createdAt);
         const updatedAt = linearTime(issue.updatedAt);
@@ -2202,7 +2383,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       const fetchedIds = new Set(data.issues.nodes.map((i) => i.id));
       // An incremental read returns only what changed, so "absent" proves nothing: the daily full read does this.
       // Ticket #1393 - nor does a read under a filtered scope: an issue it did not return may simply be outside the window.
-      for (const [linearId, prior] of summary.left_scope_checked ? mirrored : []) {
+      for (const [linearId, prior] of summary.left_scope_checked && !data.short ? mirrored : []) {
         if (fetchedIds.has(linearId) || prior.linearStatus?.startsWith(LEFT_SCOPE_PREFIX)) continue;
         await this.recordsService.update(
           membership.workspaceId, issuesDb.id, prior.id,
@@ -2288,7 +2469,13 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       // Written with the team, so a later team's failure still keeps what this one left out, and the next incremental run knows it.
       if (teamSkips.length > 0 || (run.status?.skipped_issues ?? []).some((s) => s.team === team.key)) {
         const readIds = new Set(data.issues.nodes.map((i) => i.id));
-        await this.patchSyncStatus(membership.workspaceId, (status) => ({ ...status, skipped_issues: mergeSkippedIssues(status.skipped_issues, team.key, readIds, summary.left_scope_checked, teamSkips) }));
+        await this.patchSyncStatus(membership.workspaceId, (status) => ({ ...status, skipped_issues: mergeSkippedIssues(status.skipped_issues, team.key, readIds, summary.left_scope_checked && !data.short, teamSkips) }));
+      }
+      // Ticket #1424 - a short read (cutover only) is saved above, and ends HERE: the cutover is refused, naming what was and was not read.
+      if (data.short) {
+        throw new UnprocessableEntityException(
+          `Linear team ${team.key} has ${data.short.total} issues but ${data.short.fetched} were fetched — the ${data.short.fetched} it did read were saved (nothing was marked as gone from Linear), and the cutover was refused. Re-run; if it persists, the team may include archived issues.`,
+        );
       }
       if (resumable) {
         // Ticket #1392 — this team is done; written now (not at the end) so a failure on the next one still remembers it.
