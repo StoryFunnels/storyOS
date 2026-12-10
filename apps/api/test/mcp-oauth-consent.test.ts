@@ -65,6 +65,8 @@ describe('#1030 registration only accepts redirect URIs a real AI client uses', 
     ['https://evil.example/cb'], ['http://evil.example/cb'], ['javascript:alert(1)'], ['data:text/html,x'], ['https://claude.ai.evil.example/cb'],
     ['https://user:pw@claude.ai/cb'], ['https://claude.ai/cb#frag'], ['file:///etc/passwd'], ['not a url'], ['http://claude.ai/cb'],
     ['vbscript:msgbox(1)'], ['blob:https://claude.ai/abc'], ['JAVASCRIPT:alert(1)'],
+    // ticket #1414: Grok's hosts are allowed exactly, not by suffix or prefix
+    ['https://grok.com.evil.example/cb'], ['https://evilgrok.com/cb'], ['http://grok.com/cb'], ['https://x.ai/cb'], ['https://evil.x.ai/cb'],
   ])('refuses %s with invalid_redirect_uri and creates no client', async (uri) => {
     const before = ((await db.execute(sql`SELECT count(*)::int AS n FROM oauth_application`)) as unknown as { rows: Array<{ n: number }> }).rows[0]!.n;
     const res = await register(uri);
@@ -80,8 +82,8 @@ describe('#1030 registration only accepts redirect URIs a real AI client uses', 
     expect(mixed.statusCode).toBe(400);
   });
 
-  it('real clients still register: a hosted AI host, a loopback port, and an operator-added host', async () => {
-    for (const uri of ['https://claude.ai/api/mcp/auth_callback', 'https://chatgpt.com/connector_platform_oauth_redirect', 'http://127.0.0.1:53682/callback', 'http://localhost:8123/cb', 'cursor://anysphere.cursor-retrieval/oauth/callback', 'vscode://ms-vscode.mcp/auth', REDIRECT]) {
+  it('real clients still register: a hosted AI host (Claude, ChatGPT, Grok), a loopback port, and an operator-added host', async () => {
+    for (const uri of ['https://claude.ai/api/mcp/auth_callback', 'https://chatgpt.com/connector_platform_oauth_redirect', 'https://grok.com/connectors-oauth-exchange-code/', 'https://console.x.ai/connectors-oauth-exchange-code/', 'http://127.0.0.1:53682/callback', 'http://localhost:8123/cb', 'cursor://anysphere.cursor-retrieval/oauth/callback', 'vscode://ms-vscode.mcp/auth', REDIRECT]) {
       const res = await register(uri);
       expect(res.statusCode, `${uri}: ${res.body}`).toBe(201);
     }
