@@ -416,7 +416,8 @@ export class TeamsService {
         const seen = new Set<string>();
         return rows.map((g) => this.sourceOf(g, names)).filter((s) => !seen.has(JSON.stringify(s)) && !!seen.add(JSON.stringify(s)));
       };
-      if (held.viaRole) return { level: held.role, source: { kind: 'role' } as AccessSource, also: [] as AccessSource[] };
+      // A member on an open space/database holds the member baseline by being a member of the workspace: "everyone". Only an admin's own role is "role".
+      if (held.viaRole) return { level: held.role, source: { kind: membership.role === 'admin' ? 'role' : 'everyone' } as AccessSource, also: [] as AccessSource[] };
       // A pick with a null role is an explicit "No access" exception: level null, and the source says WHY (not the generic "nothing gives access").
       if (!held.pick) return { level: null, source: { kind: 'none' } as AccessSource, also: [] as AccessSource[] };
       const source = this.sourceOf(held.pick.grant, names);
@@ -474,10 +475,12 @@ export class TeamsService {
         space_id: s.id,
         name: s.name,
         restricted: s.restricted,
+        // What a plain MEMBER holds here with no grant at all: the baseline on an open space (`creator`, ADR-0009), null on a restricted one. Team cells are only team GRANTS and never include it.
+        everyone_level: s.restricted ? null : 'creator',
         teams: cells(`s:${s.id}`),
         databases: dbRows
           .filter((d) => d.spaceId === s.id)
-          .map((d) => ({ database_id: d.id, name: d.name, restricted: d.restricted, teams: cells(`d:${d.id}`) })),
+          .map((d) => ({ database_id: d.id, name: d.name, restricted: d.restricted, everyone_level: d.restricted || s.restricted ? null : 'creator', teams: cells(`d:${d.id}`) })),
       })),
       exceptions: grants
         .filter((g) => g.userId && ((g.spaceId && liveSpaces.has(g.spaceId)) || (g.databaseId && liveDbs.has(g.databaseId))))
