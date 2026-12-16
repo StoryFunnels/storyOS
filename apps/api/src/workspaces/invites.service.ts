@@ -109,6 +109,9 @@ export class InvitesService implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.assertGrantShapes(input.grants);
+    // Ticket #1425 — a "No access" exception is checked now (restricted target, explicit flag), never first discovered at accept.
+    const noAccess = (input.grants ?? []).filter((g) => g.role === 'none');
+    if (noAccess.length) await this.access.assertGrantScopes(workspaceId, noAccess);
     await this.access.assertTeams(workspaceId, input.teams ?? []); // ticket #1425: a team of another workspace is a 422, never stored
     // MN-190: block at the moment the admin acts, not the invitee's accept —
     // Free has no seat-overage price, so this is the only real ceiling.
@@ -260,30 +263,44 @@ export class InvitesService implements OnModuleInit, OnModuleDestroy {
    * sent REPLACES the stored one, so what the invite will apply on accept is exactly the last edit. An accepted, revoked or unknown
    * invite is a 404 (an accepted one has already been applied: its access is edited on the person, not here).
    */
-  async update(workspaceId: string, inviteId: string, patch: { teams?: string[]; grants?: GrantInput[] }) {
+  async update(workspaceId: string, inviteId: string, patch: { role?: MembershipRole; teams?: string[]; grants?: GrantInput[] }) {
     const invite = await this.db.query.invites.findFirst({
       where: and(eq(invites.id, inviteId), eq(invites.workspaceId, workspaceId), isNull(invites.acceptedAt), isNull(invites.revokedAt)),
     });
     if (!invite) throw new NotFoundException('Invite not found');
-    if (patch.grants?.length) {
-      if (invite.role === 'admin') throw new UnprocessableEntityException('An admin already sees everything; invite without grants');
-      if (invite.role === 'member' && patch.grants.some((g) => g.record_id)) {
+    const role = patch.role ?? invite.role;
+    const storedGrants = Array.isArray(invite.grants) ? (invite.grants as GrantInput[]) : [];
+    const storedTeams = Array.isArray(invite.teams) ? (invite.teams as string[]) : [];
+    // An admin sees everything: what an admin invite carries is nothing. Changing TO admin clears the lists (the caller is an admin: the
+    // route is admin only, so the invite never ends up holding more than the person editing it could give), and sending any with it is refused.
+    if (role === 'admin' && (patch.grants?.length || patch.teams?.length)) {
+      throw new UnprocessableEntityException('An admin already sees everything; invite without grants or teams');
+    }
+    const nextGrants = role === 'admin' ? [] : (patch.grants ?? storedGrants);
+    const nextTeams = role === 'admin' ? [] : (patch.teams ?? storedTeams);
+    if (nextGrants.length) {
+      if (role === 'member' && nextGrants.some((g) => g.record_id)) {
         throw new UnprocessableEntityException('A member cannot be shared a single record; share its database, or invite them as a guest');
       }
-      this.assertGrantShapes(patch.grants);
-      await this.access.assertGrantScopes(workspaceId, patch.grants);
+      this.assertGrantShapes(nextGrants);
+      await this.access.assertGrantScopes(workspaceId, nextGrants);
     }
     if (patch.teams) await this.access.assertTeams(workspaceId, patch.teams);
-    const nextGrants = patch.grants ?? (Array.isArray(invite.grants) ? (invite.grants as GrantInput[]) : []);
-    const nextTeams = patch.teams ?? (Array.isArray(invite.teams) ? (invite.teams as string[]) : []);
-    if (invite.role === 'guest' && nextGrants.length === 0 && nextTeams.length === 0) {
+    if (role === 'guest' && nextGrants.length === 0 && nextTeams.length === 0) {
       throw new UnprocessableEntityException('A guest needs at least one grant or team');
+    }
+    // Guest -> member/admin takes a seat: the same ceiling `create` applies, at the moment the admin acts.
+    if (role !== invite.role && invitedRoleIsBillable(role) && !invitedRoleIsBillable(invite.role)) {
+      if (!(await this.entitlements.can(workspaceId, 'add_seat'))) {
+        throw new HttpException('Free plan is limited to 2 members — upgrade to Pro to invite more.', HttpStatus.PAYMENT_REQUIRED);
+      }
     }
     const [updated] = await this.db
       .update(invites)
       .set({
-        ...(patch.grants ? { grants: patch.grants.length ? patch.grants : null } : {}),
-        ...(patch.teams ? { teams: patch.teams.length ? [...new Set(patch.teams)] : null } : {}),
+        role,
+        grants: nextGrants.length ? nextGrants : null,
+        teams: nextTeams.length ? [...new Set(nextTeams)] : null,
         updatedAt: new Date(),
       })
       .where(and(eq(invites.id, invite.id), isNull(invites.acceptedAt), isNull(invites.revokedAt)))

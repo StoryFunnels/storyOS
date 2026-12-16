@@ -22,7 +22,7 @@ let app: NestFastifyApplication;
 let baseUrl: string;
 let owner: { token: string };
 let ws: string;
-let groupDb: string, foundDb: string;
+let groupDb: string, foundDb: string, foundSpaceId: string;
 let dara: Person, fiona: Person, nora: Person;
 const GROUP_SECRET = 'Group salary sheet 2027';
 const FOUND_SECRET = 'Grant pipeline Q1';
@@ -54,6 +54,7 @@ beforeAll(async () => {
   const mkSpace = async (name: string) => (await adm('POST', `/workspaces/${ws}/spaces`, { name })).json().id as string;
   const groupSpace = await mkSpace('Group HQ');
   const foundSpace = await mkSpace('Foundation HQ');
+  foundSpaceId = foundSpace;
   const mkDb = async (space: string, name: string) => (await adm('POST', `/workspaces/${ws}/databases`, { space_id: space, name })).json().id as string;
   groupDb = await mkDb(groupSpace, 'Group Budget');
   foundDb = await mkDb(foundSpace, 'Grants');
@@ -110,5 +111,23 @@ describe('AC2 through the MCP server', () => {
     expect(await find(dara)).toContain(GROUP_SECRET);
     expect(await find(fiona)).not.toContain(GROUP_SECRET);
     expect(await find(nora)).not.toContain(GROUP_SECRET);
+  });
+
+  it('an explicit No access beats the team grant: the member sees nothing of the space through the MCP server either', async () => {
+    const quinn = await joinAs(app, owner.token, ws, 'Quinn Both', 'member');
+    const teams = (await adm('GET', `/workspaces/${ws}/teams`)).json().data as Array<{ id: string }>;
+    await adm('PUT', `/workspaces/${ws}/access/people/${quinn.id}`, { team_ids: teams.map((t) => t.id) });
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const c = await connect(quinn.token);
+      try { return say(await c.callTool({ name, arguments: { workspace: ws, ...args } })); } finally { await c.close(); }
+    };
+    expect(await run('list_databases', {})).toContain('Grants'); // before: both teams give her both spaces
+    const set = await adm('POST', `/workspaces/${ws}/grants`, { user_id: quinn.id, space_id: foundSpaceId, role: 'none', overrides_teams: true });
+    expect(set.statusCode).toBe(201);
+    const after = await run('list_databases', {});
+    expect(after).not.toContain('Grants');
+    expect(after).toContain('Group Budget'); // the team grant elsewhere is untouched
+    expect(await run('search', { query: 'Grant pipeline' })).not.toContain(FOUND_SECRET);
+    expect(await run('list_records', { database: foundDb })).not.toContain(FOUND_SECRET);
   });
 });

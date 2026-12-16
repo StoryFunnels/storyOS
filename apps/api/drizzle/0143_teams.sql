@@ -1,3 +1,4 @@
+ALTER TYPE "public"."access_role" ADD VALUE 'none';--> statement-breakpoint
 CREATE TABLE "team_members" (
 	"team_id" uuid NOT NULL,
 	"user_id" text NOT NULL,

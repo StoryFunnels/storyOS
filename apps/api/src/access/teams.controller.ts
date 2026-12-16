@@ -103,7 +103,11 @@ export class TeamsController {
   }
 
   @Get('access/matrix')
-  @ApiOperation({ summary: 'The access matrix: spaces x teams, plus the people holding personal grants (admin)' })
+  @ApiOperation({
+    summary: 'The access matrix: spaces x teams, plus the people holding personal grants (admin)',
+    description:
+      'Every live, non-personal space (open ones too: `restricted: false` is the "Everyone" row) with the level each team holds on it and on its databases (`role: null` = the team has no grant). `exceptions` lists EVERY personal space/database grant, not only the ones that override teams: read `overrides_teams` (a lowering or "No access" exception) and `role` (`none` = No access). Admins are not filtered out, but an admin has no use for a grant, so they normally have none. Record grants are not part of the matrix.',
+  })
   matrix(@Req() req: WorkspaceRequest) {
     return this.teams.matrix(req.membership.workspaceId);
   }

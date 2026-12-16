@@ -13,6 +13,7 @@ import type { accessGrants } from '../db/schema';
  *  3. An explicit exception is a PERSONAL grant with `overridesTeams` set. When one is a candidate it wins over every team grant the
  *     person would otherwise get, even when it is LOWER: the result is the exception on the most specific scope (database before
  *     space), raised only by a plain personal grant on a more specific scope than the exception. A team grant never raises it.
+ *  4. `none` is the lowest value and only ever sits on an exception: the pick can then say "decided, and the answer is no access".
  *
  * It is pure on purpose: no database, no request. `access.service.ts` keeps the loading; this keeps the arithmetic where a unit test
  * can pin every case.
@@ -20,7 +21,7 @@ import type { accessGrants } from '../db/schema';
 export type GrantRow = typeof accessGrants.$inferSelect;
 export type GrantRoleValue = GrantRow['role'];
 
-const RANK: Record<GrantRoleValue, number> = { viewer: 0, commenter: 1, contributor: 2, editor: 3, creator: 4 };
+const RANK: Record<GrantRoleValue, number> = { none: -1, viewer: 0, commenter: 1, contributor: 2, editor: 3, creator: 4 };
 
 export interface GrantPick {
   role: GrantRoleValue;
