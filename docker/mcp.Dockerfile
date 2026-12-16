@@ -47,3 +47,5 @@ USER node
 ENV PORT=3002
 EXPOSE 3002
 CMD ["node", "dist/http.js"]
+
+# proof-only comment (ticket #1445): forces the Docker images job to build; this branch is never merged
