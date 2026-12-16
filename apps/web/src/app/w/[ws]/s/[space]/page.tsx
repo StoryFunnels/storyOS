@@ -120,10 +120,11 @@ export default function SpacePage() {
     enabled: canSeeAccessList,
   });
   const grants = useQuery({
-    queryKey: ['grants', ws],
+    // Its own key: the dialog's ['grants', ws] holds person grants only, and this list also carries team grants (include_teams).
+    queryKey: ['grants', ws, 'with-teams'],
     queryFn: async () => {
       const { data, error } = await api.GET('/api/v1/workspaces/{ws}/grants', {
-        params: { path: { ws } },
+        params: { path: { ws }, query: { include_teams: 'true' } },
       });
       if (error) throw error;
       return (data as unknown as { data: Grant[] }).data;
