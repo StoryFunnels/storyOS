@@ -213,7 +213,10 @@ describe('AC7 — the effective-access endpoint shows where each level comes fro
     expect(find(fi, 'Foundation HQ').access.source.kind).toBe('team');
     expect(find(fi, 'Foundation HQ').access.source.team_name).toBe('Foundation');
     expect(find(fi, 'Foundation HQ').access.level).toBe('editor');
-    expect(find(fi, 'General').access.source.kind).toBe('role');
+    expect(find(fi, 'General').access.source.kind).toBe('everyone');
+    expect(find(fi, 'General').access.level).toBe('creator'); // the member baseline (ADR-0009), not a team level
+    const adminView = find((await adm('GET', `${W()}/access/people/${(await call(app, owner.token, 'GET', '/me')).json().id}`)).json(), 'General');
+    expect(adminView.access.source.kind).toBe('role');
     expect(find(fi, 'Group HQ').access.level).toBeNull();
     expect(find(fi, 'Group HQ').access.source.kind).toBe('none');
 
@@ -476,5 +479,36 @@ describe('PATCH invite can change the role; accept applies the LAST edit', () =>
     const id = inv.json().id as string;
     expect((await adm('PATCH', `${W()}/invites/${id}`, { role: 'member' })).json().teams).toEqual([foundTeam]);
     expect((await adm('PATCH', `${W()}/invites/${id}`, { role: 'guest', teams: [] })).statusCode).toBe(422);
+  });
+});
+
+describe('open spaces: the baseline is "everyone", never a team level', () => {
+  it('a member in BOTH teams on an open space shows the member baseline with source everyone; the matrix has no team cell for it', async () => {
+    const both = await joinAs(app, owner.token, ws, 'Olly Open', 'member');
+    await must(await adm('PUT', `${W()}/access/people/${both.id}`, { team_ids: [groupTeam, foundTeam] }));
+    const eff = (await adm('GET', `${W()}/access/people/${both.id}`)).json();
+    const gen = eff.spaces.find((s: { name: string }) => s.name === 'General');
+    expect(gen.restricted).toBe(false);
+    expect(gen.access).toEqual({ level: 'creator', source: { kind: 'everyone' }, also: [] });
+    expect(gen.databases.every((d: { access: { source: { kind: string } } }) => d.access.source.kind === 'everyone')).toBe(true);
+    const m = (await adm('GET', `${W()}/access/matrix`)).json();
+    const mg = m.spaces.find((s: { name: string }) => s.name === 'General');
+    expect(mg.everyone_level).toBe('creator');
+    expect(mg.teams.filter((c: { team_id: string }) => [groupTeam, foundTeam].includes(c.team_id)).every((c: { role: string | null }) => c.role === null)).toBe(true);
+    const fh = m.spaces.find((s: { name: string }) => s.name === 'Foundation HQ');
+    expect(fh.everyone_level).toBeNull(); // a restricted space shows team levels only
+    expect(fh.teams.some((c: { role: string | null }) => c.role === 'editor')).toBe(true);
+    // a restricted space still shows the team's level for her
+    const found = eff.spaces.find((s: { name: string }) => s.name === 'Foundation HQ');
+    expect(found.access.source.kind).toBe('team');
+  });
+
+  it('a guest on an open space is unchanged: no baseline, only the grant', async () => {
+    const eff = (await adm('GET', `${W()}/access/people/${gus.id}`)).json();
+    const gen = eff.spaces.find((s: { name: string }) => s.name === 'General');
+    expect(gen.access.level).toBe('viewer');
+    expect(gen.access.source.kind).toBe('exception'); // gus holds a personal viewer grant there
+    const other = eff.spaces.find((s: { name: string }) => s.name === 'Group HQ');
+    expect(other.access.level).toBeNull();
   });
 });
