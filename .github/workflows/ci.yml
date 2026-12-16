@@ -48,7 +48,9 @@ jobs:
     # same database the old single job had rather than finding out it needs one.
     services:
       postgres:
-        image: postgres:16-alpine
+        # Docker Hub anonymous rate limit (429) on shared runner IPs: same postgres 16-alpine
+        # image via the public Docker Hub mirror. Safe to revert to `postgres:16-alpine`.
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: storyos
           POSTGRES_PASSWORD: storyos
@@ -211,7 +213,9 @@ jobs:
         shard: [1, 2, 3, 4]
     services:
       postgres:
-        image: postgres:16-alpine
+        # Docker Hub anonymous rate limit (429) on shared runner IPs: same postgres 16-alpine
+        # image via the public Docker Hub mirror. Safe to revert to `postgres:16-alpine`.
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: storyos
           POSTGRES_PASSWORD: storyos
@@ -250,7 +254,17 @@ jobs:
       - name: Build api's workspace dependencies
         run: pnpm turbo run build --filter=@storyos/api^...
 
+      # Docker Hub anonymous rate limit (429): test/backup-restore.test.ts starts its own
+      # Testcontainers postgres:16-alpine (+ the testcontainers/ryuk reaper), both docker.io pulls.
+      # The service container above is already that same image from the mirror; tag it with the
+      # name Testcontainers asks for so it finds it locally, and skip the reaper (the runner is
+      # thrown away anyway). Safe to revert together with the service image change.
+      - name: Alias the mirrored postgres for Testcontainers
+        run: docker tag mirror.gcr.io/library/postgres:16-alpine postgres:16-alpine
+
       - name: Test (api shard ${{ matrix.shard }}/4)
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
         run: pnpm --filter @storyos/api exec vitest run --shard=${{ matrix.shard }}/4
 
   # #865 — every other package's tests, plus the repo scripts' own tests: what
@@ -343,8 +357,18 @@ jobs:
           DOCKER_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: node scripts/docker-inputs-changed.mjs
 
+      # Docker Hub anonymous rate limit (429) on shared runner IPs blocks CI: pull the
+      # buildkit driver image (the default, moby/buildkit:buildx-stable-1) and every
+      # docker.io base image in the Dockerfiles (node) through mirror.gcr.io instead. BuildKit falls
+      # back to docker.io if the mirror misses, and the Dockerfiles are untouched, so
+      # production images are built from the same refs. Safe to revert: delete `with:`.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.changes.outputs.any == 'true'
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Build api image
         if: steps.changes.outputs.any == 'true'
