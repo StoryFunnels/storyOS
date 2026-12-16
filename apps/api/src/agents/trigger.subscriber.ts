@@ -4,6 +4,7 @@ import type { DomainEvent } from '../events/domain-events.service';
 import { RecordsService } from '../records/records.service';
 import type { ProjectedRecord } from '../records/records.service';
 import { AgentsService } from './agents.service';
+import { READ_ONLY_SYSTEM_WRITERS } from '../common/system-databases';
 
 /**
  * Loop guard (a): mirrors the automations engine. An agent's write carries the
@@ -34,6 +35,15 @@ const MAX_BINDINGS = 200;
  * dispatches exactly one run, and a re-save of a record already sitting in the
  * state dispatches nothing.
  */
+/**
+ * Ticket #1436 - whose action moved the record, for the wake's `requestedBy`. A write the SYSTEM made (the Time off projection moving a
+ * request to Pending / Approved / Declined) has no person behind it: its actor is not a member, so passing it through would have every
+ * such wake skipped as `requester_not_member`. null is "a system cause", which the wake queue already knows how to carry.
+ */
+function requesterOf(event: DomainEvent): string | null {
+  return Object.values(READ_ONLY_SYSTEM_WRITERS).includes(event.actorId ?? '') ? null : event.actorId;
+}
+
 @Injectable()
 export class AgentTriggerSubscriber implements OnModuleInit {
   private readonly logger = new Logger(AgentTriggerSubscriber.name);
@@ -107,7 +117,7 @@ export class AgentTriggerSubscriber implements OnModuleInit {
         agentId,
         recordId: event.recordId,
         databaseId: event.databaseId,
-        requestedBy: event.actorId,
+        requestedBy: requesterOf(event),
         depth: event.depth,
         triggerId: binding.id,
         code: verdict.code,
@@ -175,7 +185,7 @@ export class AgentTriggerSubscriber implements OnModuleInit {
           wakeReason: 'assigned',
           inputRecordId: event.recordId,
           owner,
-          requestedBy: event.actorId,
+          requestedBy: requesterOf(event),
           retries: 2,
           depth: event.depth + 1,
         });
@@ -297,7 +307,7 @@ export class AgentTriggerSubscriber implements OnModuleInit {
           inputRecordId: event.recordId,
           owner,
           // ticket #1130: whose action moved the record (a Your-own-AI wake is created only if they can see the record and the agent).
-          requestedBy: event.actorId,
+          requestedBy: requesterOf(event),
           // Unattended: retry a transient failure twice with backoff before the
           // Run lands as the dead-letter.
           retries: 2,

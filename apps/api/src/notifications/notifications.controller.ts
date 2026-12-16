@@ -42,6 +42,10 @@ export class NotificationsController {
       'connection_error',
       // MN-262: a source's own monthly run cap was reached, also never opt-out-able.
       'source_run_cap_reached',
+      // Ticket #1436: Time off approvals, bare and never opt-out-able.
+      'time_off_requested',
+      'time_off_decided',
+      'time_off_reminder',
     ]);
     const page = await this.notifications.list(req.membership, req.user.id, unreadOnly === 'true', cursor, {
       type: type && allowed.has(type) ? (type as NotificationType) : undefined,

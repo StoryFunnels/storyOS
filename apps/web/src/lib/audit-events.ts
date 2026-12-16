@@ -155,6 +155,11 @@ const PHRASES: Record<string, PhraseFn> = {
   'time_off.default_terms_changed': (p) => sentence('Changed the workspace default Time off terms', { detail: Object.keys(asRecord(p.changes)).join(', ') || null }),
   'time_off.default_terms_reset': () => sentence('Put the workspace default Time off terms back to the built-in ones'),
   'time_off.extra_days_added': (p) => sentence('Gave extra Time off days to', { name: str(asRecord(p.object).name), detail: extraDaysDetail(p) }),
+  'time_off.request_approved': (p) => sentence('Approved the Time off request of', { name: str(asRecord(p.object).name), detail: str(asRecord(p).note) }),
+  'time_off.request_declined': (p) => sentence('Declined the Time off request of', { name: str(asRecord(p.object).name), detail: str(asRecord(p).note) }),
+  'time_off.approvals_switched': (p) => sentence(
+      p.approvals === true ? 'Turned on Time off approvals' : p.approvals === false ? 'Turned off Time off approvals' : p.sick_exempt === false ? 'Made sick leave need approval' : 'Exempted sick leave from approval',
+    ),
   'time_off.extra_days_removed': (p) => sentence('Removed extra Time off days from', { name: str(asRecord(p.object).name), detail: extraDaysDetail(p) }),
   'automation.taken_over': (p) => sentence('Took over the automation rule', { name: str(asRecord(p.object).name) }),
   'runner.paired': (p) => sentence('Paired the Runner', { name: str(asRecord(p.object).name) }),

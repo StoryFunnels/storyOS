@@ -79,6 +79,10 @@ export const updateWorkspaceSchema = atLeastOneField(z.object({
   default_agent_model: agentModelSchema.nullable().optional(),
   /** Time off (ticket #1403) — the team calendar, OFF by default; the workspace's own admin switches it in Settings → General. */
   time_off: z.boolean().optional(),
+  /** Ticket #1436 — "Bookings need approval": off by default. Turning it off approves everything still pending. */
+  time_off_approvals: z.boolean().optional(),
+  /** Ticket #1436 — sick leave is never asked for in advance: exempt from approval (default true); false = it needs approval too. */
+  time_off_sick_exempt: z.boolean().optional(),
   /** #400 — null clears it. */
   description: descriptionPatchSchema,
   /** #539 — merged over the existing value; a field omitted here is left
