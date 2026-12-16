@@ -41,7 +41,7 @@ export function LevelMenu({
           disabled={disabled}
           aria-label={`Level for ${label}: ${levelWord(level)}`}
           className={cn(
-            'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-default bg-card px-2.5 text-label text-ink hover:bg-hover disabled:opacity-60 disabled:hover:bg-card max-md:h-10',
+            'inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border border-border-default bg-card px-2.5 text-label text-ink hover:bg-hover disabled:opacity-60 disabled:hover:bg-card max-md:h-10',
             level === null && 'text-faint',
           )}
         >
