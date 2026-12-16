@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { SettingsColumn } from '@/components/settings/settings-column';
 
 /**
  * The Settings page column (ticket #1186, Dara's shell scope from ticket #1216): ONE place for where a Settings page sits.
@@ -16,12 +17,5 @@ import type { ReactNode } from 'react';
  * as the prototype draws every page. A page that truly needs room can opt out by moving out of this layout, not by overriding it.
  */
 export default function SettingsLayout({ children }: { children: ReactNode }) {
-  return (
-    <div
-      data-testid="settings-column"
-      className="box-content max-w-[644px] min-[1366px]:max-w-[720px] px-4 pb-8 pt-4 sm:px-7 sm:pt-[22px] [&>*]:mx-0! [&>*]:max-w-none! [&>*]:p-0!"
-    >
-      {children}
-    </div>
-  );
+  return <SettingsColumn>{children}</SettingsColumn>;
 }

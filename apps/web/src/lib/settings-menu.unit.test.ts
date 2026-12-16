@@ -30,7 +30,7 @@ describe('the menu per role, cloud and self-managed (reads the same declaration 
   it('an admin on cloud sees all five tiers in the design order', () => {
     expect(titles('admin')).toEqual([
       ['You', ['Profile', 'Preferences', 'Notifications', 'Referrals']],
-      ['Workspace', ['General', 'Members', 'Plan & billing', 'Packs']],
+      ['Workspace', ['General', 'Members', 'Teams', 'Access', 'Plan & billing', 'Packs']],
       ['AI', ['Connect your AI', 'Runners', 'Agent rules']],
       ['Connections', ['Integrations', 'API tokens', 'Webhooks']],
       ['Data & security', ['Export', 'Trash', 'Audit log']],

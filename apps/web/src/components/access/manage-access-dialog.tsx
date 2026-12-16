@@ -10,6 +10,8 @@ import type { AccessScope } from '@/lib/access-queries';
 import { ROLE_WORDS, restrictPreview } from '@/lib/access-model';
 import type { AccessCard, DatabaseTarget, GrantRole, Person, PersonRow, SpaceTarget, Target } from '@/lib/access-model';
 import { useDatabases, useSpaces } from '@/lib/queries';
+import { TeamsShareBody } from '@/components/access/teams-share';
+import { useMatrix, useTeams } from '@/lib/teams-api';
 
 type Step = { kind: 'main' } | { kind: 'restrict' } | { kind: 'open' };
 
@@ -31,6 +33,7 @@ export function ManageAccessDialog({ ws, scope }: { ws: string; scope: AccessSco
   const spaces = useSpaces(ws);
   const databases = useDatabases(ws);
   const { people, grants, isPending, isError } = useAccessPeopleAndGrants(ws);
+  const teams = useTeams(ws);
   const { grant, revoke, setRestricted } = useAccessMutations(ws, active);
 
   const target = buildTarget(active, spaces.data, databases.data);
@@ -41,6 +44,21 @@ export function ManageAccessDialog({ ws, scope }: { ws: string; scope: AccessSco
 
   const sheet =
     'max-w-lg max-h-[85dvh] overflow-y-auto max-md:top-auto max-md:bottom-0 max-md:left-0 max-md:max-h-[92dvh] max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:p-4 max-md:pt-7 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]';
+
+  // Ticket #1427: a workspace WITH teams shares a space with teams (Dara's mock); one without behaves as it always did (decision 3 on ticket #1021).
+  const matrix = useMatrix(ws);
+  const hasTeams = (teams.data?.length ?? 0) > 0;
+  // An OPEN space gives every member the baseline already (ADR-0023 §4), so sharing it with a team means nothing until it is restricted: that stays the old dialog's job.
+  const restricted = matrix.data?.spaces.find((x) => x.space_id === target?.id)?.restricted ?? false;
+  if (target?.kind === 'space' && hasTeams && restricted) {
+    return (
+      <DialogContent title={`Share “${target.name}”`} className={sheet}>
+        <div aria-hidden className="absolute left-1/2 top-2.5 h-1 w-9 -translate-x-1/2 rounded-full bg-border-strong md:hidden" />
+        <p className="-mt-2 mb-3 text-label text-muted">Who can open this space and its databases.</p>
+        <div className="mt-3"><TeamsShareBody ws={ws} spaceId={target.id} spaceName={target.name} /></div>
+      </DialogContent>
+    );
+  }
 
   if (!target || isPending || isError) {
     return (

@@ -54,7 +54,7 @@ export type SettingsCloudGate = 'billing' | 'referrals';
 
 export type SettingsPageId =
   | 'profile' | 'preferences' | 'notifications' | 'referrals'
-  | 'general' | 'members' | 'billing' | 'packs'
+  | 'general' | 'members' | 'teams' | 'access' | 'billing' | 'packs'
   | 'connect-ai' | 'runners' | 'agent-rules'
   | 'integrations' | 'api-tokens' | 'webhooks'
   | 'export' | 'trash' | 'audit-log';
@@ -94,6 +94,8 @@ export const SETTINGS_PAGES: ReadonlyArray<SettingsPage> = [
 
   { id: 'general', group: 'workspace', label: 'General', access: 'admins', path: '/general' },
   { id: 'members', group: 'workspace', label: 'Members', access: 'admins', path: '/members' },
+  { id: 'teams', group: 'workspace', label: 'Teams', access: 'admins', path: '/teams' },
+  { id: 'access', group: 'workspace', label: 'Access', access: 'admins', path: '/access' },
   { id: 'billing', group: 'workspace', label: 'Plan & billing', access: 'admins', path: '/billing', cloud: 'billing' },
   // Ticket #1186: the installed packs live here; the marketplace (choosing and installing) stays at /w/{ws}/packs, reached by "Browse packs".
   { id: 'packs', group: 'workspace', label: 'Packs', access: 'admins', path: '/packs' },

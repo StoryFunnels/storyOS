@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import posthog from 'posthog-js';
@@ -25,6 +26,7 @@ import { MEMBERS_COPY, ROLE_DESCRIPTIONS, showsRoleMenu } from '@/lib/members-co
 import { confirmRemoveMember, confirmRevokeInvite, confirmRoleChange, type WorkspaceRole } from '@/lib/settings-confirmations';
 import { Label } from '@/components/ui/label';
 import { FreeGuestTip } from '@/components/free-guest-tip';
+import { InviteAccessDialog } from '@/components/members/invite-access-dialog';
 
 interface Member {
   id: string;
@@ -179,7 +181,11 @@ function MembersPageContent() {
               leading={<Avatar userId={member.user.id} name={member.user.name} image={member.user.image} size={26} />}
               title={
                 <>
-                  {member.user.name}
+                  {isAdmin && member.role !== 'admin' ? (
+                    <Link href={`/w/${ws}/settings/members/${member.user.id}`} className="underline-offset-2 hover:underline">{member.user.name}</Link>
+                  ) : (
+                    member.user.name
+                  )}
                   {member.user.id === myUserId && <span className="font-normal text-muted"> · you</span>}
                 </>
               }
@@ -355,6 +361,7 @@ function InviteRow({
 }) {
   const qc = useQueryClient();
   const [link, setLink] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const model = inviteRowModel(invite, now, date);
 
   const resend = useMutation({
@@ -408,9 +415,16 @@ function InviteRow({
       >
         {model.resendLabel}
       </Button>
+      {/* Ticket #1427: a pending invite's teams and exceptions are editable until it is accepted (an expired one has nothing to apply). */}
+      {model.state !== 'expired' && (
+        <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
+          Edit invite
+        </Button>
+      )}
       <Button variant="secondary" size="sm" onClick={onRevoke}>
         Revoke
       </Button>
+      {editing && <InviteAccessDialog ws={ws} invite={invite} open={editing} onOpenChange={setEditing} onRevoke={onRevoke} />}
     </SettingsRow>
   );
 }

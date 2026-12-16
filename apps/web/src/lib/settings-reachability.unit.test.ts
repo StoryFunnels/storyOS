@@ -28,6 +28,8 @@ const HUBS = [HOME_HUB, INTEGRATIONS_HUB];
 const EXEMPT: Record<string, string> = {
   '/integrations/mcp': 'a redirect kept so an old link still resolves (to /connect-ai); it must not be linked',
   '/connections': 'a redirect since ticket #1188 (every credential is on its provider page); kept for the OAuth callback, the editors and old links, and it must not be linked from a hub',
+  '/teams/[teamId]': 'ticket #1427: the thing page behind the Teams list, which IS a nav row; reached the way a record is reached from its database, not from a hub',
+  '/members/[userId]': 'ticket #1427: one person\'s access page. It is reached from a Members row once the API of ticket #1425 replaces the stub (until then it resolves only the stub\'s sample people, so no row links to it)',
   '/governance': 'a redirect kept so an old link still resolves (to /agent-rules, ticket #1187); it must not be linked',
 };
 
