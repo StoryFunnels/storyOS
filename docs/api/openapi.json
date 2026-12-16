@@ -627,6 +627,74 @@
         "x-min-role": "admin"
       }
     },
+    "/api/v1/workspaces/{ws}/invites/{invite}": {
+      "patch": {
+        "operationId": "WorkspaceController_updateInvite",
+        "parameters": [
+          {
+            "name": "invite",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInviteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a PENDING invite's teams and grants (admin); both are applied when the invite is accepted, so access matches the last edit",
+        "tags": [
+          "workspaces"
+        ],
+        "x-min-role": "admin"
+      },
+      "delete": {
+        "operationId": "WorkspaceController_revokeInvite",
+        "parameters": [
+          {
+            "name": "invite",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a pending invite (admin). The invite is kept as a tombstone so its link can say \"revoked\"; it stops being pending at once.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-min-role": "admin"
+      }
+    },
     "/api/v1/workspaces/{ws}/invites/{invite}/resend": {
       "post": {
         "operationId": "WorkspaceController_resendInvite",
@@ -651,36 +719,6 @@
           }
         ],
         "summary": "Resend a pending invite; returns a fresh link (admin)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-min-role": "admin"
-      }
-    },
-    "/api/v1/workspaces/{ws}/invites/{invite}": {
-      "delete": {
-        "operationId": "WorkspaceController_revokeInvite",
-        "parameters": [
-          {
-            "name": "invite",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Revoke a pending invite (admin). The invite is kept as a tombstone so its link can say \"revoked\"; it stops being pending at once.",
         "tags": [
           "workspaces"
         ],
@@ -1247,10 +1285,27 @@
     },
     "/api/v1/workspaces/{ws}/grants": {
       "get": {
+        "description": "Person grants only, exactly as before teams existed: every row has a `user_id`. Team grants (`user_id` null, `team_id` set) are listed only when asked for: `team_id=<team>` for one team, or `include_teams=true` for person and team rows together.",
         "operationId": "GrantsController_list",
         "parameters": [
           {
             "name": "user_id",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team_id",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_teams",
             "required": true,
             "in": "query",
             "schema": {
@@ -1268,7 +1323,7 @@
             "bearer": []
           }
         ],
-        "summary": "List access grants (optionally for one user)",
+        "summary": "List access grants (optionally for one user or one team)",
         "tags": [
           "access"
         ],
@@ -1328,6 +1383,476 @@
           }
         ],
         "summary": "Revoke a grant",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/teams": {
+      "get": {
+        "operationId": "TeamsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List teams (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      },
+      "post": {
+        "operationId": "TeamsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTeamDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a team (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/teams/{team}": {
+      "get": {
+        "operationId": "TeamsController_get",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One team with its members and what it is shared (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      },
+      "patch": {
+        "operationId": "TeamsController_rename",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTeamDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename a team (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      },
+      "delete": {
+        "operationId": "TeamsController_remove",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a team and every grant it held (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/teams/{team}/members": {
+      "put": {
+        "operationId": "TeamsController_setMembers",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMembersDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace a team's members with exactly this list (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      },
+      "post": {
+        "operationId": "TeamsController_addMember",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMemberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add one person to a team (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/teams/{team}/members/{user}": {
+      "delete": {
+        "operationId": "TeamsController_removeMember",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove one person from a team (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/teams/{team}/grants": {
+      "post": {
+        "operationId": "TeamsController_share",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamGrantDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Share a space or database with a team at a level (upserts per scope) (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/teams/{team}/grants/{grant}": {
+      "delete": {
+        "operationId": "TeamsController_unshare",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grant",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stop sharing a space or database with a team (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/teams/{team}/access": {
+      "put": {
+        "operationId": "TeamsController_saveTeamAccess",
+        "parameters": [
+          {
+            "name": "team",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTeamAccessDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bulk save a team's access list: it ends up holding exactly these grants (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/access/matrix": {
+      "get": {
+        "description": "Every live, non-personal space (open ones too: `restricted: false` is the \"Everyone\" row) with the level each team holds on it and on its databases (`role: null` = the team has no grant). `exceptions` lists EVERY personal space/database grant, not only the ones that override teams: read `overrides_teams` (a lowering or \"No access\" exception) and `role` (`none` = No access). Admins are not filtered out, but an admin has no use for a grant, so they normally have none. Record grants are not part of the matrix.",
+        "operationId": "TeamsController_matrix",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The access matrix: spaces x teams, plus the people holding personal grants (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/access/people/{user}": {
+      "get": {
+        "operationId": "TeamsController_effective",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A person's effective access on every space and database, and where each level comes from (admin)",
+        "tags": [
+          "access"
+        ],
+        "x-min-role": "admin"
+      },
+      "put": {
+        "operationId": "TeamsController_savePerson",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePersonAccessDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bulk save a person's page: their teams and their personal grants, then return their effective access (admin)",
         "tags": [
           "access"
         ],
@@ -13997,13 +14522,26 @@
                     "commenter",
                     "contributor",
                     "editor",
-                    "creator"
+                    "creator",
+                    "none"
                   ]
+                },
+                "overrides_teams": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "role"
               ]
+            }
+          },
+          "teams": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           }
         },
@@ -14011,6 +14549,69 @@
           "email",
           "role"
         ]
+      },
+      "UpdateInviteDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member",
+              "guest"
+            ]
+          },
+          "teams": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "grants": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "space_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "database_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "record_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "viewer",
+                    "commenter",
+                    "contributor",
+                    "editor",
+                    "creator",
+                    "none"
+                  ]
+                },
+                "overrides_teams": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "role"
+              ]
+            }
+          }
+        }
       },
       "AcceptInviteDto": {
         "type": "object",
@@ -14212,14 +14813,198 @@
               "commenter",
               "contributor",
               "editor",
-              "creator"
+              "creator",
+              "none"
             ]
+          },
+          "overrides_teams": {
+            "type": "boolean"
           }
         },
         "required": [
           "user_id",
           "role"
         ]
+      },
+      "CreateTeamDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "user_ids": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "UpdateTeamDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "SetMembersDto": {
+        "type": "object",
+        "properties": {
+          "user_ids": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "user_ids"
+        ]
+      },
+      "AddMemberDto": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "user_id"
+        ]
+      },
+      "TeamGrantDto": {
+        "type": "object",
+        "properties": {
+          "space_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "database_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "commenter",
+              "contributor",
+              "editor",
+              "creator"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "SaveTeamAccessDto": {
+        "type": "object",
+        "properties": {
+          "grants": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "space_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "database_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "viewer",
+                    "commenter",
+                    "contributor",
+                    "editor",
+                    "creator"
+                  ]
+                }
+              },
+              "required": [
+                "role"
+              ]
+            }
+          }
+        },
+        "required": [
+          "grants"
+        ]
+      },
+      "SavePersonAccessDto": {
+        "type": "object",
+        "properties": {
+          "team_ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "grants": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "space_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "database_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "viewer",
+                    "commenter",
+                    "contributor",
+                    "editor",
+                    "creator",
+                    "none"
+                  ]
+                },
+                "overrides_teams": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "role"
+              ]
+            }
+          }
+        }
       },
       "AttributeDto": {
         "type": "object",

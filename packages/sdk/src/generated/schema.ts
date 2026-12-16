@@ -299,23 +299,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{ws}/invites/{invite}/resend": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resend a pending invite; returns a fresh link (admin) */
-        post: operations["WorkspaceController_resendInvite"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/workspaces/{ws}/invites/{invite}": {
         parameters: {
             query?: never;
@@ -328,6 +311,24 @@ export interface paths {
         post?: never;
         /** Revoke a pending invite (admin). The invite is kept as a tombstone so its link can say "revoked"; it stops being pending at once. */
         delete: operations["WorkspaceController_revokeInvite"];
+        options?: never;
+        head?: never;
+        /** Edit a PENDING invite's teams and grants (admin); both are applied when the invite is accepted, so access matches the last edit */
+        patch: operations["WorkspaceController_updateInvite"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/invites/{invite}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend a pending invite; returns a fresh link (admin) */
+        post: operations["WorkspaceController_resendInvite"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -633,7 +634,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List access grants (optionally for one user) */
+        /**
+         * List access grants (optionally for one user or one team)
+         * @description Person grants only, exactly as before teams existed: every row has a `user_id`. Team grants (`user_id` null, `team_id` set) are listed only when asked for: `team_id=<team>` for one team, or `include_teams=true` for person and team rows together.
+         */
         get: operations["GrantsController_list"];
         put?: never;
         /** Grant a role on a space or database (upserts per scope) */
@@ -656,6 +660,167 @@ export interface paths {
         post?: never;
         /** Revoke a grant */
         delete: operations["GrantsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List teams (admin) */
+        get: operations["TeamsController_list"];
+        put?: never;
+        /** Create a team (admin) */
+        post: operations["TeamsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/teams/{team}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One team with its members and what it is shared (admin) */
+        get: operations["TeamsController_get"];
+        put?: never;
+        post?: never;
+        /** Delete a team and every grant it held (admin) */
+        delete: operations["TeamsController_remove"];
+        options?: never;
+        head?: never;
+        /** Rename a team (admin) */
+        patch: operations["TeamsController_rename"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/teams/{team}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a team's members with exactly this list (admin) */
+        put: operations["TeamsController_setMembers"];
+        /** Add one person to a team (admin) */
+        post: operations["TeamsController_addMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/teams/{team}/members/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one person from a team (admin) */
+        delete: operations["TeamsController_removeMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/teams/{team}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Share a space or database with a team at a level (upserts per scope) (admin) */
+        post: operations["TeamsController_share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/teams/{team}/grants/{grant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop sharing a space or database with a team (admin) */
+        delete: operations["TeamsController_unshare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/teams/{team}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Bulk save a team's access list: it ends up holding exactly these grants (admin) */
+        put: operations["TeamsController_saveTeamAccess"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/access/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The access matrix: spaces x teams, plus the people holding personal grants (admin)
+         * @description Every live, non-personal space (open ones too: `restricted: false` is the "Everyone" row) with the level each team holds on it and on its databases (`role: null` = the team has no grant). `exceptions` lists EVERY personal space/database grant, not only the ones that override teams: read `overrides_teams` (a lowering or "No access" exception) and `role` (`none` = No access). Admins are not filtered out, but an admin has no use for a grant, so they normally have none. Record grants are not part of the matrix.
+         */
+        get: operations["TeamsController_matrix"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/access/people/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A person's effective access on every space and database, and where each level comes from (admin) */
+        get: operations["TeamsController_effective"];
+        /** Bulk save a person's page: their teams and their personal grants, then return their effective access (admin) */
+        put: operations["TeamsController_savePerson"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5737,7 +5902,25 @@ export interface components {
                 /** Format: uuid */
                 record_id?: string;
                 /** @enum {string} */
-                role: "viewer" | "commenter" | "contributor" | "editor" | "creator";
+                role: "viewer" | "commenter" | "contributor" | "editor" | "creator" | "none";
+                overrides_teams?: boolean;
+            }[];
+            teams?: string[];
+        };
+        UpdateInviteDto: {
+            /** @enum {string} */
+            role?: "admin" | "member" | "guest";
+            teams?: string[];
+            grants?: {
+                /** Format: uuid */
+                space_id?: string;
+                /** Format: uuid */
+                database_id?: string;
+                /** Format: uuid */
+                record_id?: string;
+                /** @enum {string} */
+                role: "viewer" | "commenter" | "contributor" | "editor" | "creator" | "none";
+                overrides_teams?: boolean;
             }[];
         };
         AcceptInviteDto: {
@@ -5790,7 +5973,51 @@ export interface components {
             /** Format: uuid */
             record_id?: string;
             /** @enum {string} */
+            role: "viewer" | "commenter" | "contributor" | "editor" | "creator" | "none";
+            overrides_teams?: boolean;
+        };
+        CreateTeamDto: {
+            name: string;
+            user_ids?: string[];
+        };
+        UpdateTeamDto: {
+            name: string;
+        };
+        SetMembersDto: {
+            user_ids: string[];
+        };
+        AddMemberDto: {
+            user_id: string;
+        };
+        TeamGrantDto: {
+            /** Format: uuid */
+            space_id?: string;
+            /** Format: uuid */
+            database_id?: string;
+            /** @enum {string} */
             role: "viewer" | "commenter" | "contributor" | "editor" | "creator";
+        };
+        SaveTeamAccessDto: {
+            grants: {
+                /** Format: uuid */
+                space_id?: string;
+                /** Format: uuid */
+                database_id?: string;
+                /** @enum {string} */
+                role: "viewer" | "commenter" | "contributor" | "editor" | "creator";
+            }[];
+        };
+        SavePersonAccessDto: {
+            team_ids?: string[];
+            grants?: {
+                /** Format: uuid */
+                space_id?: string;
+                /** Format: uuid */
+                database_id?: string;
+                /** @enum {string} */
+                role: "viewer" | "commenter" | "contributor" | "editor" | "creator" | "none";
+                overrides_teams?: boolean;
+            }[];
         };
         AttributeDto: {
             code: string;
@@ -8788,25 +9015,6 @@ export interface operations {
             };
         };
     };
-    WorkspaceController_resendInvite: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                invite: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     WorkspaceController_revokeInvite: {
         parameters: {
             query?: never;
@@ -8819,6 +9027,48 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    WorkspaceController_updateInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInviteDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    WorkspaceController_resendInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9242,6 +9492,8 @@ export interface operations {
         parameters: {
             query: {
                 user_id: string;
+                team_id: string;
+                include_teams: string;
             };
             header?: never;
             path?: never;
@@ -9288,6 +9540,296 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeamDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTeamDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_setMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMembersDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_addMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddMemberDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_removeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamGrantDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_unshare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+                grant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_saveTeamAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTeamAccessDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_matrix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_effective: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TeamsController_savePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePersonAccessDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {

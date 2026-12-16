@@ -168,9 +168,11 @@ export const createInviteSchema = z
     role: membershipRoleSchema,
     /** Required for guests (ADR-0007): what they can access, at which role. */
     grants: z.array(grantScopeSchema).min(1).max(50).optional(),
+    /** Ticket #1425 — teams the person joins on accept (members and guests). Editable while the invite is pending. */
+    teams: z.array(z.uuid()).max(100).optional(),
   })
-  .refine((v) => v.role !== 'guest' || (v.grants && v.grants.length > 0), {
-    message: 'guest invites require at least one grant',
+  .refine((v) => v.role !== 'guest' || (v.grants && v.grants.length > 0) || (v.teams && v.teams.length > 0), {
+    message: 'guest invites require at least one grant or team',
     path: ['grants'],
   });
 

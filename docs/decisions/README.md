@@ -43,3 +43,4 @@ Decisions we don't relitigate. If you want to change one, open a new ADR that su
 - [ADR-0020 — Multi-source boards: one column set, per-source mapping](ADR-0020-multi-source-boards.md)
 - [ADR-0021 — The StoryOS Runner: wake hired agents inside the customer's own Claude Code or Cursor](ADR-0021-storyos-runner.md)
 - [ADR-0022 — A projection kept by StoryOS is read-only to people (Time off in the people model)](ADR-0022-read-only-system-projections.md)
+- [ADR-0023 — Teams: share spaces and databases with a team, on the existing ladder](ADR-0023-teams.md)
