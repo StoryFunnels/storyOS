@@ -80,7 +80,7 @@ The build replaces the **gate** inside those, not their callers:
 | Bound token (ticket #543) | today a member owner gets `creator` on each listed entry. **Must change:** the grant becomes `min(creator, what the owner can reach)`, so a bound token can never be wider than its member |
 | MCP / OAuth connected AI | the same member, the same answer (ticket #543 already routes them through the same guard) |
 | Tyron / agents (ADR-0016) | actor is the member; an AI must not read what its human cannot |
-| Automations | run as the rule's creator; a rule whose creator loses access to a database it touches **fails visibly** (a run error and a notification to the creator), never silently skips and never keeps working |
+| Automations | run as the rule's creator; a rule whose creator loses access to a database it touches **fails visibly** (a run error and a notification to the creator), never silently skips and never keeps working. A template token that reaches across a relation (`{Group}`, `{linked.Title}`) is read as the rule's creator too: a related record they cannot read renders empty, exactly as an empty relation does (ticket #1429) |
 | Sources and importers (Shopify, Linear mirror, GitHub, ...) | write as the configuring admin or member; a write into a database the actor cannot reach is refused and recorded as a failed run |
 | Notifications, watchers, e-mail, digests, Slack | **suppress at emit time** (the rule already used for personal space and threads): a recipient without access is dropped when the notification is created, never filtered when it is read |
 | Public views, portal, forms | unaffected by who the viewer is, but a restricted database cannot be published or exposed to a public form without an explicit admin act (§9) |
