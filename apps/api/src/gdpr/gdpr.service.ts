@@ -41,6 +41,7 @@ import {
   skills,
   timeOffBookings,
   timeOffLeaveTypes,
+  timeOffExtraDays,
   timeOffTerms,
   user,
   userPreferences,
@@ -360,6 +361,10 @@ export class GdprService {
       .select()
       .from(timeOffTerms)
       .where(and(eq(timeOffTerms.workspaceId, workspaceId), eq(timeOffTerms.userId, userId)));
+    const extraDayRows = await this.db
+      .select()
+      .from(timeOffExtraDays)
+      .where(and(eq(timeOffExtraDays.workspaceId, workspaceId), eq(timeOffExtraDays.userId, userId)));
     const leaveTypeNames = new Map(
       (await this.db.select({ id: timeOffLeaveTypes.id, name: timeOffLeaveTypes.name }).from(timeOffLeaveTypes).where(eq(timeOffLeaveTypes.workspaceId, workspaceId))).map((t) => [t.id, t.name]),
     );
@@ -432,6 +437,8 @@ export class GdprService {
             updated_at: termsRow.updatedAt,
           }
         : null,
+      // Ticket #1432 (extra days) - one-off days an admin gave or took for them, with the admin's note.
+      time_off_extra_days: extraDayRows.map((e) => ({ year: e.year, days: e.days, note: e.note, created_at: e.createdAt })),
     };
   }
 
@@ -484,14 +491,15 @@ export class GdprService {
     const timeOff = (await tx.delete(timeOffBookings).where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId))).returning({ id: timeOffBookings.id })).length;
     // Ticket #1432 - the terms an admin set for them in THIS workspace.
     const timeOffTermsRemoved = (await tx.delete(timeOffTerms).where(and(eq(timeOffTerms.workspaceId, workspaceId), eq(timeOffTerms.userId, userId))).returning({ id: timeOffTerms.id })).length;
-    // ... and the person's NAME in the audit events about those terms (the event stays, it says an admin changed someone's terms).
+    const timeOffExtraRemoved = (await tx.delete(timeOffExtraDays).where(and(eq(timeOffExtraDays.workspaceId, workspaceId), eq(timeOffExtraDays.userId, userId))).returning({ id: timeOffExtraDays.id })).length;
+    // ... and the person's NAME (and an extra-days NOTE, which is about them) in the audit events about those terms (the event stays, it says an admin changed someone's terms).
     await tx
       .update(activityEvents)
-      .set({ payload: sql`jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb)` })
+      .set({ payload: sql`CASE WHEN ${activityEvents.payload} ? 'note' THEN jsonb_set(jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb), '{note}', 'null'::jsonb) ELSE jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb) END` })
       .where(
         and(
           eq(activityEvents.workspaceId, workspaceId),
-          sql`${activityEvents.type} IN ('time_off.terms_changed', 'time_off.terms_reset')`,
+          sql`${activityEvents.type} IN ('time_off.terms_changed', 'time_off.terms_reset', 'time_off.extra_days_added', 'time_off.extra_days_removed')`,
           sql`${activityEvents.payload} -> 'object' ->> 'id' = ${userId}`,
         ),
       );
@@ -509,6 +517,7 @@ export class GdprService {
         notifications: notifs,
         time_off_bookings: timeOff,
         time_off_terms: timeOffTermsRemoved,
+        time_off_extra_days: timeOffExtraRemoved,
         user_field_references: userFieldsCleared,
       },
       tokens,

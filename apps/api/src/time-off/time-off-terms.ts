@@ -5,6 +5,7 @@ import {
   type TimeOffCountry,
   type TimeOffHoliday,
   type TimeOffTerms,
+  type TimeOffTermsPatch,
 } from '@storyos/schemas';
 import { HOLIDAY_PRESETS } from './holiday-presets';
 
@@ -35,17 +36,51 @@ export const isDefaultTerms = (t: StoredTerms | undefined) =>
     !t.addedHolidays?.length &&
     !t.removedHolidays?.length);
 
-export function effectiveTerms(stored: StoredTerms | undefined): TimeOffTerms {
-  const t = stored ?? NO_TERMS;
-  const country = t.country && t.country in HOLIDAY_PRESETS ? (t.country as TimeOffCountry) : null;
+const sortAdded = (l: Array<{ date: string; name?: string }>) => [...l].sort((a, b) => (a.date < b.date ? -1 : 1));
+
+/**
+ * THE settings resolver (ticket #1432) - the one function anything that needs "what are this person's terms" calls (the balance, the
+ * Time off database, the terms routes; approvals build on it). Precedence, field by field: the person's own value, else the
+ * workspace's default, else the built-in one (24 days, Monday to Friday, carry-over on, no holidays). Nothing set anywhere = exactly
+ * the behaviour from before terms existed.
+ *
+ * Holidays: the person's own country beats the workspace's. A day the person ADDS is a holiday for them and a day they REMOVE is not,
+ * whatever the workspace says; every other day of the workspace's added/removed lists applies to them as well.
+ */
+export function resolveTerms(person: StoredTerms | undefined, workspace?: StoredTerms): TimeOffTerms {
+  const p = person ?? NO_TERMS;
+  const w = workspace ?? NO_TERMS;
+  const pick = <T>(own: T | null, fallback: T | null, builtIn: T): T => own ?? fallback ?? builtIn;
+  const code = p.country ?? w.country;
+  const country = code && code in HOLIDAY_PRESETS ? (code as TimeOffCountry) : null;
+  const ownAdded = p.addedHolidays ?? [];
+  const ownRemoved = p.removedHolidays ?? [];
+  const added = [...ownAdded, ...(w.addedHolidays ?? []).filter((h) => !ownRemoved.includes(h.date) && !ownAdded.some((o) => o.date === h.date))];
+  const removed = [...new Set([...ownRemoved, ...(w.removedHolidays ?? []).filter((d) => !ownAdded.some((o) => o.date === d))])];
+  const weekdays = pick(p.workingWeekdays, w.workingWeekdays, [...TIME_OFF_DEFAULT_WEEKDAYS] as number[]);
   return {
     country,
-    allowance_days: t.allowanceDays ?? TIME_OFF_DEFAULT_DAYS,
-    working_weekdays: t.workingWeekdays ? [...t.workingWeekdays].sort((a, b) => a - b) : [...TIME_OFF_DEFAULT_WEEKDAYS],
-    carry_over: t.carryOver ?? TIME_OFF_DEFAULT_CARRY_OVER,
-    added_holidays: [...(t.addedHolidays ?? [])].sort((a, b) => (a.date < b.date ? -1 : 1)),
-    removed_holidays: [...(t.removedHolidays ?? [])].sort(),
+    allowance_days: pick(p.allowanceDays, w.allowanceDays, TIME_OFF_DEFAULT_DAYS),
+    working_weekdays: [...weekdays].sort((a, b) => a - b),
+    carry_over: pick(p.carryOver, w.carryOver, TIME_OFF_DEFAULT_CARRY_OVER),
+    added_holidays: sortAdded(added),
+    removed_holidays: removed.sort(),
     preset_years: country ? HOLIDAY_PRESETS[country].years : null,
+  };
+}
+
+/** Terms with no workspace default behind them (the person's own, or the workspace's own, as stored). */
+export const effectiveTerms = (stored: StoredTerms | undefined): TimeOffTerms => resolveTerms(stored);
+
+/** Apply a PATCH body to stored terms: keys present change, null puts one back to its default, an array replaces the list. */
+export function applyPatch(had: StoredTerms, patch: TimeOffTermsPatch): StoredTerms {
+  return {
+    country: patch.country !== undefined ? patch.country : had.country,
+    allowanceDays: patch.allowance_days !== undefined ? patch.allowance_days : had.allowanceDays,
+    workingWeekdays: patch.working_weekdays !== undefined ? (patch.working_weekdays ? [...patch.working_weekdays].sort((a, b) => a - b) : null) : had.workingWeekdays,
+    carryOver: patch.carry_over !== undefined ? patch.carry_over : had.carryOver,
+    addedHolidays: patch.added_holidays !== undefined ? (patch.added_holidays.length ? sortAdded(patch.added_holidays) : null) : had.addedHolidays,
+    removedHolidays: patch.removed_holidays !== undefined ? (patch.removed_holidays.length ? [...patch.removed_holidays].sort() : null) : had.removedHolidays,
   };
 }
 

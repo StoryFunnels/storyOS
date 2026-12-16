@@ -2,22 +2,34 @@ import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nest
 import { and, count, eq, sql } from 'drizzle-orm';
 import {
   TIME_OFF_MAX_CUSTOM_TYPES,
+  type TimeOffExtraDay,
+  type TimeOffExtraDayInput,
   type TimeOffHolidayPreset,
   type TimeOffLeaveTypes,
   type TimeOffPersonTerms,
-  type TimeOffTerms,
   type TimeOffTermsList,
   type TimeOffTermsPatch,
+  type TimeOffWorkspaceTerms,
 } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { timeOffBookings, timeOffLeaveTypes, timeOffTerms } from '../db/schema';
+import { timeOffBookings, timeOffExtraDays, timeOffLeaveTypes, timeOffTerms, timeOffWorkspaceTerms } from '../db/schema';
 import { codedException } from '../common/coded-exception';
 import { HOLIDAY_PRESETS, HOLIDAY_SOURCE } from './holiday-presets';
-import { recordLeaveTypeCreated, recordLeaveTypeDeleted, recordLeaveTypeRenamed, recordTermsChanged, recordTermsReset } from './time-off-audit';
+import {
+  recordDefaultTermsChanged,
+  recordDefaultTermsReset,
+  recordExtraDaysAdded,
+  recordExtraDaysRemoved,
+  recordLeaveTypeCreated,
+  recordLeaveTypeDeleted,
+  recordLeaveTypeRenamed,
+  recordTermsChanged,
+  recordTermsReset,
+} from './time-off-audit';
 import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
 import { TimeOffService } from './time-off.service';
-import { effectiveTerms, holidaysOf, isDefaultTerms, NO_TERMS, type StoredTerms } from './time-off-terms';
+import { applyPatch, holidaysOf, isDefaultTerms, NO_TERMS, resolveTerms, type StoredTerms } from './time-off-terms';
 
 /** The kinds that are always there, with what they do to the days. Never renamed, never removed. */
 const BUILT_IN: TimeOffLeaveTypes['built_in'] = [
@@ -44,8 +56,25 @@ export class TimeOffTermsService {
     private readonly projection: TimeOffProjectionSubscriber,
   ) {}
 
-  private view(userId: string, name: string, stored: StoredTerms | undefined, year?: number): TimeOffPersonTerms {
-    const terms = effectiveTerms(stored);
+  private extraView = (r: typeof timeOffExtraDays.$inferSelect): TimeOffExtraDay => ({
+    id: r.id,
+    user_id: r.userId,
+    year: r.year,
+    days: r.days,
+    note: r.note,
+    created_by: r.createdBy,
+    created_at: r.createdAt.toISOString(),
+  });
+
+  private view(
+    userId: string,
+    name: string,
+    stored: StoredTerms | undefined,
+    workspace: StoredTerms | undefined,
+    extra: Array<typeof timeOffExtraDays.$inferSelect>,
+    year?: number,
+  ): TimeOffPersonTerms {
+    const terms = resolveTerms(stored, workspace);
     return {
       user_id: userId,
       name,
@@ -54,16 +83,21 @@ export class TimeOffTermsService {
       ...(year !== undefined
         ? { holidays: [...holidaysOf(terms).values()].filter((h) => h.date >= `${iso(year)}-01-01` && h.date <= `${iso(year)}-12-31`).sort((a, b) => (a.date < b.date ? -1 : 1)) }
         : {}),
+      extra_days: extra.filter((e) => e.userId === userId).map(this.extraView),
     };
   }
 
-  /** Everyone's terms: admins only (the controller). */
+  /** Everyone's terms: admins only (the controller). `defaults` is the WORKSPACE default (the built-in one when none is set). */
   async list(workspaceId: string): Promise<TimeOffTermsList> {
     const people = await this.timeOff.people(workspaceId);
-    const stored = await this.timeOff.termsOf(workspaceId);
+    const [stored, workspace, extra] = await Promise.all([
+      this.timeOff.termsOf(workspaceId),
+      this.timeOff.workspaceTermsOf(workspaceId),
+      this.timeOff.extraDaysOf(workspaceId),
+    ]);
     return {
-      defaults: effectiveTerms(undefined),
-      people: people.map((p) => this.view(p.userId, p.name, stored.get(p.userId))),
+      defaults: resolveTerms(workspace),
+      people: people.map((p) => this.view(p.userId, p.name, stored.get(p.userId), workspace, extra)),
     };
   }
 
@@ -76,7 +110,12 @@ export class TimeOffTermsService {
     const userId = target === 'me' ? me.userId : target;
     if (userId !== me.userId && me.role !== 'admin') throw new ForbiddenException('Only an admin reads another person’s Time off terms');
     const person = await this.person(workspaceId, userId);
-    return this.view(userId, person.name, (await this.timeOff.termsOf(workspaceId, [userId])).get(userId), year);
+    const [stored, workspace, extra] = await Promise.all([
+      this.timeOff.termsOf(workspaceId, [userId]),
+      this.timeOff.workspaceTermsOf(workspaceId),
+      this.timeOff.extraDaysOf(workspaceId, [userId]),
+    ]);
+    return this.view(userId, person.name, stored.get(userId), workspace, extra, year);
   }
 
   private async person(workspaceId: string, userId: string) {
@@ -85,37 +124,31 @@ export class TimeOffTermsService {
     return person;
   }
 
-  /** Change the keys present (null puts one back to its default). Nothing changed = nothing written and no event. */
-  async patch(workspaceId: string, userId: string, patch: TimeOffTermsPatch): Promise<TimeOffPersonTerms> {
-    const person = await this.person(workspaceId, userId);
-    const before = (await this.timeOff.termsOf(workspaceId, [userId])).get(userId);
-    const had = before ?? NO_TERMS;
-    const next: StoredTerms = {
-      country: patch.country !== undefined ? patch.country : had.country,
-      allowanceDays: patch.allowance_days !== undefined ? patch.allowance_days : had.allowanceDays,
-      workingWeekdays: patch.working_weekdays !== undefined ? (patch.working_weekdays ? [...patch.working_weekdays].sort((a, b) => a - b) : null) : had.workingWeekdays,
-      carryOver: patch.carry_over !== undefined ? patch.carry_over : had.carryOver,
-      addedHolidays: patch.added_holidays !== undefined ? (patch.added_holidays.length ? [...patch.added_holidays].sort((a, b) => (a.date < b.date ? -1 : 1)) : null) : had.addedHolidays,
-      removedHolidays: patch.removed_holidays !== undefined ? (patch.removed_holidays.length ? [...patch.removed_holidays].sort() : null) : had.removedHolidays,
-    };
+  private assertNoClash(next: StoredTerms) {
     // A day added AND removed across two requests: the pair is checked here, against what is stored, as well as in the body.
     const clash = (next.addedHolidays ?? []).find((h) => next.removedHolidays?.includes(h.date));
     if (clash) throw codedException(422, 'time_off_holiday_clash', `${clash.date} is both an added and a removed holiday`, { day: clash.date });
+  }
 
-    const changes = this.diff(effectiveTerms(before), effectiveTerms(next));
+  /** Change the keys present (null puts one back to its default). Nothing changed = nothing written and no event. */
+  async patch(workspaceId: string, userId: string, patch: TimeOffTermsPatch): Promise<TimeOffPersonTerms> {
+    const person = await this.person(workspaceId, userId);
+    const [stored, workspace, extra] = await Promise.all([
+      this.timeOff.termsOf(workspaceId, [userId]),
+      this.timeOff.workspaceTermsOf(workspaceId),
+      this.timeOff.extraDaysOf(workspaceId, [userId]),
+    ]);
+    const before = stored.get(userId);
+    const next = applyPatch(before ?? NO_TERMS, patch);
+    this.assertNoClash(next);
+
+    const changes = this.diff(before, next);
     if (Object.keys(changes).length) {
       await this.db.transaction(async (tx) => {
         if (isDefaultTerms(next)) {
           await tx.delete(timeOffTerms).where(and(eq(timeOffTerms.workspaceId, workspaceId), eq(timeOffTerms.userId, userId)));
         } else {
-          const values = {
-            country: next.country,
-            allowanceDays: next.allowanceDays,
-            workingWeekdays: next.workingWeekdays,
-            carryOver: next.carryOver,
-            addedHolidays: next.addedHolidays,
-            removedHolidays: next.removedHolidays,
-          };
+          const values = this.columns(next);
           await tx
             .insert(timeOffTerms)
             .values({ workspaceId, userId, ...values })
@@ -125,7 +158,18 @@ export class TimeOffTermsService {
       });
       this.projection.dispatch(workspaceId);
     }
-    return this.view(userId, person.name, isDefaultTerms(next) ? undefined : next);
+    return this.view(userId, person.name, isDefaultTerms(next) ? undefined : next, workspace, extra);
+  }
+
+  private columns(next: StoredTerms) {
+    return {
+      country: next.country,
+      allowanceDays: next.allowanceDays,
+      workingWeekdays: next.workingWeekdays,
+      carryOver: next.carryOver,
+      addedHolidays: next.addedHolidays,
+      removedHolidays: next.removedHolidays,
+    };
   }
 
   /** Back to all defaults. Idempotent: a person with nothing set answers 204 and writes nothing. */
@@ -142,12 +186,98 @@ export class TimeOffTermsService {
     if (gone) this.projection.dispatch(workspaceId);
   }
 
-  /** `{ key: { from, to } }` for each EFFECTIVE value that moved. */
-  private diff(a: TimeOffTerms, b: TimeOffTerms): Record<string, { from: unknown; to: unknown }> {
-    const out: Record<string, { from: unknown; to: unknown }> = {};
-    for (const key of ['country', 'allowance_days', 'working_weekdays', 'carry_over', 'added_holidays', 'removed_holidays'] as const) {
-      if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) out[key] = { from: a[key], to: b[key] };
+  // ---- the workspace default (everyone who has not set their own) -------------------------------------------------------------
+
+  async getWorkspace(workspaceId: string): Promise<TimeOffWorkspaceTerms> {
+    const stored = await this.timeOff.workspaceTermsOf(workspaceId);
+    return { terms: resolveTerms(stored), is_default: isDefaultTerms(stored) };
+  }
+
+  /** Same body and rules as a person's PATCH. A change moves everyone who has not set that term themselves. */
+  async patchWorkspace(workspaceId: string, patch: TimeOffTermsPatch): Promise<TimeOffWorkspaceTerms> {
+    const before = await this.timeOff.workspaceTermsOf(workspaceId);
+    const next = applyPatch(before ?? NO_TERMS, patch);
+    this.assertNoClash(next);
+    const changes = this.diff(before, next);
+    if (Object.keys(changes).length) {
+      await this.db.transaction(async (tx) => {
+        if (isDefaultTerms(next)) {
+          await tx.delete(timeOffWorkspaceTerms).where(eq(timeOffWorkspaceTerms.workspaceId, workspaceId));
+        } else {
+          const values = this.columns(next);
+          await tx
+            .insert(timeOffWorkspaceTerms)
+            .values({ workspaceId, ...values })
+            .onConflictDoUpdate({ target: [timeOffWorkspaceTerms.workspaceId], set: { ...values, updatedAt: new Date() } });
+        }
+        await recordDefaultTermsChanged(tx, { workspaceId, object: { kind: 'workspace', id: workspaceId, name: 'Workspace default' }, extra: { changes } });
+      });
+      this.projection.dispatch(workspaceId);
     }
+    return { terms: resolveTerms(isDefaultTerms(next) ? undefined : next), is_default: isDefaultTerms(next) };
+  }
+
+  async resetWorkspace(workspaceId: string): Promise<void> {
+    const gone = await this.db.transaction(async (tx) => {
+      const deleted = await tx.delete(timeOffWorkspaceTerms).where(eq(timeOffWorkspaceTerms.workspaceId, workspaceId)).returning();
+      if (deleted.length) await recordDefaultTermsReset(tx, { workspaceId, object: { kind: 'workspace', id: workspaceId, name: 'Workspace default' } });
+      return deleted.length;
+    });
+    if (gone) this.projection.dispatch(workspaceId);
+  }
+
+  // ---- one-off extra days ------------------------------------------------------------------------------------------------------
+
+  /** Admin gives (+) or takes (-) days for one person in one year; they add to that year's allowance and carry over like any day. */
+  async addExtraDays(workspaceId: string, adminId: string, userId: string, input: TimeOffExtraDayInput): Promise<TimeOffExtraDay> {
+    const person = await this.person(workspaceId, userId);
+    const row = await this.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(timeOffExtraDays)
+        .values({ workspaceId, userId, year: input.year, days: input.days, note: input.note || null, createdBy: adminId })
+        .returning();
+      await recordExtraDaysAdded(tx, {
+        workspaceId,
+        object: { kind: 'person', id: userId, name: person.name },
+        extra: { year: input.year, days: input.days, note: input.note || null },
+      });
+      return created!;
+    });
+    return this.extraView(row);
+  }
+
+  async removeExtraDays(workspaceId: string, userId: string, id: string): Promise<void> {
+    const person = await this.person(workspaceId, userId);
+    await this.db.transaction(async (tx) => {
+      const [gone] = await tx
+        .delete(timeOffExtraDays)
+        .where(and(eq(timeOffExtraDays.id, id), eq(timeOffExtraDays.workspaceId, workspaceId), eq(timeOffExtraDays.userId, userId)))
+        .returning();
+      if (!gone) throw new NotFoundException('Extra days not found');
+      await recordExtraDaysRemoved(tx, {
+        workspaceId,
+        object: { kind: 'person', id: userId, name: person.name },
+        extra: { year: gone.year, days: gone.days, note: gone.note },
+      });
+    });
+  }
+
+  /**
+   * `{ key: { from, to } }` for each term the admin's change moved, as STORED: `null` (or `[]`) means "not set here", i.e. the default
+   * (the workspace's, for a person). Changing a term to the value it already inherits is still a change: it stops inheriting.
+   */
+  private diff(a: StoredTerms | undefined, b: StoredTerms): Record<string, { from: unknown; to: unknown }> {
+    const x = a ?? NO_TERMS;
+    const out: Record<string, { from: unknown; to: unknown }> = {};
+    const pairs: Array<[string, unknown, unknown]> = [
+      ['country', x.country, b.country],
+      ['allowance_days', x.allowanceDays, b.allowanceDays],
+      ['working_weekdays', x.workingWeekdays, b.workingWeekdays],
+      ['carry_over', x.carryOver, b.carryOver],
+      ['added_holidays', x.addedHolidays ?? [], b.addedHolidays ?? []],
+      ['removed_holidays', x.removedHolidays ?? [], b.removedHolidays ?? []],
+    ];
+    for (const [key, from, to] of pairs) if (JSON.stringify(from) !== JSON.stringify(to)) out[key] = { from, to };
     return out;
   }
 

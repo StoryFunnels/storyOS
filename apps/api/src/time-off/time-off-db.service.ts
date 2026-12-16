@@ -12,7 +12,6 @@ import {
   selectOptions,
   timeOffBookings,
   timeOffLeaveTypes,
-  timeOffTerms,
   user,
   views as viewsTable,
   workspaces,
@@ -26,7 +25,8 @@ import { RelationsService } from '../relations/relations.service';
 import { ViewsService } from '../views/views.service';
 import { READ_ONLY_SYSTEM_WRITERS } from '../common/system-databases';
 import { daysOf } from './time-off.service';
-import { countedDays, effectiveTerms, holidaysOf } from './time-off-terms';
+import { countedDays, holidaysOf, resolveTerms } from './time-off-terms';
+import { resolvedTermsOf } from './time-off-terms-store';
 
 /** What the database is called when it is provisioned. Never how it is found: that is the `time_off` system key. */
 export const TIME_OFF_DB_NAME = 'Time off';
@@ -247,9 +247,8 @@ export class TimeOffDbService {
       .from(timeOffBookings)
       .where(and(eq(timeOffBookings.workspaceId, workspaceId), inArray(timeOffBookings.userId, [...name.keys()])));
     // Ticket #1432: a range's working days come from the person's own terms, so a change of terms reaches the database too.
-    const termRows = await this.db.select().from(timeOffTerms).where(eq(timeOffTerms.workspaceId, workspaceId));
-    const termsBy = new Map(termRows.map((r) => [r.userId, effectiveTerms(r)]));
-    const defaults = effectiveTerms(undefined);
+    const termsBy = await resolvedTermsOf(this.db, workspaceId, [...name.keys()]);
+    const defaults = resolveTerms(undefined);
     const holidayCache = new Map<string, ReadonlySet<string>>();
     const holidaysFor = (userId: string) => {
       let h = holidayCache.get(userId);

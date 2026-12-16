@@ -5708,6 +5708,59 @@ export interface paths {
         patch: operations["TimeOffController_termsPatch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/time-off/workspace-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The workspace’s default Time off terms: what everyone has who has not set their own */
+        get: operations["TimeOffController_workspaceTerms"];
+        put?: never;
+        post?: never;
+        /** Admin: put the workspace default terms back to the built-in ones */
+        delete: operations["TimeOffController_workspaceTermsReset"];
+        options?: never;
+        head?: never;
+        /** Admin: set the workspace default terms (same body as a person’s; a person’s own value beats it) */
+        patch: operations["TimeOffController_workspaceTermsPatch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/extra-days/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin: give (+) or take (-) one-off days for a person in a year, with a note; they join that year’s balance */
+        post: operations["TimeOffController_extraDaysAdd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/extra-days/{user}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Admin: remove one-off extra days */
+        delete: operations["TimeOffController_extraDaysRemove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/time-off/leave-types": {
         parameters: {
             query?: never;
@@ -8608,6 +8661,11 @@ export interface components {
                 name?: string;
             }[];
             removed_holidays?: string[];
+        };
+        TimeOffExtraDayDto: {
+            year: number;
+            days: number;
+            note?: string;
         };
         TimeOffLeaveTypeDto: {
             name: string;
@@ -17515,6 +17573,104 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_workspaceTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_workspaceTermsReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_workspaceTermsPatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeOffTermsPatchDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_extraDaysAdd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeOffExtraDayDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_extraDaysRemove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

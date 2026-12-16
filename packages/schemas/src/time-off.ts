@@ -222,6 +222,8 @@ export const timeOffPersonTermsSchema = z.object({
   is_default: z.boolean(),
   /** Their holidays in `year` (the preset's, plus the ones added, minus the ones removed). Only when the request asks with `?year=`. */
   holidays: z.array(timeOffHolidaySchema).optional(),
+  /** One-off days an admin added (+) or took off (−) for this person, oldest first. They are part of the balance's sum. */
+  extra_days: z.array(z.lazy(() => timeOffExtraDaySchema)),
 });
 export type TimeOffPersonTerms = z.infer<typeof timeOffPersonTermsSchema>;
 
@@ -255,3 +257,46 @@ export const timeOffLeaveTypesSchema = z.object({
   custom: z.array(z.object({ id: z.uuid(), name: z.string(), counts_against_allowance: z.literal(false) })),
 });
 export type TimeOffLeaveTypes = z.infer<typeof timeOffLeaveTypesSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Ticket #1432 (scope added 2026-12-16) - the workspace's DEFAULT terms, and one-off extra days per person.
+// Precedence, one rule: person's own value, else the workspace default, else the built-in default (24 days, Mon-Fri, carry-over on,
+// no country). Holidays: the person's own country beats the workspace's; a day the person adds is a holiday and a day the person
+// removes is not, whatever the workspace says; every other day of the workspace's list applies to them too.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** GET/PATCH …/time-off/workspace-terms: the terms of everyone who has not set their own. PATCH takes the same body as a person's. */
+export const timeOffWorkspaceTermsSchema = z.object({
+  terms: timeOffTermsSchema,
+  /** True when the workspace has set nothing: its default is the built-in one. */
+  is_default: z.boolean(),
+});
+export type TimeOffWorkspaceTerms = z.infer<typeof timeOffWorkspaceTermsSchema>;
+
+export const TIME_OFF_MAX_EXTRA_DAYS = 366;
+const extraDaysAmount = z
+  .number()
+  .min(-TIME_OFF_MAX_EXTRA_DAYS)
+  .max(TIME_OFF_MAX_EXTRA_DAYS)
+  .refine((n) => n !== 0, { message: 'days is not 0' })
+  .refine((n) => Number.isInteger(n * 2), { message: 'days is a multiple of 0.5' });
+
+/** POST …/time-off/extra-days/{user}: `days` is added to (or, negative, taken from) that year's allowance. */
+export const timeOffExtraDayInputSchema = z.object({
+  year: z.number().int().min(2000).max(2100),
+  days: extraDaysAmount,
+  note: z.string().trim().max(200).optional(),
+});
+export type TimeOffExtraDayInput = z.infer<typeof timeOffExtraDayInputSchema>;
+
+export const timeOffExtraDaySchema = z.object({
+  id: z.string().uuid(),
+  user_id: z.string(),
+  year: z.number().int(),
+  days: z.number(),
+  note: z.string().nullable(),
+  /** The admin who added it. */
+  created_by: z.string().nullable(),
+  created_at: z.string(),
+});
+export type TimeOffExtraDay = z.infer<typeof timeOffExtraDaySchema>;

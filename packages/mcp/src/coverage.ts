@@ -335,9 +335,9 @@ export const DEFERRED: CoverageRule[] = [
     // SHOULD set a person's holiday calendar, allowance, working weekdays and carry-over, and name a leave type. The tool-description budget
     // (tool-description-budget.test.ts) is exactly full, so #1434 frees the headroom when it adds them. The bookings routes are already the
     // `time_off` tool's; a booking of the new kinds (sick, unpaid, custom, half_day) rides the same routes and is #1434's too.
-    match: /\/workspaces\/\{ws\}\/time-off\/(terms|holiday-presets|leave-types)/,
+    match: /\/workspaces\/\{ws\}\/time-off\/(terms|workspace-terms|extra-days|holiday-presets|leave-types)/,
     reason:
-      "ticket #1434 (a real gap: the Time off terms API of ticket #1432 - a person's holiday country and single days, allowance, working weekdays and carry-over, the holiday presets, and the admin-named leave types - has no MCP tool yet). The tools ship in #1434 with their descriptions; none is added here because the listed-description budget is exactly full.",
+      "ticket #1434 (a real gap: the Time off terms API of ticket #1432 - a person's holiday country and single days, allowance, working weekdays and carry-over, the workspace default terms, one-off extra days, the holiday presets, and the admin-named leave types - has no MCP tool yet). The tools ship in #1434 with their descriptions; none is added here because the listed-description budget is exactly full.",
   },
   /*
    * Every entry below this one cites #406, and that is deliberate rather than lazy.

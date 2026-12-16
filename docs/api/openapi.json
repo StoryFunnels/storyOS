@@ -14024,6 +14024,153 @@
         "x-min-role": "admin"
       }
     },
+    "/api/v1/workspaces/{ws}/time-off/workspace-terms": {
+      "get": {
+        "operationId": "TimeOffController_workspaceTerms",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The workspace’s default Time off terms: what everyone has who has not set their own",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      },
+      "patch": {
+        "operationId": "TimeOffController_workspaceTermsPatch",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffTermsPatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: set the workspace default terms (same body as a person’s; a person’s own value beats it)",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      },
+      "delete": {
+        "operationId": "TimeOffController_workspaceTermsReset",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: put the workspace default terms back to the built-in ones",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/extra-days/{user}": {
+      "post": {
+        "operationId": "TimeOffController_extraDaysAdd",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffExtraDayDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: give (+) or take (-) one-off days for a person in a year, with a note; they join that year’s balance",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/extra-days/{user}/{id}": {
+      "delete": {
+        "operationId": "TimeOffController_extraDaysRemove",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: remove one-off extra days",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
     "/api/v1/workspaces/{ws}/time-off/leave-types": {
       "get": {
         "operationId": "TimeOffController_leaveTypes",
@@ -25013,6 +25160,29 @@
             }
           }
         }
+      },
+      "TimeOffExtraDayDto": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "days": {
+            "type": "number",
+            "minimum": -366,
+            "maximum": 366
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "year",
+          "days"
+        ]
       },
       "TimeOffLeaveTypeDto": {
         "type": "object",

@@ -7,13 +7,15 @@ import {
   type TimeOffCalendar,
   type TimeOffQuery,
   type TimeOffRangeKind,
+  type TimeOffTerms,
 } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { memberships, timeOffBookings, timeOffLeaveTypes, timeOffTerms, user, workspaces } from '../db/schema';
+import { memberships, timeOffBookings, timeOffExtraDays, timeOffLeaveTypes, user, workspaces } from '../db/schema';
 import { codedException } from '../common/coded-exception';
 import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
-import { countedDays, effectiveTerms, holidaysOf, type StoredTerms } from './time-off-terms';
+import { countedDays, holidaysOf, type StoredTerms } from './time-off-terms';
+import { resolvedTermsOf, storedTermsOf, storedWorkspaceTerms } from './time-off-terms-store';
 
 type BookingRow = typeof timeOffBookings.$inferSelect;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -136,25 +138,28 @@ export class TimeOffService {
     };
   }
 
-  /** Every person's stored terms in the workspace (a person with none is absent: they have the defaults). */
-  async termsOf(workspaceId: string, userIds?: string[]): Promise<Map<string, StoredTerms>> {
-    const rows = await this.db
+  /** Every person's stored terms in the workspace (a person with none is absent: they have no terms of their own). */
+  termsOf(workspaceId: string, userIds?: string[]): Promise<Map<string, StoredTerms>> {
+    return storedTermsOf(this.db, workspaceId, userIds);
+  }
+
+  /** The workspace's own default terms as stored (undefined when nothing is set). */
+  workspaceTermsOf(workspaceId: string): Promise<StoredTerms | undefined> {
+    return storedWorkspaceTerms(this.db, workspaceId);
+  }
+
+  /** THE resolver (person, else workspace default, else built-in): see `resolvedTermsOf` in time-off-terms-store.ts. */
+  resolvedTermsOf(workspaceId: string, userIds: string[]): Promise<Map<string, TimeOffTerms>> {
+    return resolvedTermsOf(this.db, workspaceId, userIds);
+  }
+
+  /** One-off extra days (ticket #1432), oldest first. */
+  async extraDaysOf(workspaceId: string, userIds?: string[]) {
+    return this.db
       .select()
-      .from(timeOffTerms)
-      .where(and(eq(timeOffTerms.workspaceId, workspaceId), ...(userIds ? [inArray(timeOffTerms.userId, userIds)] : [])));
-    return new Map(
-      rows.map((r) => [
-        r.userId,
-        {
-          country: r.country,
-          allowanceDays: r.allowanceDays,
-          workingWeekdays: r.workingWeekdays,
-          carryOver: r.carryOver,
-          addedHolidays: r.addedHolidays,
-          removedHolidays: r.removedHolidays,
-        },
-      ]),
-    );
+      .from(timeOffExtraDays)
+      .where(and(eq(timeOffExtraDays.workspaceId, workspaceId), ...(userIds ? [inArray(timeOffExtraDays.userId, userIds)] : [])))
+      .orderBy(asc(timeOffExtraDays.createdAt));
   }
 
   /**
@@ -171,7 +176,7 @@ export class TimeOffService {
   private async balances(workspaceId: string, people: Array<{ userId: string; joinedAt: Date }>, year: number) {
     const startOf = new Map(people.map((p) => [p.userId, Math.max(TIME_OFF_FIRST_YEAR, p.joinedAt.getUTCFullYear())]));
     const earliest = Math.min(...startOf.values());
-    const [bookings, stored] = await Promise.all([
+    const [bookings, resolved, extras] = await Promise.all([
       earliest <= year
         ? this.db
             .select({ userId: timeOffBookings.userId, start: timeOffBookings.startDate, end: timeOffBookings.endDate, half: timeOffBookings.halfDay })
@@ -186,12 +191,17 @@ export class TimeOffService {
               ),
             )
         : [],
-      this.termsOf(workspaceId, [...startOf.keys()]),
+      this.resolvedTermsOf(workspaceId, [...startOf.keys()]),
+      this.extraDaysOf(workspaceId, [...startOf.keys()]),
     ]);
-    const terms = new Map([...startOf.keys()].map((id) => {
-      const t = effectiveTerms(stored.get(id));
-      return [id, { t, holidays: new Set(holidaysOf(t).keys()) }] as const;
-    }));
+    const terms = new Map([...resolved].map(([id, t]) => [id, { t, holidays: new Set(holidaysOf(t).keys()) }] as const));
+    // extra[user][year] = the one-off days an admin gave (+) or took (-) for that year: they add to that year's allowance.
+    const extra = new Map<string, Map<number, number>>();
+    for (const e of extras) {
+      const perYear = extra.get(e.userId) ?? new Map<number, number>();
+      perYear.set(e.year, (perYear.get(e.year) ?? 0) + e.days);
+      extra.set(e.userId, perYear);
+    }
     // used[user][year] = the days their vacations take in that year.
     const used = new Map<string, Map<number, number>>();
     for (const b of bookings) {
@@ -215,12 +225,17 @@ export class TimeOffService {
         for (let y = a; y <= z; y++) n += used.get(userId)?.get(y) ?? 0;
         return n;
       };
+      const extraIn = (a: number, z: number) => {
+        let n = 0;
+        for (const [y, d] of extra.get(userId) ?? []) if (y >= a && y <= z) n += d;
+        return n;
+      };
       if (t.carry_over) {
-        carried.set(userId, t.allowance_days * Math.max(0, year - start) - useIn(start, year - 1));
-        left.set(userId, t.allowance_days * Math.max(0, year + 1 - start) - useIn(start, year));
+        carried.set(userId, t.allowance_days * Math.max(0, year - start) + extraIn(-Infinity, year - 1) - useIn(start, year - 1));
+        left.set(userId, t.allowance_days * Math.max(0, year + 1 - start) + extraIn(-Infinity, year) - useIn(start, year));
       } else {
         carried.set(userId, 0);
-        left.set(userId, year >= start ? t.allowance_days - useIn(year, year) : 0);
+        left.set(userId, year >= start ? t.allowance_days + extraIn(year, year) - useIn(year, year) : 0);
       }
     }
     return { carried, left };
@@ -313,3 +328,4 @@ export class TimeOffService {
     }
   }
 }
+

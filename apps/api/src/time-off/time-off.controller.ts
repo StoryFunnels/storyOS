@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
-import { timeOffBookingInputSchema, timeOffLeaveTypeInputSchema, timeOffQuerySchema, timeOffTermsPatchSchema, timeOffTermsQuerySchema } from '@storyos/schemas';
+import { timeOffBookingInputSchema, timeOffExtraDayInputSchema, timeOffLeaveTypeInputSchema, timeOffQuerySchema, timeOffTermsPatchSchema, timeOffTermsQuerySchema } from '@storyos/schemas';
 import { AuthGuard } from '../auth/auth.guard';
 import { MinRole, WorkspaceAccessGuard } from '../workspaces/workspace-access.guard';
 import type { WorkspaceRequest } from '../workspaces/workspace-access.guard';
@@ -12,6 +12,7 @@ class TimeOffQueryDto extends createZodDto(timeOffQuerySchema) {}
 class TimeOffBookingDto extends createZodDto(timeOffBookingInputSchema) {}
 class TimeOffTermsPatchDto extends createZodDto(timeOffTermsPatchSchema) {}
 class TimeOffTermsQueryDto extends createZodDto(timeOffTermsQuerySchema) {}
+class TimeOffExtraDayDto extends createZodDto(timeOffExtraDayInputSchema) {}
 class TimeOffLeaveTypeDto extends createZodDto(timeOffLeaveTypeInputSchema) {}
 
 /**
@@ -100,6 +101,47 @@ export class TimeOffController {
   async termsReset(@Req() req: WorkspaceRequest, @Param('user') user: string) {
     await this.timeOff.assertEnabled(req.membership.workspaceId);
     await this.terms.reset(req.membership.workspaceId, user === 'me' ? req.user.id : user);
+  }
+
+  @Get('workspace-terms')
+  @ApiOperation({ summary: 'The workspace’s default Time off terms: what everyone has who has not set their own' })
+  async workspaceTerms(@Req() req: WorkspaceRequest) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    return this.terms.getWorkspace(req.membership.workspaceId);
+  }
+
+  @Patch('workspace-terms')
+  @MinRole('admin')
+  @ApiOperation({ summary: 'Admin: set the workspace default terms (same body as a person’s; a person’s own value beats it)' })
+  async workspaceTermsPatch(@Req() req: WorkspaceRequest, @Body() body: TimeOffTermsPatchDto) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    return this.terms.patchWorkspace(req.membership.workspaceId, body);
+  }
+
+  @Delete('workspace-terms')
+  @MinRole('admin')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Admin: put the workspace default terms back to the built-in ones' })
+  async workspaceTermsReset(@Req() req: WorkspaceRequest) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    await this.terms.resetWorkspace(req.membership.workspaceId);
+  }
+
+  @Post('extra-days/:user')
+  @MinRole('admin')
+  @ApiOperation({ summary: 'Admin: give (+) or take (-) one-off days for a person in a year, with a note; they join that year’s balance' })
+  async extraDaysAdd(@Req() req: WorkspaceRequest, @Param('user') user: string, @Body() body: TimeOffExtraDayDto) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    return this.terms.addExtraDays(req.membership.workspaceId, req.user.id, user === 'me' ? req.user.id : user, body);
+  }
+
+  @Delete('extra-days/:user/:id')
+  @MinRole('admin')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Admin: remove one-off extra days' })
+  async extraDaysRemove(@Req() req: WorkspaceRequest, @Param('user') user: string, @Param('id', ParseUUIDPipe) id: string) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    await this.terms.removeExtraDays(req.membership.workspaceId, user === 'me' ? req.user.id : user, id);
   }
 
   @Get('leave-types')

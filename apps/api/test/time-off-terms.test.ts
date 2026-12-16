@@ -7,7 +7,7 @@ import { call, joinAs } from './helpers/members';
 import type { Person } from './helpers/members';
 import { DB } from '../src/db/db.module';
 import type { Db } from '../src/db/client';
-import { activityEvents, memberships, selectOptions, timeOffBookings, timeOffTerms } from '../src/db/schema';
+import { activityEvents, memberships, selectOptions, timeOffBookings, timeOffExtraDays, timeOffTerms } from '../src/db/schema';
 import { TimeOffProjectionSubscriber } from '../src/time-off/time-off-projection.subscriber';
 import { MembersProjectionSubscriber } from '../src/members/members-projection.subscriber';
 import { HOLIDAY_PRESETS } from '../src/time-off/holiday-presets';
@@ -447,7 +447,7 @@ describe('audit: every change to terms and leave types is an event, by the admin
     expect(events).toHaveLength(1);
     expect(events[0]!.actor_id).toBe(admin.id);
     expect(events[0]!.payload.object.name).toBe('Terms Audited');
-    expect(events[0]!.payload.changes).toMatchObject({ allowance_days: { from: 24, to: 21 }, country: { from: null, to: 'PH' } });
+    expect(events[0]!.payload.changes).toMatchObject({ allowance_days: { from: null, to: 21 }, country: { from: null, to: 'PH' } }); // as stored: null = not set here
     await setTerms(admin, p.id, { allowance_days: 21 }); // already 21: nothing moved
     await setTerms(admin, p.id, {}); // nothing asked
     expect((await auditEvents('time_off.terms_changed')).filter((e) => e.payload.object.id === p.id)).toHaveLength(1);
@@ -473,6 +473,169 @@ describe('audit: every change to terms and leave types is an event, by the admin
     expect(await of('time_off.leave_type_deleted')).toHaveLength(1);
     // Only an admin reads the audit log.
     expect((await as(member, 'GET', `/workspaces/${ws}/audit-log?type=time_off.terms_changed`)).statusCode).toBe(403);
+  });
+});
+
+describe('the workspace default: everyone who has not set their own', () => {
+  const W = () => `${T()}/workspace-terms`;
+  const holidayDates = async (who: Person, year: number) =>
+    ((await as(who, 'GET', `${T()}/terms/me?year=${year}`)).json().holidays as Array<{ date: string }>).map((h) => h.date);
+
+  it('who may read and write it: a member reads, only an admin writes; a guest 403, an outsider 404', async () => {
+    expect((await as(member, 'GET', W())).json()).toMatchObject({ is_default: true, terms: { allowance_days: 24, country: null, carry_over: true } });
+    expect((await as(member, 'PATCH', W(), { allowance_days: 99 })).statusCode).toBe(403);
+    expect((await as(member, 'DELETE', W())).statusCode).toBe(403);
+    expect((await as(guest, 'GET', W())).statusCode).toBe(403);
+    expect((await as(guest, 'PATCH', W(), { allowance_days: 9 })).statusCode).toBe(403);
+    expect((await as(outsider, 'GET', `/workspaces/${ws}/time-off/workspace-terms`)).statusCode).toBe(404);
+    expect((await as(outsider, 'PATCH', `/workspaces/${ws}/time-off/workspace-terms`, { allowance_days: 9 })).statusCode).toBe(404);
+    expect((await as(admin, 'PATCH', W(), { allowance_days: 400 })).statusCode).toBe(422);
+    expect((await as(admin, 'PATCH', W(), { country: 'FR' })).statusCode).toBe(422);
+    expect((await as(member, 'GET', W())).json().is_default).toBe(true); // nothing above changed anything
+  });
+
+  it('precedence: the person’s own value, else the workspace’s, else the built-in; and back to today’s numbers when it is removed', async () => {
+    const inherits = await person('Default Inherits');
+    const own = await person('Default Own');
+    const usa = await person('Default USA');
+    await setTerms(admin, own.id, { allowance_days: 30 });
+    await setTerms(admin, usa.id, { country: 'US' });
+    for (const p of [inherits, own, usa]) expect((await book(p, vac('2026-08-24', '2026-08-24'))).statusCode).toBe(201); // Mon: Ukraine's Independence Day
+    const before = [await numbers(inherits, 2026), await numbers(own, 2026), await numbers(usa, 2026)];
+    expect(before).toEqual([{ carried: 0, left: 23 }, { carried: 0, left: 29 }, { carried: 0, left: 23 }]);
+
+    const set = await as(admin, 'PATCH', W(), { country: 'UA', allowance_days: 20, working_weekdays: [1, 2, 3, 4], carry_over: false });
+    expect(set.statusCode, set.body).toBe(200);
+    expect(set.json()).toMatchObject({ is_default: false, terms: { country: 'UA', allowance_days: 20, working_weekdays: [1, 2, 3, 4], carry_over: false } });
+    // The person with nothing set takes all of it: UA's 24 Aug is a holiday (it costs nothing), 20 days, no carry-over.
+    expect(await numbers(inherits, 2026)).toEqual({ carried: 0, left: 20 });
+    expect(await holidayDates(inherits, 2026)).toContain('2026-08-24');
+    expect((await as(inherits, 'GET', `${T()}/terms/me`)).json()).toMatchObject({ is_default: true, terms: { country: 'UA', allowance_days: 20 } });
+    // Their own allowance beats the workspace's, the rest still comes from it.
+    expect(await numbers(own, 2026)).toEqual({ carried: 0, left: 30 });
+    expect((await as(own, 'GET', `${T()}/terms/me`)).json().terms).toMatchObject({ country: 'UA', allowance_days: 30, carry_over: false });
+    // Their own country beats the workspace's: the US calendar, not Ukraine's, so 24 Aug counts again.
+    expect(await numbers(usa, 2026)).toEqual({ carried: 0, left: 19 });
+    const usHolidays = await holidayDates(usa, 2026);
+    expect(usHolidays).toContain('2026-07-03'); // observed Friday 3 July
+    expect(usHolidays).not.toContain('2026-08-24');
+    // The workspace's own default is read back too, and the GET /terms list says what the default is.
+    expect((await as(admin, 'GET', `${T()}/terms`)).json().defaults).toMatchObject({ country: 'UA', allowance_days: 20 });
+
+    expect((await as(admin, 'DELETE', W())).statusCode).toBe(204);
+    expect((await as(admin, 'DELETE', W())).statusCode).toBe(204); // idempotent
+    expect((await as(member, 'GET', W())).json().is_default).toBe(true);
+    expect([await numbers(inherits, 2026), await numbers(own, 2026), await numbers(usa, 2026)]).toEqual(before);
+  });
+
+  it('holiday lists: the person’s added day is a holiday and their removed day is not, whatever the workspace says; the rest of the workspace’s list applies', async () => {
+    const p = await person('Default Lists');
+    await as(admin, 'PATCH', W(), { country: 'UA', added_holidays: [{ date: '2026-06-01', name: 'Company day' }], removed_holidays: ['2026-12-25'] });
+    const base = await holidayDates(p, 2026);
+    expect(base).toContain('2026-06-01'); // the workspace's added day
+    expect(base).not.toContain('2026-12-25'); // the workspace's removed preset day
+    expect(base).toContain('2026-08-24');
+    await setTerms(admin, p.id, { added_holidays: [{ date: '2026-12-25' }], removed_holidays: ['2026-06-01'] });
+    const mine = await holidayDates(p, 2026);
+    expect(mine).toContain('2026-12-25'); // the person adds back what the workspace removed
+    expect(mine).not.toContain('2026-06-01'); // the person removes what the workspace added
+    expect(mine).toContain('2026-08-24'); // everything else is still the workspace's
+    const q = await person('Default Lists Two');
+    expect(await holidayDates(q, 2026)).not.toContain('2026-12-25'); // a person who set nothing keeps the workspace's list
+    await as(admin, 'DELETE', W());
+  });
+
+  it('is audited with who and what moved (and a change that moves nothing records nothing)', async () => {
+    await as(admin, 'PATCH', W(), { allowance_days: 26 });
+    await as(admin, 'PATCH', W(), { allowance_days: 26 });
+    await as(member, 'PATCH', W(), { allowance_days: 5 });
+    const changed = (await auditEvents('time_off.default_terms_changed')).filter((e) => e.payload.changes && 'allowance_days' in e.payload.changes && e.payload.changes.allowance_days!.to === 26);
+    expect(changed).toHaveLength(1);
+    expect(changed[0]!.actor_id).toBe(admin.id);
+    expect(changed[0]!.payload.object).toMatchObject({ kind: 'workspace', id: ws });
+    await as(admin, 'DELETE', W());
+    expect((await auditEvents('time_off.default_terms_reset')).length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('extra days: one-off days an admin gives or takes, with a note', () => {
+  const X = (who: Person | string) => `${T()}/extra-days/${typeof who === 'string' ? who : who.id}`;
+
+  it('+2 joins that year’s balance and carries over like any day; a negative one takes from it', async () => {
+    const p = await person('Extra Plus');
+    const plain = await numbers(p, 2027);
+    const add = await as(admin, 'POST', X(p), { year: 2027, days: 2, note: 'overtime in March' });
+    expect(add.statusCode, add.body).toBe(201);
+    expect(add.json()).toMatchObject({ user_id: p.id, year: 2027, days: 2, note: 'overtime in March', created_by: admin.id });
+    expect(await numbers(p, 2027)).toEqual({ carried: plain.carried, left: plain.left + 2 });
+    expect(await numbers(p, 2028)).toEqual({ carried: (await numbers(p, 2027)).left, left: plain.left + 24 + 2 });
+    expect(await numbers(p, 2026)).toEqual({ carried: 0, left: 24 }); // a later year's extra changes nothing before it
+    const minus = await as(admin, 'POST', X(p), { year: 2027, days: -0.5, note: 'half day owed' });
+    expect(minus.statusCode).toBe(201);
+    expect((await numbers(p, 2027)).left).toBe(plain.left + 1.5);
+    // The person sees them in their own terms; both are listed, oldest first.
+    const mine = (await as(p, 'GET', `${T()}/terms/me`)).json().extra_days as Array<{ days: number; note: string }>;
+    expect(mine.map((e) => [e.days, e.note])).toEqual([[2, 'overtime in March'], [-0.5, 'half day owed']]);
+    // Taking one back restores the number.
+    expect((await as(admin, 'DELETE', `${X(p)}/${add.json().id}`)).statusCode).toBe(204);
+    expect((await numbers(p, 2027)).left).toBe(plain.left - 0.5);
+    expect((await as(admin, 'DELETE', `${X(p)}/${add.json().id}`)).statusCode).toBe(404);
+  });
+
+  it('with carry-over off the extra days stay in their own year', async () => {
+    const p = await person('Extra NoCarry');
+    await setTerms(admin, p.id, { carry_over: false });
+    await as(admin, 'POST', X(p), { year: 2027, days: 3 });
+    expect(await numbers(p, 2027)).toEqual({ carried: 0, left: 27 });
+    expect(await numbers(p, 2028)).toEqual({ carried: 0, left: 24 });
+  });
+
+  it('admin only: a member (own included) and a guest get 403, an outsider 404; nothing changed', async () => {
+    const before = await numbers(member, 2027);
+    expect((await as(member, 'POST', X(member), { year: 2027, days: 5 })).statusCode).toBe(403);
+    expect((await as(member, 'POST', X(admin), { year: 2027, days: 5 })).statusCode).toBe(403);
+    expect((await as(guest, 'POST', X(member), { year: 2027, days: 5 })).statusCode).toBe(403);
+    expect((await as(outsider, 'POST', `/workspaces/${ws}/time-off/extra-days/${member.id}`, { year: 2027, days: 5 })).statusCode).toBe(404);
+    const made = await as(admin, 'POST', X(member), { year: 2027, days: 1 });
+    expect((await as(member, 'DELETE', `${X(member)}/${made.json().id}`)).statusCode).toBe(403);
+    expect((await as(guest, 'DELETE', `${X(member)}/${made.json().id}`)).statusCode).toBe(403);
+    expect((await numbers(member, 2027)).left).toBe(before.left + 1);
+    await as(admin, 'DELETE', `${X(member)}/${made.json().id}`);
+    // A person who is not on the calendar gets nothing made up.
+    expect((await as(admin, 'POST', X(guest), { year: 2027, days: 1 })).statusCode).toBe(404);
+    expect((await as(admin, 'POST', X('nobody'), { year: 2027, days: 1 })).statusCode).toBe(404);
+  });
+
+  it('refuses what is not an amount: 0, not a multiple of 0.5, past 366, a year out of range, a note over 200 characters', async () => {
+    for (const bad of [{ year: 2027, days: 0 }, { year: 2027, days: 0.3 }, { year: 2027, days: 400 }, { year: 1999, days: 1 }, { year: 2027, days: 1, note: 'x'.repeat(201) }, { days: 1 }]) {
+      expect((await as(admin, 'POST', X(member), bad)).statusCode, JSON.stringify(bad)).toBe(422);
+    }
+  });
+
+  it('is audited by the admin with the year, the days and the note; a removal is its own event', async () => {
+    const p = await person('Extra Audited');
+    const add = await as(admin, 'POST', X(p), { year: 2027, days: 2, note: 'on-call weekend' });
+    await as(admin, 'DELETE', `${X(p)}/${add.json().id}`);
+    const added = (await auditEvents('time_off.extra_days_added')).filter((e) => e.payload.object.id === p.id);
+    expect(added).toHaveLength(1);
+    expect(added[0]!.actor_id).toBe(admin.id);
+    expect(added[0]!.payload).toMatchObject({ year: 2027, days: 2, note: 'on-call weekend' });
+    expect((await auditEvents('time_off.extra_days_removed')).filter((e) => e.payload.object.id === p.id)).toHaveLength(1);
+  });
+
+  it('is in the person’s data export, and erasing them deletes the days and blanks the name and the note in the audit lines', async () => {
+    const p = await person('Extra Leaver');
+    await as(admin, 'POST', X(p), { year: 2027, days: 2, note: 'Leaver worked the launch weekend' });
+    const exp = await as(admin, 'GET', `/workspaces/${ws}/members/${await membershipOf(p)}/gdpr/export`);
+    expect(exp.json().time_off_extra_days).toEqual([expect.objectContaining({ year: 2027, days: 2, note: 'Leaver worked the launch weekend' })]);
+    const res = await as(admin, 'POST', `/workspaces/${ws}/members/${await membershipOf(p)}/gdpr/anonymize`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().removed.time_off_extra_days).toBe(1);
+    const left = await db.select().from(timeOffExtraDays).where(eq(timeOffExtraDays.userId, p.id));
+    expect(left).toHaveLength(0);
+    const events = (await auditEvents('time_off.extra_days_added')).filter((e) => e.payload.object.id === p.id);
+    expect(events[0]!.payload.object.name).toBe('(erased)');
+    expect(JSON.stringify(await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, ws)))).not.toContain('launch weekend');
   });
 });
 

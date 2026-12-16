@@ -100,6 +100,24 @@ counted either.
 
 **With nothing set, nothing changes.** Every balance is exactly what it was before terms existed.
 
+### The workspace default, and extra days
+
+An admin can also set the terms **for the whole workspace**: the same four terms and the same holiday
+calendar, used by everyone who has not set their own. The rule is one line: **a person's own value, else the
+workspace's, else the built-in one** (24 days, Monday to Friday, carry-over on, no holidays). So a person who
+sets only an allowance still gets the workspace's holidays, and a person who picks their own country gets that
+country's calendar instead of the workspace's. For single days the person's word wins: a day they add is a
+holiday for them, and a day they remove is not, whatever the workspace says. With nothing set anywhere,
+every balance is what it was before.
+
+**Extra days** are one-off days an admin gives (+2 for overtime) or takes (-1) for one person in one year, with
+a note. They are added to that year's allowance, so they show in the balance and carry over like any unused
+day (with carry-over off they stay in their year). Removing them takes them back out.
+
+Only an admin sets any of this. Every change to the workspace default and every extra day is a line in the
+audit log. When a person is erased, their extra days are deleted and the name and the note are blanked in
+those lines.
+
 ### What changing terms does
 
 **Terms apply to the whole history.** When an admin changes someone's allowance, holidays, working
@@ -180,6 +198,11 @@ those records' history. Their name is blanked in the audit-log lines about their
   `custom` with a `leave_type_id`; `half_day`: `am` or `pm` on a single day); anyone else's booking
   answers 404, for an admin too. While Time off is off, every route answers 404 `time_off_not_enabled`.
   The switch is `PATCH /api/v1/workspaces/{ws}` with `{ "time_off": true }` (admin).
+- **Workspace default and extra days (REST)**: `GET .../time-off/workspace-terms` reads the workspace default
+  (`{ terms, is_default }`; any member), `PATCH` takes the same body as a person's terms and `DELETE` puts it
+  back (admin only). `POST .../time-off/extra-days/{user}` with `{ year, days, note? }` (days is a nonzero
+  multiple of 0.5, negative takes days) and `DELETE .../time-off/extra-days/{user}/{id}` (admin only). A
+  person's terms (`GET .../terms/{user}`) list their `extra_days`.
 - **Terms (REST)**: `GET .../time-off/terms/{user or me}?year=` reads a person's terms and, with
   `year`, their holidays that year; a member reads only their own. `GET .../time-off/terms` lists
   everyone's, `PATCH .../time-off/terms/{user}` sets them (`country`, `allowance_days`,

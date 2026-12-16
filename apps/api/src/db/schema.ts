@@ -3470,6 +3470,55 @@ export const timeOffLeaveTypes = pgTable(
 );
 
 /**
+ * Ticket #1432 - the workspace's DEFAULT Time off terms: what everyone has who has not set their own (field by field; see the
+ * precedence note in packages/schemas/src/time-off.ts). One row per workspace; same columns and meaning as `time_off_terms`.
+ */
+export const timeOffWorkspaceTerms = pgTable(
+  'time_off_workspace_terms',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    country: text('country'),
+    allowanceDays: real('allowance_days'),
+    workingWeekdays: integer('working_weekdays').array(),
+    carryOver: boolean('carry_over'),
+    addedHolidays: jsonb('added_holidays').$type<Array<{ date: string; name?: string }>>(),
+    removedHolidays: jsonb('removed_holidays').$type<string[]>(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('time_off_workspace_terms_uq').on(t.workspaceId),
+    check('time_off_workspace_terms_allowance_valid', sql`${t.allowanceDays} IS NULL OR (${t.allowanceDays} >= 0 AND ${t.allowanceDays} <= 366)`),
+  ],
+);
+
+/**
+ * Ticket #1432 - one-off extra days an admin gave (+) or took (-) for a person in a year, with a note. They add to that year's
+ * allowance (and so carry over like any unused day). Personal data: exported and erased with the person.
+ */
+export const timeOffExtraDays = pgTable(
+  'time_off_extra_days',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    year: integer('year').notNull(),
+    days: real('days').notNull(),
+    note: text('note'),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('time_off_extra_days_person_idx').on(t.workspaceId, t.userId),
+    check('time_off_extra_days_valid', sql`${t.days} <> 0 AND ${t.days} >= -366 AND ${t.days} <= 366`),
+  ],
+);
+
+/**
  * Ticket #1432 — one person's Time off terms in one workspace, set by that workspace's admin. EVERY column but the key is nullable and
  * NULL means "the default" (today's behaviour: Mon-Fri, 24 days, carry-over on, no holidays), so a person with no row, and a person
  * with a row of nulls, are the same person. Personal data: it is in the GDPR export and the row is deleted on erasure (GdprService).

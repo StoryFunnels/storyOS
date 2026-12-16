@@ -1,5 +1,5 @@
 {
-  "id": "2930642b-1e0b-478c-a81d-b2eaa71f3fdb",
+  "id": "8ded2df4-ddf0-4982-8ebf-a251a86a5df4",
   "prevId": "72381e82-04d3-428a-b467-290a477290bb",
   "version": "7",
   "dialect": "postgresql",
@@ -10348,6 +10348,110 @@
       },
       "isRLSEnabled": false
     },
+    "public.time_off_extra_days": {
+      "name": "time_off_extra_days",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "days": {
+          "name": "days",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "time_off_extra_days_person_idx": {
+          "name": "time_off_extra_days_person_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "time_off_extra_days_workspace_id_workspaces_id_fk": {
+          "name": "time_off_extra_days_workspace_id_workspaces_id_fk",
+          "tableFrom": "time_off_extra_days",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "time_off_extra_days_valid": {
+          "name": "time_off_extra_days_valid",
+          "value": "\"time_off_extra_days\".\"days\" <> 0 AND \"time_off_extra_days\".\"days\" >= -366 AND \"time_off_extra_days\".\"days\" <= 366"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.time_off_leave_types": {
       "name": "time_off_leave_types",
       "schema": "",
@@ -10549,6 +10653,117 @@
         "time_off_terms_allowance_valid": {
           "name": "time_off_terms_allowance_valid",
           "value": "\"time_off_terms\".\"allowance_days\" IS NULL OR (\"time_off_terms\".\"allowance_days\" >= 0 AND \"time_off_terms\".\"allowance_days\" <= 366)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.time_off_workspace_terms": {
+      "name": "time_off_workspace_terms",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "allowance_days": {
+          "name": "allowance_days",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "working_weekdays": {
+          "name": "working_weekdays",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carry_over": {
+          "name": "carry_over",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "added_holidays": {
+          "name": "added_holidays",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "removed_holidays": {
+          "name": "removed_holidays",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "time_off_workspace_terms_uq": {
+          "name": "time_off_workspace_terms_uq",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "time_off_workspace_terms_workspace_id_workspaces_id_fk": {
+          "name": "time_off_workspace_terms_workspace_id_workspaces_id_fk",
+          "tableFrom": "time_off_workspace_terms",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "time_off_workspace_terms_allowance_valid": {
+          "name": "time_off_workspace_terms_allowance_valid",
+          "value": "\"time_off_workspace_terms\".\"allowance_days\" IS NULL OR (\"time_off_workspace_terms\".\"allowance_days\" >= 0 AND \"time_off_workspace_terms\".\"allowance_days\" <= 366)"
         }
       },
       "isRLSEnabled": false
