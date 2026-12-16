@@ -356,3 +356,114 @@ describe('AC6 / AC8 — invites carry teams and exceptions, editable while pendi
     expect(rows.every((r) => (r.team_id === null) !== (r.user_id === null))).toBe(true); // subject XOR
   });
 });
+
+describe('explicit "No access" (a personal exception at level none) beats every team grant', () => {
+  let quinn: Person;
+  let rel: string;
+  beforeAll(async () => {
+    quinn = await joinAs(app, owner.token, ws, 'Quinn Both', 'member');
+    await must(await adm('PUT', `${W()}/access/people/${quinn.id}`, { team_ids: [groupTeam, foundTeam] }));
+    const r = await must(await adm('POST', `${W()}/relations`, { database_a_id: groupDb, database_b_id: foundDb, cardinality: 'one_to_many', field_a_name: 'Grant line' }));
+    rel = r.json().field_a.id;
+    await must(await adm('PUT', `${dbUrl(groupDb)}/records/${groupRec}/links/${rel}`, { record_ids: [foundRec] }));
+    await must(await adm('POST', `${W()}/grants`, { user_id: quinn.id, space_id: foundSpace, role: 'none', overrides_teams: true }));
+  });
+
+  it('REST: the space, its databases and records are a 404 and absent from every list; the team grant elsewhere is untouched', async () => {
+    expect(await spaceNames(quinn)).not.toContain('Foundation HQ');
+    expect(await spaceNames(quinn)).toContain('Group HQ');
+    expect(await dbNames(quinn)).not.toContain('Grants');
+    expect(await dbNames(quinn)).toContain('Group Budget');
+    expect((await as(quinn, 'GET', dbUrl(foundDb))).statusCode).toBe(404);
+    const recs = await as(quinn, 'GET', `${dbUrl(foundDb)}/records`);
+    expect(recs.statusCode).toBe(404);
+    expect(names(recs.json())).not.toContain(FOUND_SECRET);
+    expect((await as(quinn, 'GET', `${dbUrl(groupDb)}/records`)).statusCode).toBe(200);
+    // her teammate without the exception is untouched
+    expect((await as(fiona, 'GET', `${dbUrl(foundDb)}/records`)).statusCode).toBe(200);
+  });
+
+  it('search finds nothing of the space; a relation chip into it is not drawn', async () => {
+    const hit = await as(quinn, 'GET', `${W()}/search?q=${encodeURIComponent('Grant pipeline')}`);
+    expect(names(hit.json())).not.toContain(FOUND_SECRET);
+    const row = await as(quinn, 'GET', `${dbUrl(groupDb)}/records/${groupRec}`);
+    expect(names(row.json())).not.toContain(FOUND_SECRET);
+    const links = await as(quinn, 'GET', `${dbUrl(groupDb)}/records/${groupRec}/links/${rel}`);
+    expect(names(links.json())).not.toContain(FOUND_SECRET);
+    const exp = await as(quinn, 'GET', `${dbUrl(foundDb)}/export/csv`);
+    expect(exp.statusCode).toBe(404);
+  });
+
+  it('effective access says level null, source exception (overrides_teams), and agrees with the API', async () => {
+    const eff = (await adm('GET', `${W()}/access/people/${quinn.id}`)).json();
+    const fh = eff.spaces.find((s: { name: string }) => s.name === 'Foundation HQ');
+    expect(fh.access.level).toBeNull();
+    expect(fh.access.source).toEqual({ kind: 'exception', overrides_teams: true });
+    expect(fh.databases.find((d: { name: string }) => d.name === 'Grants').access.level).toBeNull();
+    const gh = eff.spaces.find((s: { name: string }) => s.name === 'Group HQ');
+    expect(gh.access.level).toBe('editor');
+  });
+
+  it('removing the exception gives the team access back; a plain grant on a more specific scope raises it', async () => {
+    const list = (await adm('GET', `${W()}/grants?user_id=${quinn.id}`)).json().data as Array<{ id: string }>;
+    await must(await adm('DELETE', `${W()}/grants/${list[0]!.id}`));
+    expect((await as(quinn, 'GET', `${dbUrl(foundDb)}/records`)).statusCode).toBe(200);
+    await must(await adm('POST', `${W()}/grants`, { user_id: quinn.id, space_id: foundSpace, role: 'none', overrides_teams: true }));
+    expect((await as(quinn, 'GET', `${dbUrl(foundDb)}/records`)).statusCode).toBe(404);
+  });
+
+  it('rejections: not on an open space, not without the flag, not on a record, never on a team grant', async () => {
+    const open = (await adm('POST', `${W()}/spaces`, { name: 'Open Lot' })).json().id as string;
+    expect((await adm('POST', `${W()}/grants`, { user_id: quinn.id, space_id: open, role: 'none', overrides_teams: true })).statusCode).toBe(422);
+    expect((await adm('POST', `${W()}/grants`, { user_id: quinn.id, space_id: foundSpace, role: 'none' })).statusCode).toBe(422);
+    expect((await adm('POST', `${W()}/grants`, { user_id: quinn.id, record_id: foundRec, role: 'none', overrides_teams: true })).statusCode).toBe(422);
+    expect((await adm('POST', `${W()}/teams/${foundTeam}/grants`, { space_id: foundSpace, role: 'none' })).statusCode).toBe(422);
+    // a database that is open inside a restricted space is still opened by the space grant: it cannot be told "no access"
+    expect((await adm('POST', `${W()}/grants`, { user_id: quinn.id, database_id: foundDb, role: 'none', overrides_teams: true })).statusCode).toBe(422);
+    expect((await adm('PUT', `${W()}/access/people/${quinn.id}`, { grants: [{ space_id: open, role: 'none', overrides_teams: true }] })).statusCode).toBe(422);
+  });
+
+  it('a restricted database can be told no access; the rest of its space stays', async () => {
+    const sp = (await adm('POST', `${W()}/spaces`, { name: 'Mixed' })).json().id as string;
+    const mk = async (n: string) => (await adm('POST', `${W()}/databases`, { space_id: sp, name: n })).json().id as string;
+    const a = await mk('Mixed A');
+    const b = await mk('Mixed B');
+    await must(await adm('PATCH', `${W()}/spaces/${sp}`, { restricted: true }));
+    await must(await adm('PATCH', `${dbUrl(b)}`, { restricted: true }));
+    const t = (await must(await adm('POST', `${W()}/teams`, { name: 'Mixers', user_ids: [quinn.id] }))).json().id as string;
+    await must(await adm('POST', `${W()}/teams/${t}/grants`, { space_id: sp, role: 'editor' }));
+    await must(await adm('POST', `${W()}/teams/${t}/grants`, { database_id: b, role: 'editor' }));
+    await must(await adm('POST', `${W()}/grants`, { user_id: quinn.id, database_id: b, role: 'none', overrides_teams: true }));
+    expect((await as(quinn, 'GET', `${dbUrl(a)}/records`)).statusCode).toBe(200);
+    expect((await as(quinn, 'GET', `${dbUrl(b)}/records`)).statusCode).toBe(404);
+  });
+});
+
+describe('PATCH invite can change the role; accept applies the LAST edit', () => {
+  it('guest -> member -> admin: each edit is what accept applies; an admin carries no teams or grants', async () => {
+    const user = await signUpUser(app, 'Rae Role');
+    const inv = await must(await adm('POST', `${W()}/invites`, { email: user.email, role: 'guest', teams: [foundTeam] }));
+    const id = inv.json().id as string;
+    const toMember = await adm('PATCH', `${W()}/invites/${id}`, { role: 'member' });
+    expect(toMember.statusCode, toMember.body).toBe(200);
+    expect(toMember.json().role).toBe('member');
+    expect((await adm('PATCH', `${W()}/invites/${id}`, { role: 'admin', teams: [foundTeam] })).statusCode).toBe(422);
+    const toAdmin = await adm('PATCH', `${W()}/invites/${id}`, { role: 'admin' });
+    expect(toAdmin.json().role).toBe('admin');
+    expect(toAdmin.json().teams).toEqual([]);
+    expect((await as(dara, 'PATCH', `${W()}/invites/${id}`, { role: 'member' })).statusCode).toBe(403);
+    const ok = await call(app, user.token, 'POST', '/invites/accept', { token: new URL(inv.json().accept_url).searchParams.get('token')! });
+    expect(ok.statusCode).toBe(201);
+    const members = (await adm('GET', `${W()}/members`)).json() as Array<{ user_id: string; role: string }>;
+    const me = (await call(app, user.token, 'GET', '/me')).json().id;
+    expect(members.find((m) => m.user_id === me)!.role).toBe('admin');
+  });
+
+  it('a guest edited to member keeps its teams and can no longer be emptied as a guest', async () => {
+    const user = await signUpUser(app, 'Gil Guest');
+    const inv = await must(await adm('POST', `${W()}/invites`, { email: user.email, role: 'guest', teams: [foundTeam] }));
+    const id = inv.json().id as string;
+    expect((await adm('PATCH', `${W()}/invites/${id}`, { role: 'member' })).json().teams).toEqual([foundTeam]);
+    expect((await adm('PATCH', `${W()}/invites/${id}`, { role: 'guest', teams: [] })).statusCode).toBe(422);
+  });
+});

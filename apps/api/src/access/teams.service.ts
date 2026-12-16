@@ -316,6 +316,7 @@ export class TeamsService {
     if (body.grants) {
       this.assertNoDuplicates(body.grants);
       for (const g of body.grants) await this.resolveTarget(workspaceId, g);
+      await this.access.assertGrantScopes(workspaceId, body.grants); // ticket #1425: the same rules the single-grant route applies (e.g. No access needs a restricted target)
     }
     forgetForRequest('grants:');
     await this.db.transaction(async (tx) => {
@@ -345,7 +346,7 @@ export class TeamsService {
           where: and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.userId, userId), isNull(accessGrants.recordId)),
         });
         const wanted = new Map(body.grants.map((g) => [scopeKey(g), g] as const));
-        const audit = async (set: boolean, scope: Scope, role: GrantRole) => {
+        const audit = async (set: boolean, scope: Scope, role: GrantRole | 'none') => {
           const target = await this.describeTarget(workspaceId, { spaceId: scope.space_id ?? null, databaseId: scope.database_id ?? null });
           const event = { workspaceId, object: { kind: target.kind, id: target.id, name: target.name }, extra: { user_id: userId, role } };
           if (set) await recordExceptionSet(tx, event);
@@ -392,7 +393,7 @@ export class TeamsService {
    */
   async effectiveAccess(workspaceId: string, userId: string) {
     const membership = (await this.findMembership(workspaceId, userId)) as Membership;
-    const grants = await this.access.heldGrants(membership);
+    const grants = await this.access.heldGrantsUnapplied(membership); // BEFORE "No access" is applied, so the exception that decided it can be named
     const teamRows = await this.db
       .select({ id: teams.id, name: teams.name })
       .from(teamMembers)
@@ -416,7 +417,8 @@ export class TeamsService {
         return rows.map((g) => this.sourceOf(g, names)).filter((s) => !seen.has(JSON.stringify(s)) && !!seen.add(JSON.stringify(s)));
       };
       if (held.viaRole) return { level: held.role, source: { kind: 'role' } as AccessSource, also: [] as AccessSource[] };
-      if (!held.pick || held.role === null) return { level: null, source: { kind: 'none' } as AccessSource, also: [] as AccessSource[] };
+      // A pick with a null role is an explicit "No access" exception: level null, and the source says WHY (not the generic "nothing gives access").
+      if (!held.pick) return { level: null, source: { kind: 'none' } as AccessSource, also: [] as AccessSource[] };
       const source = this.sourceOf(held.pick.grant, names);
       return { level: held.role, source, also: mapAll(held.pick.others).filter((s) => JSON.stringify(s) !== JSON.stringify(source)) };
     };
@@ -461,7 +463,7 @@ export class TeamsService {
     const grants = await this.db.query.accessGrants.findMany({
       where: and(eq(accessGrants.workspaceId, workspaceId), isNull(accessGrants.recordId)),
     });
-    const teamGrant = new Map<string, GrantRole>();
+    const teamGrant = new Map<string, GrantRole | 'none'>();
     for (const g of grants) if (g.teamId) teamGrant.set(`${g.teamId}|${rowKey(g)}`, g.role);
     const cells = (key: string) => teamRows.map((t) => ({ team_id: t.id, role: teamGrant.get(`${t.id}|${key}`) ?? null }));
     const liveSpaces = new Set(spaceRows.map((s) => s.id));

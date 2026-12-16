@@ -1,5 +1,5 @@
 {
-  "id": "be522360-1893-4045-bae3-52ce91d11c0d",
+  "id": "72381e82-04d3-428a-b467-290a477290bb",
   "prevId": "ba014502-a942-4a6e-b2a9-e82f6ec0e1eb",
   "version": "7",
   "dialect": "postgresql",
@@ -12442,7 +12442,8 @@
         "commenter",
         "contributor",
         "editor",
-        "creator"
+        "creator",
+        "none"
       ]
     },
     "public.ai_credit_transaction_type": {

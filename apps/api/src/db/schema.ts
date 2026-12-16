@@ -55,6 +55,8 @@ export const accessRole = pgEnum('access_role', [
   'contributor',
   'editor',
   'creator',
+  /** Ticket #1425 — appended last (additive): an explicit "No access" personal exception. Never on a team grant or a record. */
+  'none',
 ]);
 
 export const fieldType = pgEnum('field_type', [

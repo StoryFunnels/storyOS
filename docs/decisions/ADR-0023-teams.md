@@ -29,7 +29,10 @@ creator).
    it is lower: Fiona is in Foundation (editor) and is set to viewer. It is decided on the most specific scope (database before
    space), and only a plain personal grant on a MORE specific scope can raise it again; a team grant never does. It only matters on a
    restricted resource, because an open one gives a member the baseline anyway. It never removes visibility (the lowest rung is
-   viewer). Without the flag, a lower personal grant changes nothing: highest wins, as before. Only a personal grant can be an
+   viewer). Level `none` is the explicit "No access": it needs the flag, a RESTRICTED space or database (on an open one every member
+   has the baseline, and a database open inside a restricted space is opened by the space's grant, so both are 422), and never sits on
+   a team grant or a record. It is applied where the grants list is built (`applyNoAccess`), so every consumer sees what the pick sees.
+   Without the flag, a lower personal grant changes nothing: highest wins, as before. Only a personal grant can be an
    exception (CHECK `access_grants_exception_personal`).
 6. **A new space belongs to its creator's teams.** A member who is in one or more teams and creates a space gets it **restricted**,
    shared with each of their teams at editor, and keeps a personal `creator` grant (admins hold everything already). Other teams get
@@ -52,5 +55,6 @@ creator).
 - Leaving a team removes what the team gave. The creator's personal `creator` grant (rule 6) is deliberately NOT team-derived, so a
   space survives its creator changing team.
 - An exception on a space and a plain grant on a database: the plain grant wins only if it is higher. Illia reviews this reading.
+- An invite can change role while pending; guest to member takes a seat (the same Free ceiling as creating one) and to admin clears teams and grants.
 - Teams are not nested and have no roles of their own (no team admins).
 - The access matrix, per-person and per-team pages, the invite dialog and the Share dialog are ticket #1427. The MCP tools are ticket #1428.

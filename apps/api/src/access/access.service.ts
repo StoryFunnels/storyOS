@@ -55,6 +55,10 @@ export type GrantRole = 'viewer' | 'commenter' | 'contributor' | 'editor' | 'cre
  * `contributor` exists so a client team can add work without being able to destroy
  * it, which was impossible while delete was welded to edit.
  */
+/** Ticket #1425 — the role a pick gives: an explicit `none` exception is "decided, no access", which every caller reads as null. */
+const NONE_NEEDS_RESTRICTED = 'No access can only be set on a restricted space or database (an open one gives every member access); restrict it first';
+const roleOf = (pick: ReturnType<typeof pickGrantRole>): GrantRole | null => (pick && pick.role !== 'none' ? pick.role : null);
+
 export const ACCESS_RANK: Record<EffectiveRole, number> = {
   viewer: 0,
   commenter: 1,
@@ -69,7 +73,7 @@ export interface GrantInput {
   database_id?: string;
   /** #472 — third scope: one specific record. */
   record_id?: string;
-  role: GrantRole;
+  role: GrantRole | 'none';
   /** Ticket #1425 — an explicit exception: this personal grant wins over the person's team grants on the same scope, even when lower. */
   overrides_teams?: boolean;
 }
@@ -259,7 +263,7 @@ export class AccessService {
     // `held` is the person's own grants AND their teams' (see `grantsHeldBy`); the arithmetic (max, or an explicit exception that wins
     // over teams) lives in ONE pure function (grant-resolution.ts).
     const pick = pickGrantRole(grants ?? (await this.guestGrants(membership)), scope);
-    return { role: pick?.role ?? null, viaRole: false, pick };
+    return { role: roleOf(pick), viaRole: false, pick };
   }
 
   /**
@@ -336,6 +340,11 @@ export class AccessService {
     return this.guestGrants(membership);
   }
 
+  /** Ticket #1425 — the same list BEFORE "No access" is applied, so the explanation can name the exception that decided it. */
+  heldGrantsUnapplied(membership: Membership): Promise<Array<typeof accessGrants.$inferSelect>> {
+    return this.grantsHeldBy(membership.workspaceId, membership.userId);
+  }
+
   /** Ticket #1425 — every team named must belong to THIS workspace (422 otherwise): a team id of another workspace is never stored or applied. */
   async assertTeams(workspaceId: string, teamIds: string[]): Promise<void> {
     const unique = [...new Set(teamIds)];
@@ -369,7 +378,7 @@ export class AccessService {
    * database closed to a space grant, exactly as a restricted database is (sticky).
    */
   private async realGuestGrants(membership: Membership) {
-    const grants = await this.grantsHeldBy(membership.workspaceId, membership.userId);
+    const grants = await this.applyNoAccess(membership.workspaceId, await this.grantsHeldBy(membership.workspaceId, membership.userId));
     const system = new Set(await this.systemDatabaseIds(membership.workspaceId));
     if (system.size === 0) return grants;
     const recordIds = grants.map((g) => g.recordId).filter((id): id is string => Boolean(id));
@@ -384,6 +393,27 @@ export class AccessService {
         )
       : new Set<string>();
     return grants.filter((g) => !(g.databaseId && system.has(g.databaseId)) && !(g.recordId && inSystem.has(g.recordId)));
+  }
+
+  /**
+   * Ticket #1425 — an explicit "No access" (a personal `none` exception on a restricted space or database) is applied HERE, where the
+   * list is built, so every consumer of the list (visible ids, record narrowing, scope ids, search) sees what the pick sees: the team
+   * grants the exception overrides are not in the list. On a space it overrides the team grants on the space AND on its databases; on
+   * a database, the team grants on that database. Personal grants stay (a plain personal grant on a more specific scope may raise it,
+   * exactly as `pickGrantRole` says). The `none` rows themselves are dropped: nothing downstream understands a grant that gives nothing.
+   */
+  private async applyNoAccess(workspaceId: string, grants: Array<typeof accessGrants.$inferSelect>) {
+    const none = grants.filter((g) => g.role === 'none');
+    if (none.length === 0) return grants;
+    const noneSpaces = new Set(none.map((g) => g.spaceId).filter((id): id is string => Boolean(id)));
+    const noneDbs = new Set(none.map((g) => g.databaseId).filter((id): id is string => Boolean(id)));
+    if (noneSpaces.size > 0) {
+      const inside = await this.db.query.databases.findMany({ where: and(eq(databases.workspaceId, workspaceId), inArray(databases.spaceId, [...noneSpaces])), columns: { id: true } });
+      for (const d of inside) noneDbs.add(d.id);
+    }
+    return grants.filter(
+      (g) => g.role !== 'none' && !(g.teamId && ((g.spaceId && noneSpaces.has(g.spaceId)) || (g.databaseId && noneDbs.has(g.databaseId)))),
+    );
   }
 
   /**
@@ -427,7 +457,7 @@ export class AccessService {
     const visibleSpaces = spaceRows.filter((s) => this.canSeePersonal(membership, s));
     const ownerGrants = ceiling.realRole === 'guest' ? await this.realGuestGrants(membership) : [];
     // Ticket #1425 — a guest owner's reach goes through the same pure rule the owner's own requests do (teams count, an exception wins).
-    const bestOf = (scope: { databaseId?: string; spaceId: string; sticky?: boolean }): GrantRole | null => pickGrantRole(ownerGrants, scope)?.role ?? null;
+    const bestOf = (scope: { databaseId?: string; spaceId: string; sticky?: boolean }): GrantRole | null => roleOf(pickGrantRole(ownerGrants, scope));
     // #943 — a MEMBER owner's ceiling is what that member can really reach, capped at creator: a member holds 'creator' on
     // everything that is not restricted and only their grant on what is. Resolved against the owner as a plain member (not the
     // bound, downgraded view of them), so a token bound to a restricted entry its owner cannot read gets NOTHING for it.
@@ -609,8 +639,8 @@ export class AccessService {
     const grants = await this.guestGrants(membership);
     let best = fromDatabase;
     for (const grant of grants) {
-      if (grant.recordId === record.id && (!best || ACCESS_RANK[grant.role] > ACCESS_RANK[best])) {
-        best = grant.role;
+      if (grant.recordId === record.id && (!best || ACCESS_RANK[grant.role as GrantRole] > ACCESS_RANK[best])) {
+        best = grant.role as GrantRole;
       }
     }
     return this.capReadOnly(membership.workspaceId, record.databaseId, best); // ticket #1421: a record grant does not lift the cap
@@ -646,7 +676,7 @@ export class AccessService {
     for (const r of recordRows) {
       let best = await this.resolveHeldRole(membership, { id: r.databaseId, spaceId: r.spaceId }, grants, closed);
       for (const grant of grants) {
-        if (grant.recordId === r.id && (!best || ACCESS_RANK[grant.role] > ACCESS_RANK[best])) best = grant.role;
+        if (grant.recordId === r.id && (!best || ACCESS_RANK[grant.role as GrantRole] > ACCESS_RANK[best])) best = grant.role as GrantRole;
       }
       out.set(r.id, this.capWith(readOnly, r.databaseId, best));
     }
@@ -708,7 +738,7 @@ export class AccessService {
     let bestRole: GrantRole | null = null;
     for (const g of recordGrants) {
       if (!ids.has(g.recordId)) continue;
-      if (!bestRole || ACCESS_RANK[g.role] > ACCESS_RANK[bestRole]) bestRole = g.role;
+      if (!bestRole || ACCESS_RANK[g.role as GrantRole] > ACCESS_RANK[bestRole]) bestRole = g.role as GrantRole;
     }
     return { ids, bestRole };
   }
@@ -747,7 +777,7 @@ export class AccessService {
     }
     // Ticket #1425 — same pure rule as a database (a team grant on the space counts, an exception wins over teams).
     const pick = pickGrantRole(grantsIn ?? (await this.guestGrants(membership)), { spaceId });
-    return { role: pick?.role ?? null, viaRole: false, pick };
+    return { role: roleOf(pick), viaRole: false, pick };
   }
 
   /**
@@ -1008,6 +1038,7 @@ export class AccessService {
         where: and(eq(spaces.id, input.space_id), eq(spaces.workspaceId, workspaceId), notDeleted(spaces.deletedAt)),
       });
       if (!space) throw new NotFoundException('Space not found');
+      if (input.role === 'none' && !space.restricted) throw new UnprocessableEntityException(NONE_NEEDS_RESTRICTED);
     }
     if (input.database_id) {
       const database = await this.db.query.databases.findFirst({
@@ -1018,6 +1049,11 @@ export class AccessService {
         ),
       });
       if (!database) throw new NotFoundException('Database not found');
+      // A database inside a restricted space is still opened by the space's grant unless it is itself restricted (the sticky rule), so only a restricted database can be told "no access".
+      if (input.role === 'none' && !database.restricted) throw new UnprocessableEntityException(NONE_NEEDS_RESTRICTED);
+    }
+    if (input.role === 'none' && (input.record_id || !input.overrides_teams)) {
+      throw new UnprocessableEntityException('No access is an explicit exception on a space or a database: send overrides_teams: true, and not on a record');
     }
     if (input.record_id) {
       // #472 — a record's workspace isn't denormalized onto the row, so this

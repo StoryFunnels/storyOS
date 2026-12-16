@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { grantRoleSchema } from './access';
+import { grantRoleSchema, personalGrantRoleSchema } from './access';
 
 /**
  * Ticket #1425 — TEAMS: share a space or database with a group of people at a level, instead of person by person.
@@ -47,7 +47,7 @@ export const personAccessGrantSchema = z
   .object({
     space_id: z.uuid().optional(),
     database_id: z.uuid().optional(),
-    role: grantRoleSchema,
+    role: personalGrantRoleSchema,
     overrides_teams: z.boolean().optional(),
   })
   .refine(exactlyOneOf, { message: 'provide exactly one of space_id / database_id', path: ['space_id'] });
@@ -64,12 +64,14 @@ export const savePersonAccessSchema = z.object({
 
 /** An invite still pending can be edited: its teams and its grants (which carry the exceptions). */
 export const updateInviteSchema = z.object({
+  /** Ticket #1425 — the role can change while pending. Changing to `admin` needs an admin actor (the route is admin only) and clears the grants and teams (an admin already sees everything). */
+  role: z.enum(['admin', 'member', 'guest']).optional(),
   teams: z.array(z.uuid()).max(100).optional(),
   grants: z.array(z.object({
     space_id: z.uuid().optional(),
     database_id: z.uuid().optional(),
     record_id: z.uuid().optional(),
-    role: grantRoleSchema,
+    role: personalGrantRoleSchema,
     overrides_teams: z.boolean().optional(),
   })).max(50).optional(),
 });
@@ -83,6 +85,7 @@ export const accessSourceSchema = z.discriminatedUnion('kind', [
 ]);
 export type AccessSource = z.infer<typeof accessSourceSchema>;
 
+/** `null` level = no access (an explicit exception of `none`, or nothing gives access). */
 export const effectiveAccessLevelSchema = z.enum(['viewer', 'commenter', 'contributor', 'editor', 'creator', 'admin']);
 
 export const effectiveAccessEntrySchema = z.object({

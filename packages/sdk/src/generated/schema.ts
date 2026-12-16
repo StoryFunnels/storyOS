@@ -792,7 +792,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The access matrix: spaces x teams, plus the people holding personal grants (admin) */
+        /**
+         * The access matrix: spaces x teams, plus the people holding personal grants (admin)
+         * @description Every live, non-personal space (open ones too: `restricted: false` is the "Everyone" row) with the level each team holds on it and on its databases (`role: null` = the team has no grant). `exceptions` lists EVERY personal space/database grant, not only the ones that override teams: read `overrides_teams` (a lowering or "No access" exception) and `role` (`none` = No access). Admins are not filtered out, but an admin has no use for a grant, so they normally have none. Record grants are not part of the matrix.
+         */
         get: operations["TeamsController_matrix"];
         put?: never;
         post?: never;
@@ -5896,12 +5899,14 @@ export interface components {
                 /** Format: uuid */
                 record_id?: string;
                 /** @enum {string} */
-                role: "viewer" | "commenter" | "contributor" | "editor" | "creator";
+                role: "viewer" | "commenter" | "contributor" | "editor" | "creator" | "none";
                 overrides_teams?: boolean;
             }[];
             teams?: string[];
         };
         UpdateInviteDto: {
+            /** @enum {string} */
+            role?: "admin" | "member" | "guest";
             teams?: string[];
             grants?: {
                 /** Format: uuid */
@@ -5911,7 +5916,7 @@ export interface components {
                 /** Format: uuid */
                 record_id?: string;
                 /** @enum {string} */
-                role: "viewer" | "commenter" | "contributor" | "editor" | "creator";
+                role: "viewer" | "commenter" | "contributor" | "editor" | "creator" | "none";
                 overrides_teams?: boolean;
             }[];
         };
@@ -5965,7 +5970,7 @@ export interface components {
             /** Format: uuid */
             record_id?: string;
             /** @enum {string} */
-            role: "viewer" | "commenter" | "contributor" | "editor" | "creator";
+            role: "viewer" | "commenter" | "contributor" | "editor" | "creator" | "none";
             overrides_teams?: boolean;
         };
         CreateTeamDto: {
@@ -6007,7 +6012,7 @@ export interface components {
                 /** Format: uuid */
                 database_id?: string;
                 /** @enum {string} */
-                role: "viewer" | "commenter" | "contributor" | "editor" | "creator";
+                role: "viewer" | "commenter" | "contributor" | "editor" | "creator" | "none";
                 overrides_teams?: boolean;
             }[];
         };
