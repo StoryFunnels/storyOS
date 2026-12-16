@@ -34,7 +34,7 @@ export interface InviteDraft {
 
 // ── wire shapes (ticket #1425) ────────────────────────────────────────────────────────────────────────────────────────────
 interface ApiTeam { id: string; name: string; member_ids: string[]; grants?: { id: string; space_id: string | null; database_id: string | null; role: GrantRole }[] }
-type ApiSource = { kind: 'role' } | { kind: 'everyone' } | { kind: 'team'; team_id: string; team_name: string } | { kind: 'exception'; overrides_teams: boolean } | { kind: 'none' };
+type ApiSource = { kind: 'role' } | { kind: 'everyone' } | { kind: 'team'; team_id: string; team_name: string } | { kind: 'exception'; overrides_teams: boolean } | { kind: 'person' } | { kind: 'none' };
 interface ApiAccess { level: GrantRole | 'admin' | 'none' | null; source: ApiSource }
 interface ApiPerson {
   user_id: string;
@@ -78,6 +78,8 @@ function rowFromAccess(a: ApiAccess): Pick<AccessRow, 'level' | 'source' | 'viaT
     case 'role': return { level, source: 'role', viaTeam: undefined, locked: false };
     case 'everyone': return { level, source: 'everyone', viaTeam: undefined, locked: false };
     case 'team': return { level, source: 'team', viaTeam: a.source.team_name, locked: false };
+    // 'person' (a plain personal grant, ticket #1428) reads the same as before on screen; 'exception' is kept for the older shape.
+    case 'person':
     case 'exception': return { level, source: 'exception', viaTeam: undefined, locked: false };
     default: return { level: null, source: null, viaTeam: undefined, locked: false };
   }
