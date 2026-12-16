@@ -254,13 +254,18 @@ jobs:
       - name: Build api's workspace dependencies
         run: pnpm turbo run build --filter=@storyos/api^...
 
-      # Docker Hub anonymous rate limit (429): test/backup-restore.test.ts starts its own
-      # Testcontainers postgres:16-alpine (+ the testcontainers/ryuk reaper), both docker.io pulls.
-      # The service container above is already that same image from the mirror; tag it with the
-      # name Testcontainers asks for so it finds it locally, and skip the reaper (the runner is
-      # thrown away anyway). Safe to revert together with the service image change.
-      - name: Alias the mirrored postgres for Testcontainers
-        run: docker tag mirror.gcr.io/library/postgres:16-alpine postgres:16-alpine
+      # Docker Hub anonymous rate limit (429): two tests start their own containers from docker.io
+      # names: test/backup-restore.test.ts (Testcontainers postgres:16-alpine + the
+      # testcontainers/ryuk reaper) and test/backup-restore-scripts.test.ts (`docker compose up
+      # postgres` = postgres:16-alpine, plus `docker run alpine` = alpine:latest). The service
+      # container above is already the postgres image from the mirror: tag it, and pull alpine from
+      # the mirror, under the names those tests ask for so Docker finds them locally. Skip the
+      # reaper (the runner is thrown away anyway). Safe to revert together with the service image.
+      - name: Alias mirrored images for the tests that start their own containers
+        run: |
+          docker tag mirror.gcr.io/library/postgres:16-alpine postgres:16-alpine
+          docker pull mirror.gcr.io/library/alpine:latest
+          docker tag mirror.gcr.io/library/alpine:latest alpine:latest
 
       - name: Test (api shard ${{ matrix.shard }}/4)
         env:
