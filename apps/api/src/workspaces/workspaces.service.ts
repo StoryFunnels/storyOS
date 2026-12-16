@@ -1,11 +1,12 @@
 import { HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { normalizeDescription } from '@storyos/schemas';
 import type { WorkspaceBranding } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { memberships, spaces, timeOffBookings, workspaces } from '../db/schema';
-import { recordApprovalsSwitched } from '../time-off/time-off-audit';
+import { memberships, spaces, timeOffBookings, user, workspaces } from '../db/schema';
+import { recordApprovalsSwitched, recordRequestApproved } from '../time-off/time-off-audit';
+import { codedException } from '../common/coded-exception';
 import { EntitlementsService } from '../billing/entitlements.service';
 import { MembershipEventsService } from '../events/membership-events.service';
 import { WorkspaceEventsService } from '../events/workspace-events.service';
@@ -139,9 +140,21 @@ export class WorkspacesService {
       /** Ticket #1436 - "Bookings need approval" (off by default) and the sick-leave exemption (on by default). */
       time_off_approvals?: boolean;
       time_off_sick_exempt?: boolean;
+      /** Ticket #1436 - the number of waiting requests the caller expects turning approvals off to approve. */
+      approve_pending_count?: number;
     },
   ) {
-    const { private_attachments, agents_may_publish_skills, default_agent_model, description, branding, time_off, time_off_approvals, time_off_sick_exempt, ...rest } = patch;
+    const { private_attachments, agents_may_publish_skills, default_agent_model, description, branding, time_off, time_off_approvals, time_off_sick_exempt, approve_pending_count, ...rest } = patch;
+    // Ticket #1436 - refuse BEFORE anything is written: turning approvals off approves what is waiting, and only with the count in hand.
+    if (time_off_approvals === false) {
+      const [cur] = await this.db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, id));
+      if ((cur?.settings as Record<string, unknown> | undefined)?.['time_off_approvals'] === true) {
+        const [{ n } = { n: 0 }] = await this.db.select({ n: sql<number>`count(*)::int` }).from(timeOffBookings).where(and(eq(timeOffBookings.workspaceId, id), eq(timeOffBookings.status, 'pending')));
+        if (n > 0 && approve_pending_count !== n) {
+          throw codedException(409, 'time_off_pending_confirm', `${n} pending request${n === 1 ? '' : 's'} will be approved. Send approve_pending_count: ${n} to confirm.`, { pending_count: n });
+        }
+      }
+    }
     const set: { name?: string; settings?: Record<string, unknown>; description?: string | null } = {
       ...rest,
       // #400: normalized here, not in the zod schema — templates and the
@@ -204,13 +217,22 @@ export class WorkspacesService {
     if (approvals === undefined && sick === undefined) return;
     let approvedPending = 0;
     if (approvals === false) {
-      approvedPending = (
-        await this.db
-          .update(timeOffBookings)
-          .set({ status: 'approved', approverId: null, requestedAt: null, remindedAt: null, decidedBy: null, decidedAt: null, decisionNote: null })
-          .where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.status, 'pending')))
-          .returning({ id: timeOffBookings.id })
-      ).length;
+      const waiting = await this.db
+        .select({ id: timeOffBookings.id, userId: timeOffBookings.userId, kind: timeOffBookings.kind, name: user.name })
+        .from(timeOffBookings)
+        .innerJoin(user, eq(user.id, timeOffBookings.userId))
+        .where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.status, 'pending')));
+      const done = await this.db
+        .update(timeOffBookings)
+        .set({ status: 'approved', approverId: null, requestedAt: null, remindedAt: null, decidedBy: null, decidedAt: null, decisionNote: null })
+        .where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.status, 'pending')))
+        .returning({ id: timeOffBookings.id });
+      const ids = new Set(done.map((d) => d.id));
+      // One audit event PER request approved by the switch (the actor is the admin who flipped it), never a lone summary.
+      for (const w of waiting.filter((x) => ids.has(x.id))) {
+        await recordRequestApproved(this.db, { workspaceId, object: { kind: 'person', id: w.userId, name: w.name }, extra: { booking: { id: w.id, kind: w.kind }, note: null, auto: true } });
+      }
+      approvedPending = done.length;
     }
     await recordApprovalsSwitched(this.db, {
       workspaceId,

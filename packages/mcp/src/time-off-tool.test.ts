@@ -254,6 +254,7 @@ describe('time off approvals (ticket #1436)', () => {
     const update = (args: Record<string, unknown>) => handlers.get('update_workspace')!({ workspace: 'JCM Developers', ...args });
     expect((await update({ time_off_approvals: true })).isError).toBeFalsy();
     await update({ time_off_sick_exempt: false });
-    expect(patches().map((c) => c.body)).toEqual([{ time_off_approvals: true }, { time_off_sick_exempt: false }]);
+    await update({ time_off_approvals: false, approve_pending_count: 3 });
+    expect(patches().map((c) => c.body)).toEqual([{ time_off_approvals: true }, { time_off_sick_exempt: false }, { time_off_approvals: false, approve_pending_count: 3 }]);
   });
 });

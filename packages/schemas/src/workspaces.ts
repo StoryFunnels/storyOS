@@ -83,6 +83,11 @@ export const updateWorkspaceSchema = atLeastOneField(z.object({
   time_off_approvals: z.boolean().optional(),
   /** Ticket #1436 — sick leave is never asked for in advance: exempt from approval (default true); false = it needs approval too. */
   time_off_sick_exempt: z.boolean().optional(),
+  /**
+   * Ticket #1436 - turning approvals OFF approves every request still waiting, so the switch must say how many it expects: when requests
+   * are waiting and this is missing or stale, the PATCH is refused (409 `time_off_pending_confirm`, `meta.pending_count`) and nothing changes.
+   */
+  approve_pending_count: z.number().int().min(0).optional(),
   /** #400 — null clears it. */
   description: descriptionPatchSchema,
   /** #539 — merged over the existing value; a field omitted here is left

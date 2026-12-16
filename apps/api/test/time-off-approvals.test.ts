@@ -437,18 +437,41 @@ describe('with approvals on', () => {
   });
 
   describe('switching it off', () => {
-    it('approves everything still waiting, so off is exactly the behaviour of before; the switch is audited', async () => {
-      const id = (await book(omar, vac('2027-10-04', '2027-10-05'))).json().id as string;
-      expect((await settings({ time_off_approvals: false })).statusCode).toBe(200);
-      expect(await rowOf(id)).toMatchObject({ status: 'approved', approverId: null });
-      expect((await calendar(admin)).bookings.find((b) => b.id === id)).not.toHaveProperty('status');
+    it('is refused with the count while requests wait, until the caller sends that exact count; then it approves them, one audit event each', async () => {
+      const a = (await book(omar, vac('2027-10-04', '2027-10-05'))).json().id as string;
+      const b = (await book(omar, vac('2027-10-11', '2027-10-11'))).json().id as string;
+      const waiting = (await db.select().from(timeOffBookings).where(and(eq(timeOffBookings.workspaceId, ws), eq(timeOffBookings.status, 'pending')))).length;
+      expect(waiting).toBeGreaterThanOrEqual(2);
+      const refused = await settings({ time_off_approvals: false });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.code).toBe('time_off_pending_confirm');
+      expect(refused.json().error.meta).toEqual({ pending_count: waiting });
+      expect(refused.json().error.message).toContain(`${waiting} pending request`);
+      // a stale count is refused too, and nothing changed
+      expect((await settings({ time_off_approvals: false, approve_pending_count: waiting - 1 })).statusCode).toBe(409);
+      expect((await settings({ time_off_approvals: false, approve_pending_count: 0 })).statusCode).toBe(409);
+      expect((await rowOf(a)).status).toBe('pending');
+      expect((await as(approver, 'PATCH', `/workspaces/${ws}`, { time_off_approvals: false, approve_pending_count: waiting })).statusCode, 'members cannot').toBe(403);
+      const before = (await events('time_off.request_approved')).length;
+      const ok = await settings({ time_off_approvals: false, approve_pending_count: waiting });
+      expect(ok.statusCode, ok.body).toBe(200);
+      expect(await rowOf(a)).toMatchObject({ status: 'approved', approverId: null });
+      expect((await rowOf(b)).status).toBe('approved');
+      expect((await calendar(admin)).bookings.find((x) => x.id === a)).not.toHaveProperty('status');
       expect((await requests(approver)).waiting_for_me).toEqual([]);
+      const approved = (await events('time_off.request_approved')).slice(0, (await events('time_off.request_approved')).length - before);
+      expect(approved.filter((e) => e.payload['auto'] === true), 'one event per approved request').toHaveLength(waiting);
+      expect(approved.every((e) => e.actor_id === admin.id)).toBe(true);
       const flipped = (await events('time_off.approvals_switched')).map((e) => e.payload);
       expect(flipped.some((p) => p['approvals'] === true)).toBe(true);
-      expect(flipped.some((p) => p['approvals'] === false && typeof p['approved_pending'] === 'number' && (p['approved_pending'] as number) >= 1)).toBe(true);
-      const again = await book(omar, vac('2027-10-06', '2027-10-06'));
-      expect(again.json()).not.toHaveProperty('status');
-      await settings({ time_off_approvals: true });
+      expect(flipped.some((p) => p['approvals'] === false && p['approved_pending'] === waiting)).toBe(true);
+      expect((await book(omar, vac('2027-10-06', '2027-10-06'))).json()).not.toHaveProperty('status');
+    });
+
+    it('needs no count when nothing waits, and turning it on never does', async () => {
+      expect((await settings({ time_off_approvals: true })).statusCode).toBe(200);
+      expect((await settings({ time_off_approvals: false })).statusCode).toBe(200);
+      expect((await settings({ time_off_approvals: true })).statusCode).toBe(200);
     });
   });
 });
