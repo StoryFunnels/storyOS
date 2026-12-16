@@ -219,10 +219,11 @@ export const teamsApi = (ws: string) => {
         restricted: space?.restricted ?? false,
         teams: ts.flatMap((team) => (given.has(team.id) ? [{ team, level: given.get(team.id)! }] : [])),
         people: gs
-          .filter((g) => g.user_id && g.space_id === spaceId && !g.record_id && g.overrides_teams)
+          .filter((g) => g.user_id && g.space_id === spaceId && !g.record_id)
           .flatMap((g) => {
             const p = ps.find((x) => x.id === g.user_id);
-            return p ? [{ person: p, level: levelOf(g.role), teamHasAccess: p.teamIds.some((t) => given.has(t)) }] : [];
+            // A plain personal grant (made through the API or MCP) is listed too, so it can be seen and removed; only an override is an Exception.
+            return p ? [{ person: p, level: levelOf(g.role), overridesTeams: Boolean(g.overrides_teams), teamHasAccess: p.teamIds.some((t) => given.has(t)) }] : [];
           }),
         allTeams: ts,
         allPeople: ps.filter((p) => p.role !== 'admin'),

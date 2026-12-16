@@ -1,17 +1,19 @@
 'use client';
 
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/api';
 import { Avatar } from '@/components/ui/avatar';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Segmented } from '@/components/ui/segmented';
 import { SettingsBox, SettingsPageBody, SettingsPageHeader } from '@/components/settings/settings-chrome';
 import { LevelMenu } from '@/components/access/level-menu';
 import { SaveBar } from '@/components/access/save-bar';
 import { teamsApi, useMatrix, useTeamsMutation } from '@/lib/teams-api';
-import { levelWord, nestRows, pendingChanges, setDraftLevel, shownLevel } from '@/lib/teams-access-model';
+import { levelWord, matrixColumns, nestRows, pendingChanges, setDraftLevel, shownLevel } from '@/lib/teams-access-model';
 import type { AccessDraft, AccessRow, DraftLevel } from '@/lib/teams-access-model';
 
 /**
@@ -29,7 +31,7 @@ export default function AccessMatrixPage() {
 
   const teamIds = matrix.data?.teams.map((t) => t.id) ?? [];
   const people = (matrix.data?.exceptionPeople ?? []);
-  const personIds = mode === 'people' ? [] : people.map((p) => p.id);
+  const personIds = people.map((p) => p.id);
   const teamQs = useQueries({ queries: teamIds.map((id) => ({ queryKey: ['teams-access', ws, 'team', id], queryFn: () => teamsApi(ws).teamRows(id) })) });
   const personQs = useQueries({ queries: personIds.map((id) => ({ queryKey: ['teams-access', ws, 'person', id], queryFn: () => teamsApi(ws).personRows(id) })) });
   const save = useTeamsMutation(ws, async (all: { col: Column; changes: ReturnType<typeof pendingChanges> }[]) => {
@@ -39,11 +41,11 @@ export default function AccessMatrixPage() {
   if (matrix.isPending || teamQs.some((q) => q.isPending) || personQs.some((q) => q.isPending)) return <p className="text-body text-muted">Loading…</p>;
   if (matrix.isError || teamQs.some((q) => q.isError) || personQs.some((q) => q.isError)) return <p role="alert" className="text-body text-error">Could not load the access matrix. Try again in a moment.</p>;
 
-  const columns: Column[] = [
-    ...matrix.data.teams.map((t, i) => ({ id: t.id, kind: 'team' as const, name: t.name, color: t.color, rows: teamQs[i]!.data! })),
-    ...people.map((p, i) => ({ id: p.id, kind: 'person' as const, name: p.name, rows: personQs[i]!.data! })),
-  ];
-  const lead = columns[0]!.rows;
+  const teamCols: Column[] = matrix.data.teams.map((t, i) => ({ id: t.id, kind: 'team' as const, name: t.name, color: t.color, rows: teamQs[i]!.data! }));
+  const personCols: Column[] = people.map((p, i) => ({ id: p.id, kind: 'person' as const, name: p.name, rows: personQs[i]!.data! }));
+  // People view: only the people with an exception. Teams view: the teams, then those people.
+  const columns: Column[] = matrixColumns(mode, teamCols, personCols);
+  const lead = (columns[0] ?? teamCols[0])?.rows ?? [];
   const entries = columns.map((col) => ({ col, changes: pendingChanges(col.rows, drafts[col.id] ?? new Map()) })).filter((e) => e.changes.length > 0);
   const total = entries.reduce((n, e) => n + e.changes.length, 0);
   const first = entries[0]?.changes[0];
@@ -64,7 +66,8 @@ export default function AccessMatrixPage() {
         action={<Segmented label="Columns" value={mode} onChange={setMode} options={[{ value: 'teams', label: 'Teams' }, { value: 'people', label: 'People' }]} />}
       />
       <SettingsBox>
-        <div className="overflow-x-auto">
+        {columns.length === 0 ? <EmptyState variant="list" title="No one has an exception yet. Set one from a person's page." /> : null}
+        <div className="overflow-x-auto" hidden={columns.length === 0}>
           <table className="w-full border-separate border-spacing-0 text-label">
             <thead>
               <tr>
@@ -73,7 +76,11 @@ export default function AccessMatrixPage() {
                   <th key={c.id} className={`min-w-[110px] border-b border-border-default bg-card px-2 py-2 align-bottom font-semibold ${c.kind === 'person' ? 'text-warning-text' : 'text-ink-secondary'}`}>
                     <div className="flex flex-col items-center gap-1">
                       {c.kind === 'team' ? <span className="grid h-6 w-6 place-items-center rounded-[5px] text-[11px] font-bold text-white" style={{ background: c.color }}>{c.name.slice(0, 2)}</span> : <Avatar userId={c.id} name={c.name} size={24} />}
-                      <span className="max-w-[104px] text-center leading-tight">{c.kind === 'person' ? c.name.split(' ')[0] : c.name}</span>
+                      {c.kind === 'person' ? (
+                        <Link href={`/w/${ws}/settings/members/${c.id}`} className="max-w-[104px] text-center leading-tight underline-offset-2 hover:underline">{c.name.split(' ')[0]}</Link>
+                      ) : (
+                        <span className="max-w-[104px] text-center leading-tight">{c.name}</span>
+                      )}
                       {c.kind === 'person' && <span className="text-[10px] font-normal">exception</span>}
                     </div>
                   </th>

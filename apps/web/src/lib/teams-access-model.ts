@@ -116,3 +116,12 @@ export function nestRows(rows: readonly AccessRow[]): { space: AccessRow; databa
     .filter((r) => r.kind === 'space')
     .map((space) => ({ space, databases: rows.filter((r) => r.kind === 'database' && r.spaceId === space.id) }));
 }
+
+/**
+ * Which columns the Access matrix draws. People rows are ALWAYS fetched for every exception person (the Teams view shows them
+ * after the teams, in orange), so the People view can never index a query that was not made (ticket #1427: an inverted
+ * condition once fetched none and the People tab crashed).
+ */
+export function matrixColumns<C>(mode: 'teams' | 'people', teamCols: C[], personCols: C[]): C[] {
+  return mode === 'people' ? personCols : [...teamCols, ...personCols];
+}

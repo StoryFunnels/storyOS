@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import posthog from 'posthog-js';
@@ -180,7 +181,11 @@ function MembersPageContent() {
               leading={<Avatar userId={member.user.id} name={member.user.name} image={member.user.image} size={26} />}
               title={
                 <>
-                  {member.user.name}
+                  {isAdmin && member.role !== 'admin' ? (
+                    <Link href={`/w/${ws}/settings/members/${member.user.id}`} className="underline-offset-2 hover:underline">{member.user.name}</Link>
+                  ) : (
+                    member.user.name
+                  )}
                   {member.user.id === myUserId && <span className="font-normal text-muted"> · you</span>}
                 </>
               }

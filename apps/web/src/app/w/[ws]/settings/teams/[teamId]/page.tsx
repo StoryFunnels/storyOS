@@ -70,7 +70,7 @@ export default function TeamPage() {
             return (
               <li key={p.id} className="flex min-h-11 items-center gap-2.5 px-3.5 py-2">
                 <Avatar userId={p.id} name={p.name} size={24} />
-                <span className="min-w-0 flex-1 truncate text-body"><b className="font-semibold text-ink">{p.name}</b> <span className="text-muted">· {p.role === 'admin' ? 'Admin' : p.role === 'guest' ? 'Guest' : 'Member'}</span></span>
+                <span className="min-w-0 flex-1 truncate text-body">{p.role === 'admin' ? <b className="font-semibold text-ink">{p.name}</b> : <Link href={`/w/${ws}/settings/members/${p.id}`} className="underline-offset-2 hover:underline"><b className="font-semibold text-ink">{p.name}</b></Link>} <span className="text-muted">· {p.role === 'admin' ? 'Admin' : p.role === 'guest' ? 'Guest' : 'Member'}</span></span>
                 {also.length > 0 && <span className="hidden text-label text-muted sm:inline">also in {also.map((t) => t.name).join(', ')}</span>}
                 <button type="button" aria-label={`Remove ${p.name} from ${team.name}`} className="rounded p-1 text-faint hover:bg-hover hover:text-ink" onClick={() => members.mutate(team.memberIds.filter((id) => id !== p.id))}>
                   <X className="h-4 w-4" aria-hidden />

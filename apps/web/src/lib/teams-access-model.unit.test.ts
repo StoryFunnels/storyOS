@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { copyAccessFrom, nestRows, pendingChanges, rowKey, setDraftLevel, shownLevel } from './teams-access-model';
+import { copyAccessFrom, matrixColumns, nestRows, pendingChanges, rowKey, setDraftLevel, shownLevel } from './teams-access-model';
 import type { AccessDraft, AccessRow, DraftLevel } from './teams-access-model';
 
 const row = (kind: AccessRow['kind'], id: string, over: Partial<AccessRow> = {}): AccessRow => ({
@@ -94,5 +94,19 @@ describe('a database that follows its space', () => {
   });
   it('picking a level a following row already shows still makes it its own override (it stops following)', () => {
     expect(pendingChanges(all, new Map([[follows.key, 'contributor' as const]]))).toEqual([{ kind: 'database', id: 'posts', level: 'contributor' }]);
+  });
+});
+
+describe('matrixColumns (ticket #1427: the People tab crashed on an inverted fetch)', () => {
+  const teams = ['Studio', 'Finance'];
+  const people = ['Omar'];
+  it('People view with one exception person has exactly that person', () => {
+    expect(matrixColumns('people', teams, people)).toEqual(['Omar']);
+  });
+  it('People view with nobody on exception is empty, not a crash', () => {
+    expect(matrixColumns('people', teams, [])).toEqual([]);
+  });
+  it('Teams view keeps the teams and then the exception people', () => {
+    expect(matrixColumns('teams', teams, people)).toEqual(['Studio', 'Finance', 'Omar']);
   });
 });

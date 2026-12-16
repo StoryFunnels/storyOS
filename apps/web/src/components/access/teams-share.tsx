@@ -67,7 +67,7 @@ export function TeamsShareBody({ ws, spaceId, spaceName }: { ws: string; spaceId
         <h3 className="mb-1.5 text-label font-semibold text-ink-secondary">People <span className="font-normal text-muted">· exceptions to their team’s level</span></h3>
         <div className="rounded-[var(--radius-card)] border border-border-default bg-card">
           <ul className="divide-y divide-border-default">
-            {people.map(({ person, level, teamHasAccess }) => {
+            {people.map(({ person, level, teamHasAccess, overridesTeams }) => {
               const teamNames = allTeams.filter((t) => person.teamIds.includes(t.id)).map((t) => t.name);
               return (
                 <li key={person.id} className="flex min-h-11 flex-wrap items-center gap-2.5 px-3.5 py-2">
@@ -76,7 +76,7 @@ export function TeamsShareBody({ ws, spaceId, spaceName }: { ws: string; spaceId
                     <span className="block text-body font-semibold text-ink">{person.name}{person.role === 'guest' && <span className="font-normal text-muted"> · guest</span>}</span>
                     <span className="block text-label text-muted">{teamNames.length === 0 ? 'No team' : `${teamNames.join(', ')}${teamHasAccess ? '' : ' · team has no access'}`}</span>
                   </span>
-                  <span className="shrink-0 rounded-full bg-warning/15 px-[7px] py-px text-[11px] text-warning-text">Exception</span>
+                  {overridesTeams && <span className="shrink-0 rounded-full bg-warning/15 px-[7px] py-px text-[11px] text-warning-text">Exception</span>}
                   <LevelMenu
                     level={level}
                     label={`${person.name} on ${spaceName}`}
