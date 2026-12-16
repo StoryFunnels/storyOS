@@ -16,6 +16,8 @@ import { anonymisedEmailFor } from './erased-identity';
 import {
   account,
   accessGrants,
+  teamMembers,
+  teams,
   activityEvents,
   apiTokens,
   attachments,
@@ -433,6 +435,8 @@ export class GdprService {
     await tx.delete(memberships).where(eq(memberships.id, membershipId));
     await clearDefaultWorkspace(tx, userId, workspaceId); // ticket #1400: their default can no longer be this workspace
     const grants = (await tx.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.userId, userId))).returning()).length;
+    // Ticket #1425 — their membership of this workspace's teams goes with them (a team is not personal data of the team, the person's place in it is theirs).
+    await tx.delete(teamMembers).where(and(eq(teamMembers.userId, userId), inArray(teamMembers.teamId, tx.select({ id: teams.id }).from(teams).where(eq(teams.workspaceId, workspaceId)))));
     // #841 — skill shares naming this person, scoped to THIS workspace's skills.
     const skillSharesRemoved = (
       await tx

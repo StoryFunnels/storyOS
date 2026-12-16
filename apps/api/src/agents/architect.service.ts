@@ -295,7 +295,7 @@ export class ArchitectService {
       result.spaces.push({ name, action: 'reused', id: existing.id });
       return existing.id;
     }
-    const created = await this.spaces.create(membership.workspaceId, { name });
+    const created = await this.spaces.create(membership.workspaceId, { name }, { userId: membership.userId }); // ticket #1425: the creator's teams own a new space
     result.spaces.push({ name, action: 'created', id: created.id });
     return created.id;
   }

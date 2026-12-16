@@ -31,8 +31,8 @@ export class GrantsController {
 
   @Get()
   @ApiOperation({ summary: 'List access grants (optionally for one user)' })
-  list(@Req() req: WorkspaceRequest, @Query('user_id') userId?: string) {
-    return this.access.listGrants(req.membership.workspaceId, userId);
+  list(@Req() req: WorkspaceRequest, @Query('user_id') userId?: string, @Query('team_id') teamId?: string) {
+    return this.access.listGrants(req.membership.workspaceId, { userId, teamId });
   }
 
   @Post()

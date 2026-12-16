@@ -26,6 +26,8 @@ export const grantScopeSchema = z
     /** #472 — third scope: one specific record. */
     record_id: z.uuid().optional(),
     role: grantRoleSchema,
+    /** Ticket #1425 — an explicit exception: this personal grant wins over the person's TEAM grants on the same scope, even when lower. */
+    overrides_teams: z.boolean().optional(),
   })
   .refine(exactlyOneScope, {
     message: 'provide exactly one of space_id / database_id / record_id',
@@ -39,6 +41,8 @@ export const createGrantSchema = z
     database_id: z.uuid().optional(),
     record_id: z.uuid().optional(),
     role: grantRoleSchema,
+    /** Ticket #1425 — see grantScopeSchema. */
+    overrides_teams: z.boolean().optional(),
   })
   .refine(exactlyOneScope, {
     message: 'provide exactly one of space_id / database_id / record_id',

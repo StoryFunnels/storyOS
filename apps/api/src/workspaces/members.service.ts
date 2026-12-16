@@ -10,7 +10,7 @@ import {
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { accessGrants, apiTokens, databases, favorites, memberships, recordWatchers, spaces, user, views, viewerState } from '../db/schema';
+import { accessGrants, apiTokens, databases, favorites, memberships, recordWatchers, spaces, teamMembers, teams, user, views, viewerState } from '../db/schema';
 import type { MembershipRole } from '@storyos/schemas';
 import { BillingService } from '../billing/billing.service';
 import { EntitlementsService } from '../billing/entitlements.service';
@@ -135,6 +135,8 @@ export class MembersService {
     // #945 — grants are keyed by user id, not membership: without this a removed member's grants survived, and a re-invited
     // person silently got the old access back (a restricted database they had been taken off, for instance).
     await this.db.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.userId, target.userId)));
+    // Ticket #1425 — and out of every team of THIS workspace, for the same reason: a re-invited person must not silently regain a team's access.
+    await this.db.delete(teamMembers).where(and(eq(teamMembers.userId, target.userId), inArray(teamMembers.teamId, this.db.select({ id: teams.id }).from(teams).where(eq(teams.workspaceId, workspaceId)))));
     // #1052 — the same for their tokens on this workspace (PATs, agent tokens, run credentials). A removed member's request is
     // refused at the membership check anyway, but the rows stayed live, so re-inviting the person brought every old token back.
     // Revoked, not deleted: revoked rows are kept so a past action's token stays readable (#543).
