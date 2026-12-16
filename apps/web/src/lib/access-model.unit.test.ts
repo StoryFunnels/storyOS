@@ -4,6 +4,7 @@ import {
   accessMode,
   accessView,
   addablePeople,
+  isPersonGrant,
   canManageAccess,
   nameList,
   openPreview,
@@ -189,5 +190,16 @@ describe('name lists (#924)', () => {
     expect(nameList(['Iris', 'Marek'])).toBe('Iris and Marek');
     expect(nameList(['Iris', 'Marek', 'Vera'])).toBe('Iris, Marek and Vera');
     expect(nameList(['a', 'b', 'c', 'd', 'e', 'f'], 3)).toBe('a, b, c and 3 more');
+  });
+});
+
+describe('isPersonGrant (ticket #1427)', () => {
+  it('keeps a person grant', () => {
+    expect(isPersonGrant({ user_id: 'u1', team_id: null })).toBe(true);
+  });
+  it('rejects a team grant (no user), which crashed the space page when it was named as a person', () => {
+    expect(isPersonGrant({ user_id: null, team_id: 't1' })).toBe(false);
+    expect(isPersonGrant({ user_id: undefined })).toBe(false);
+    expect(isPersonGrant({ user_id: '' })).toBe(false);
   });
 });

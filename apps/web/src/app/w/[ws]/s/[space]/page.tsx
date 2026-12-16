@@ -10,6 +10,7 @@ import { Database, FileText, Layers, Lock, Users } from 'lucide-react';
 import { api } from '@/lib/api';
 import { apiErrorMessage } from '@/lib/api';
 import { useDatabases, useSpaces, useSidebarMutations, useWorkspace } from '@/lib/queries';
+import { useTeams } from '@/lib/teams-api';
 import { describeDraft } from '@/lib/description-draft';
 import { GRANT_ROLES } from '@/lib/access';
 import { EntityIcon, IconColorPicker } from '@/components/ui/icon-picker';
@@ -29,7 +30,7 @@ import { RestrictedLock } from '@/components/restricted-lock';
 import { consumeNewSpace } from '@/lib/new-space-focus';
 import { Textarea } from '@/components/ui/textarea';
 import { ManageAccessDialog } from '@/components/access/manage-access-dialog';
-import { canManageAccess, showsLock } from '@/lib/access-model';
+import { canManageAccess, isPersonGrant, showsLock } from '@/lib/access-model';
 import {
   RESTRICTED_PRIVATE_NOTE,
   RESTRICTED_SUMMARY,
@@ -47,7 +48,9 @@ import { EmptyState } from '@/components/ui/empty-state';
 
 interface Grant {
   id: string;
-  user_id: string;
+  /** Null on a TEAM grant (ticket #1425): those are listed under "Shared with a team", never named as a person. */
+  user_id: string | null;
+  team_id?: string | null;
   space_id: string | null;
   database_id: string | null;
   role: string;
@@ -128,6 +131,8 @@ export default function SpacePage() {
     // #1099 — /grants is admin-only (the Manage access dialog's own gate); a member's call is a doomed 403.
     enabled: canReadGrants(workspace.data?.role),
   });
+  // Team grants only exist in the admin-only /grants answer, so the names are fetched on the same gate.
+  const teams = useTeams(ws, canReadGrants(workspace.data?.role));
   const relations = useQuery({
     queryKey: ['relations', ws, spaceId],
     queryFn: async () => {
@@ -200,10 +205,12 @@ export default function SpacePage() {
   // #1099 — "every member has access" is true only of an UNRESTRICTED space (ADR-0018).
   const accessMode = spaceAccessMode({ restricted: space.restricted, workspaceRole: workspace.data?.role });
   const spaceDbIds = new Set(spaceDatabases.map((d) => d.id));
-  const spaceGrants = (grants.data ?? []).filter((g) => g.space_id === space.id);
-  const dbGrants = (grants.data ?? []).filter(
-    (g) => g.database_id && spaceDbIds.has(g.database_id),
-  );
+  // A team's grant has no user: it is its own group below, so no row here is ever named from a null id.
+  const personGrants = (grants.data ?? []).filter(isPersonGrant);
+  const spaceGrants = personGrants.filter((g) => g.space_id === space.id);
+  const dbGrants = personGrants.filter((g) => g.database_id && spaceDbIds.has(g.database_id));
+  const teamSpaceGrants = (grants.data ?? []).filter((g) => g.team_id && g.space_id === space.id);
+  const teamNameOf = (id: string) => (teams.data ?? []).find((t) => t.id === id)?.name ?? 'a team';
   const nameOf = (userId: string) =>
     (members.data ?? []).find((m) => m.user_id === userId)?.user.name ?? userId.slice(0, 8);
   const dbNameOf = (id: string) => spaceDatabases.find((d) => d.id === id)?.name ?? 'a database';
@@ -502,11 +509,18 @@ export default function SpacePage() {
                 )}
               </>
             )}
+            {teamSpaceGrants.length > 0 && (
+              <AccessGroup
+                label="Shared with a team"
+                hint="everyone in the team, at this level"
+                rows={teamSpaceGrants.map((g) => ({ name: teamNameOf(g.team_id!), role: ROLE_LABEL[g.role] ?? g.role }))}
+              />
+            )}
             <AccessGroup
               label="Granted on this space"
               hint="a space-level grant"
               rows={spaceGrants.map((g) => ({
-                name: nameOf(g.user_id),
+                name: nameOf(g.user_id!),
                 role: ROLE_LABEL[g.role] ?? g.role,
               }))}
             />
@@ -514,7 +528,7 @@ export default function SpacePage() {
               label="Granted on a database here"
               hint="scoped to one database, not the whole space"
               rows={dbGrants.map((g) => ({
-                name: nameOf(g.user_id),
+                name: nameOf(g.user_id!),
                 role: `${ROLE_LABEL[g.role] ?? g.role} · ${dbNameOf(g.database_id!)}`,
               }))}
             />

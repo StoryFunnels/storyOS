@@ -244,7 +244,7 @@ export const teamsApi = (ws: string) => {
 
 const KEY = (ws: string, ...rest: string[]) => ['teams-access', ws, ...rest] as const;
 
-export const useTeams = (ws: string) => useQuery({ queryKey: KEY(ws, 'teams'), queryFn: teamsApi(ws).teams });
+export const useTeams = (ws: string, enabled = true) => useQuery({ queryKey: KEY(ws, 'teams'), queryFn: teamsApi(ws).teams, enabled });
 export const usePeople = (ws: string) => useQuery({ queryKey: KEY(ws, 'people'), queryFn: teamsApi(ws).people });
 export const usePersonRows = (ws: string, id: string) => useQuery({ queryKey: KEY(ws, 'person', id), queryFn: () => teamsApi(ws).personRows(id) });
 export const useTeamRows = (ws: string, id: string) => useQuery({ queryKey: KEY(ws, 'team', id), queryFn: () => teamsApi(ws).teamRows(id) });
