@@ -99,7 +99,7 @@ afterAll(async () => {
 });
 
 const single = async (p: Person) => (await call(app, p.token, 'GET', `/workspaces/${ws}`)).json();
-const listed = async (p: Person) => ((await call(app, p.token, 'GET', '/workspaces')).json() as Array<{ id: string }>).find((w) => w.id === ws)!;
+const listed = async (p: Person) => ((await call(app, p.token, 'GET', '/workspaces')).json() as Array<{ id: string; settings: Record<string, unknown> }>).find((w) => w.id === ws)!;
 
 describe('ticket #1446 - GET /workspaces/:ws by role', () => {
   it('a guest is shown the guest view: identity and branding, nothing else', async () => {
