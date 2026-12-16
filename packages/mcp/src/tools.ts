@@ -8203,7 +8203,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Get effective access',
       description:
-        'What a person can reach on every space and database, and why: an admin role, an open space, a team, a personal exception, or nothing. An exception can set a lower level or "No access" (level none with overrides_teams) and wins over teams. Without `user`: the matrix by team plus every exception. Admin only.',
+        'What a person can reach on every space and database, and why: an admin role, an open space, a team, a personal grant (person), an exception, or nothing. An exception can set a lower level or "No access" (level none with overrides_teams) and wins over teams. Without `user`: the matrix by team plus every exception. Admin only.',
       inputSchema: {
         workspace: z.string(),
         user: z.string().optional().describe('User id or exact name (see list_members). Omit for the matrix of the whole workspace.'),

@@ -235,6 +235,24 @@ describe('what the tools change is what the next session sees', () => {
   });
 });
 
+describe('get_effective_access names a plain personal grant "person" and only a flagged one "exception"', () => {
+  it('a plain grant is source person; the same grant with overrides_teams is source exception', async () => {
+    const set = await adm('POST', `/workspaces/${ws}/grants`, { user_id: nora.id, space_id: groupSpace, role: 'viewer' });
+    expect(set.statusCode).toBe(201);
+    const grantId = set.json().id as string;
+    const src = async () => (await admin('get_effective_access', { user: nora.id })).json().spaces.find((x: { name: string }) => x.name === 'Pinewood Group HQ').access;
+    try {
+      expect(await src()).toMatchObject({ level: 'viewer', source: { kind: 'person' } });
+      await adm('DELETE', `/workspaces/${ws}/grants/${grantId}`);
+      expect((await adm('POST', `/workspaces/${ws}/grants`, { user_id: nora.id, space_id: groupSpace, role: 'viewer', overrides_teams: true })).statusCode).toBe(201);
+      expect(await src()).toMatchObject({ level: 'viewer', source: { kind: 'exception', overrides_teams: true } });
+    } finally {
+      const body = (await adm('GET', `/workspaces/${ws}/grants?user_id=${nora.id}`)).json() as { grants?: Array<{ id: string }>; data?: Array<{ id: string }> } | Array<{ id: string }>;
+      for (const g of Array.isArray(body) ? body : (body.grants ?? body.data ?? [])) await adm('DELETE', `/workspaces/${ws}/grants/${g.id}`);
+    }
+  });
+});
+
 describe('the new-space rule, through create_space', () => {
   it('a member in a team creates a space: it is restricted and the creator\'s team holds it at editor; another team does not see it', async () => {
     const made = await as(fiona.token, 'create_space', { name: 'Pinewood Foundation Notes' });

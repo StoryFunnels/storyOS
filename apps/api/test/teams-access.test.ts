@@ -507,7 +507,7 @@ describe('open spaces: the baseline is "everyone", never a team level', () => {
     const eff = (await adm('GET', `${W()}/access/people/${gus.id}`)).json();
     const gen = eff.spaces.find((s: { name: string }) => s.name === 'General');
     expect(gen.access.level).toBe('viewer');
-    expect(gen.access.source.kind).toBe('exception'); // gus holds a personal viewer grant there
+    expect(gen.access.source).toEqual({ kind: 'person' }); // gus holds a plain personal viewer grant there: a person grant, not an exception
     const other = eff.spaces.find((s: { name: string }) => s.name === 'Group HQ');
     expect(other.access.level).toBeNull();
   });

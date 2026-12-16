@@ -263,6 +263,7 @@ describe('ticket #1428 - the descriptions say what the API does', () => {
 
   it('the explicit exception: overrides_teams, a lower level, and No access as level none', () => {
     expect(text('get_effective_access')).toMatch(/overrides_teams/);
+    expect(text('get_effective_access')).toMatch(/personal grant \(person\)/);
     expect(text('get_effective_access')).toMatch(/No access/);
     expect(text('get_effective_access')).toMatch(/level none/);
     expect(text('list_grants')).toMatch(/overrides_teams/);
