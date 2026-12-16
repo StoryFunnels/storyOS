@@ -1,8 +1,8 @@
 // Time off terms (ticket #1433): the one file that talks to ticket #1432's terms routes. Admin writes; a member reads their own.
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TimeOffCalendar, TimeOffExtraDayInput, TimeOffHolidayPreset, TimeOffPersonTerms, TimeOffTermsPatch, TimeOffWorkspaceTerms } from '@storyos/schemas';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { TimeOffCalendar, TimeOffLeaveTypes, TimeOffExtraDayInput, TimeOffHolidayPreset, TimeOffPersonTerms, TimeOffTermsPatch, TimeOffWorkspaceTerms } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
 
 const BASE = '/api/v1/workspaces/{ws}/time-off';
@@ -64,4 +64,18 @@ export function useCopyTerms(ws: string) {
 }
 export async function fetchTerms(ws: string, userId: string, year: number): Promise<TimeOffPersonTerms> {
   return read<TimeOffPersonTerms>(api.GET(`${BASE}/terms/{user}` as never, { params: { path: { ws, user: userId }, query: { year } } } as never) as never, 'Could not load that person\'s settings');
+}
+
+/** The admin-named leave types (Vacation, Sick, Unpaid are built in). */
+export const useLeaveTypes = (ws: string) =>
+  useQuery({ queryKey: KEY(ws, 'leave-types'), queryFn: () => read<TimeOffLeaveTypes>(api.GET(`${BASE}/leave-types` as never, { params: { path: { ws } } } as never) as never, 'Could not load the leave types') });
+
+/** A person's own terms with their holidays for each of `years` (the calendar spans New Year, so more than one). */
+export function usePersonTermsYears(ws: string, userId: string, years: number[]) {
+  return useQueries({
+    queries: years.map((year) => ({
+      queryKey: KEY(ws, 'person', userId, year),
+      queryFn: () => read<TimeOffPersonTerms>(api.GET(`${BASE}/terms/{user}` as never, { params: { path: { ws, user: userId }, query: { year } } } as never) as never, 'Could not load your Time off terms'),
+    })),
+  });
 }

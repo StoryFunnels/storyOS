@@ -11,14 +11,23 @@ export type Kind = 'vacation' | 'swap';
 export type PersonId = string;
 
 /** `group` = the booking an entry belongs to (the API's booking id): "Change" reopens the whole group. */
+/** What a range of days is (ticket #1432): only `vacation` is counted against the person's days. */
+export type Leave = 'vacation' | 'sick' | 'unpaid' | 'custom';
 export type Vacation = {
   id: string;
   group: string;
   person: PersonId;
+  /** Every range of days is drawn and edited as this one shape; `leave` says what it is (absent = a vacation, as before). */
   kind: 'vacation';
   from: Iso;
   to: Iso;
+  leave?: Leave;
+  /** `custom` only: the admin-named type. */
+  leaveTypeId?: string;
+  /** A single day taken as only its morning or afternoon. */
+  half?: 'am' | 'pm';
 };
+export const leaveOf = (e: Vacation): Leave => e.leave ?? 'vacation';
 /** One day off (`off`) or one day worked back (`work`); `pair` is the id of the other half, absent while unpaired. */
 export type SwapDay = {
   id: string;
@@ -51,9 +60,13 @@ const nid = () => `new-${++seq}`;
 export const span = (e: Entry): [Iso, Iso] =>
   e.kind === 'vacation' ? [e.from, e.to] : [e.day, e.day];
 /** `group` = the booking being changed, so a change replaces it instead of adding a second one. */
-export const newVacation = (person: PersonId, from: Iso, to: Iso, group: string = nid()): Entry[] => [
-  { id: nid(), group, person, kind: 'vacation', from, to },
-];
+export const newVacation = (
+  person: PersonId,
+  from: Iso,
+  to: Iso,
+  group: string = nid(),
+  extra: Pick<Vacation, 'leave' | 'leaveTypeId' | 'half'> = {},
+): Entry[] => [{ id: nid(), group, person, kind: 'vacation', from, to, ...extra }];
 /** Days off and days worked booked together: the i-th of each are a pair; the rest stay unpaired. */
 export function newSwap(person: PersonId, offs: Iso[], works: Iso[], group: string = nid()): Entry[] {
   const o = offs.map((day) => ({ id: nid(), group, person, kind: 'off' as const, day }));
@@ -81,17 +94,32 @@ export function fromBookings(bookings: TimeOffBooking[]): Entry[] {
         { id: `${b.id}:o${i}`, group: b.id, person: b.user_id, kind: 'off', day: p.off, pair: `${b.id}:w${i}` },
         { id: `${b.id}:w${i}`, group: b.id, person: b.user_id, kind: 'work', day: p.work, pair: `${b.id}:o${i}` },
       ]);
-    // Sick, unpaid and named leave (ticket #1432) are not drawn by this page yet (the web ticket for them follows): never as a vacation,
-    // which would count them against the days and let a person "change" one into something it is not.
-    if (b.kind !== 'vacation') return [];
-    return [{ id: b.id, group: b.id, person: b.user_id, kind: 'vacation', from: b.start, to: b.end }];
+    // Sick, unpaid and named leave (ticket #1432) are drawn and edited as the same range, tagged with what they are: only a
+    // `vacation` is counted against the days (vacationUse), and saving one sends its own kind back, never a vacation.
+    return [
+      {
+        id: b.id, group: b.id, person: b.user_id, kind: 'vacation', from: b.start, to: b.end,
+        ...(b.kind !== 'vacation' ? { leave: b.kind } : {}),
+        ...(b.leave_type_id ? { leaveTypeId: b.leave_type_id } : {}),
+        ...(b.half_day ? { half: b.half_day } : {}),
+      },
+    ];
   });
 }
 
 /** One booking's entries as what the API takes; null when nothing savable is left (no vacation, no complete pair). */
 export function toBookingInput(group: Entry[]): TimeOffBookingInput | null {
   const vac = group.find((e): e is Vacation => e.kind === 'vacation');
-  if (vac) return { kind: 'vacation', start: vac.from, end: vac.to };
+  if (vac) {
+    const leave = leaveOf(vac);
+    return {
+      kind: leave,
+      start: vac.from,
+      end: vac.to,
+      ...(leave === 'custom' && vac.leaveTypeId ? { leave_type_id: vac.leaveTypeId } : {}),
+      ...(vac.half && vac.from === vac.to ? { half_day: vac.half } : {}),
+    };
+  }
   const byId = new Map(group.map((e) => [e.id, e]));
   const pairs = group.flatMap((e) => {
     const w = e.kind === 'off' && e.pair ? byId.get(e.pair) : undefined;
@@ -198,24 +226,52 @@ export function fmtRange(from: Iso, to: Iso): string {
 // ---- balance ---------------------------------------------------------------------------------------------------
 
 /**
- * Vacation working days already taken (on or before today) vs still planned, in today's year, against this year's days: the
- * TIME_OFF_DEFAULT_DAYS everyone gets plus `carriedOver` from the years before (the server counts that). Days marked after the
- * fact count like any other: that is how a person enters what they used before the calendar existed.
+ * Which days count for a person (ticket #1432): their working weekdays (ISO 1 = Monday), minus their holidays. The DEFAULT is
+ * today's rule exactly, Mon–Fri and no holiday, so nothing moves until an admin sets something. This MIRRORS the server's rule to
+ * preview a selection and split used from planned; the number a person is told they have left is the server's (days_left).
  */
-export function vacationUse(entries: Entry[], person: PersonId, carriedOver: number, today: Iso = TODAY) {
-  const allowance = TIME_OFF_DEFAULT_DAYS + carriedOver;
+export interface Counting {
+  weekdays: number[];
+  holidays: ReadonlySet<Iso>;
+}
+export const DEFAULT_COUNTING: Counting = { weekdays: [1, 2, 3, 4, 5], holidays: new Set() };
+const isoWeekday = (d: Iso) => weekday(d) || 7;
+/** A day that counts: one of the person's working weekdays and not a holiday of theirs. */
+export const countsOn = (c: Counting, d: Iso) => c.weekdays.includes(isoWeekday(d)) && !c.holidays.has(d);
+/** How many days a range takes from the person's days: 0 unless it is a vacation; a half day 0.5. */
+export function countedDays(c: Counting, from: Iso, to: Iso, leave: Leave = 'vacation', half?: 'am' | 'pm'): number {
+  if (leave !== 'vacation') return 0;
+  const n = eachDay(from, to).filter((d) => countsOn(c, d)).length;
+  return half && from === to ? n * 0.5 : n;
+}
+
+/**
+ * Vacation working days already taken (on or before today) vs still planned, in today's year, against this year's days: the
+ * `allowance` (24 unless an admin set it, plus any extra days) plus `carriedOver` from the years before (the server counts that).
+ * Days marked after the fact count like any other: that is how a person enters what they used before the calendar existed.
+ */
+export function vacationUse(
+  entries: Entry[],
+  person: PersonId,
+  carriedOver: number,
+  today: Iso = TODAY,
+  counting: Counting = DEFAULT_COUNTING,
+  allowance: number = TIME_OFF_DEFAULT_DAYS,
+) {
+  const total = allowance + carriedOver;
   const year = today.slice(0, 4);
   let used = 0;
   let planned = 0;
   for (const e of entries) {
-    if (e.person !== person || e.kind !== 'vacation') continue;
+    if (e.person !== person || e.kind !== 'vacation' || leaveOf(e) !== 'vacation') continue;
     for (const d of eachDay(e.from, e.to)) {
-      if (isWeekend(d) || !d.startsWith(year)) continue;
-      if (d <= today) used++;
-      else planned++;
+      if (!countsOn(counting, d) || !d.startsWith(year)) continue;
+      const n = e.half && e.from === e.to ? 0.5 : 1;
+      if (d <= today) used += n;
+      else planned += n;
     }
   }
-  return { used, planned, left: allowance - used, free: Math.max(0, allowance - used - planned) };
+  return { used, planned, left: total - used, free: Math.max(0, total - used - planned) };
 }
 
 /** "Fri 20 Nov", or "Mon 23 – Fri 27 Nov" with the weekday on both ends: a teammate reads the first and last day at a glance. */
