@@ -87,6 +87,7 @@ const STATE_CATEGORY_PARAM =
 import { NO_WORKSPACE_YET, listDatabases, listSkills, listWorkspaces, resolveDatabase, resolveFolder, resolveMemberIds, resolveSkill, resolveSpaceGroup, resolveWorkspace } from './resolve.js';
 import type { SkillRef } from './resolve.js';
 import { databaseUrl, recordUrl, viewUrl, webBaseUrl } from './links.js';
+import { workspaceView } from './workspace-view.js';
 import {
   annotateActions,
   buildAutomationTrigger,
@@ -1367,7 +1368,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     },
     handle<Record<string, never>>(async () => {
       const all = await listWorkspaces(client);
-      return text(all.length === 0 ? NO_WORKSPACE_YET : all);
+      return text(all.length === 0 ? NO_WORKSPACE_YET : all.map(workspaceView));
     }),
   );
 
@@ -1384,7 +1385,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       },
     },
     handle<{ name: string; template?: string }>(async ({ name, template }) => {
-      const ws = await unwrap<{ id: string; name: string }>(client.POST('/api/v1/workspaces', { body: { name } } as never));
+      const created = await unwrap<{ id: string; name: string }>(client.POST('/api/v1/workspaces', { body: { name } } as never));
+      const ws = workspaceView(created) as { id: string; name: string };
       if (!template) return text({ workspace: ws, next: 'Empty workspace: list_templates then apply_template, or create_database / build_schema.' });
       try {
         const applied = await unwrap<unknown>(
@@ -1406,7 +1408,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'get_workspace',
     {
       title: 'Get workspace',
-      description: 'One workspace, addressed directly by name/slug/id — its full metadata, including settings.',
+      description: 'One workspace by name/slug/id: description, role, and whether time_off is on.',
       inputSchema: { workspace: z.string().describe('Workspace name, slug, or id (from list_workspaces).') },
     },
     handle<{ workspace: string }>(async ({ workspace }) => {
@@ -1414,7 +1416,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       const res = await unwrap<unknown>(
         client.GET('/api/v1/workspaces/{ws}', { params: { path: { ws: ws.id } } } as never),
       );
-      return text(res);
+      return text(workspaceView(res));
     }),
   );
 
@@ -6145,10 +6147,11 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         }),
       );
       // Ticket #1422 — one call is the whole setup: say where it shows up, so the AI can tell the person.
+      const echoed = workspaceView(res);
       return text(
         time_off === true
-          ? { ...(res as object), next: 'Time off is on: the calendar is in the sidebar, and a read-only Time off database (Table, Calendar, Timeline) sits beside Members.' }
-          : res,
+          ? { ...echoed, next: 'Time off is on: the calendar is in the sidebar, and a read-only Time off database (Table, Calendar, Timeline) sits beside Members.' }
+          : echoed,
       );
     }),
   );
