@@ -269,6 +269,16 @@ export const elementsLabelled = (file: string, needle: string): number => elemen
 /** Pinned per-file counts at ticket #1190 (main 86fb95d1). See the header for how to change one on purpose. */
 const PINS: Record<string, Counts> = {
   // PINS-BEGIN
+  // ticket #1427 (Teams access screens): the Edit invite button on a pending invite is the 13th Members button above; the rest are new files.
+  "app/w/[ws]/settings/access/page.tsx": { choice: 1 },
+  "app/w/[ws]/settings/members/[userId]/page.tsx": { link: 1 },
+  "app/w/[ws]/settings/teams/[teamId]/page.tsx": { link: 1, button: 2 },
+  "app/w/[ws]/settings/teams/page.tsx": { link: 1 },
+  "components/access/copy-access-menu.tsx": { button: 3 },
+  "components/access/level-menu.tsx": { button: 3 },
+  "components/access/save-bar.tsx": { button: 2 },
+  "components/members/invite-access-dialog.tsx": { choice: 1, button: 7 },
+  "components/views/query-error.tsx": { button: 1 },
   "app/w/[ws]/settings/account/page.tsx": { button: 8, field: 5, disclosure: 1, confirm: 2 },
   "app/w/[ws]/settings/agent-rules/page.tsx": { switch: 1, link: 1, disclosure: 1 },
   "app/w/[ws]/settings/api/page.tsx": { button: 6, link: 1, field: 3, disclosure: 1, confirm: 2 },
@@ -286,7 +296,7 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/integrations/shopify/page.tsx": { button: 6, field: 1, choice: 1 }, // ticket #1348: the Space picker is a MenuSelect
   "app/w/[ws]/settings/integrations/slack/page.tsx": { button: 1, link: 1, field: 3, choice: 1 },
   "app/w/[ws]/settings/integrations/youtube/page.tsx": { button: 4, field: 1, choice: 1 }, // ticket #1348: the Space picker is a MenuSelect
-  "app/w/[ws]/settings/members/page.tsx": { button: 12, field: 4, choice: 2, disclosure: 1, menuitem: 3, confirm: 3 },
+  "app/w/[ws]/settings/members/page.tsx": { button: 13, field: 4, choice: 2, disclosure: 1, menuitem: 3, confirm: 3 },
   "app/w/[ws]/settings/notifications/page.tsx": { link: 3, switch: 1 },
   "app/w/[ws]/settings/packs/page.tsx": { button: 2, link: 1, disclosure: 1, confirm: 1 },
   "app/w/[ws]/settings/page.tsx": { link: 1 },

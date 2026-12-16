@@ -92,7 +92,7 @@ export default function AccessMatrixPage() {
                     return (
                       <td key={c.id} className="border-b border-border-default px-1.5 py-1 text-center">
                         {inherits ? (
-                          <span className="italic text-faint" title={`${c.name} follows their teams here`}>team</span>
+                          <span className="italic text-faint">team</span>
                         ) : (
                           <LevelMenu level={shownLevel(row, draft, c.rows)} label={`${r.name} for ${c.name}`} onChange={(l) => set(c, row.key, l)} sameAsSpace={r.kind === 'database' && c.kind === 'team' ? () => set(c, row.key, 'same') : undefined} />
                         )}
@@ -106,7 +106,7 @@ export default function AccessMatrixPage() {
         </div>
       </SettingsBox>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-label text-muted">
-        <span><span className="text-faint">No access</span> no access</span>
+        <span><span className="text-faint">{levelWord(null)}</span> means no access</span>
         <span><i>team</i> follows their teams here</span>
         <span className="text-warning-text">Orange columns are people with an exception</span>
       </p>

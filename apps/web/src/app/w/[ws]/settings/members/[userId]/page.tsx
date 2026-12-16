@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { entityGateView } from '@/components/quill/entity-gate';
+import { combineEntityStates, entityState } from '@/lib/entity-state';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { SettingsBox, SettingsPageBody } from '@/components/settings/settings-chrome';
@@ -25,9 +27,13 @@ export default function PersonAccessPage() {
   const save = useTeamsMutation(ws, (changes: ReturnType<typeof pendingChanges>) => teamsApi.savePerson(userId, changes));
 
   const person = people.data?.find((p) => p.id === userId);
-  if (people.isPending || rows.isPending || teams.isPending) return <p className="text-body text-muted">Loading…</p>;
-  if (people.isError || rows.isError || teams.isError) return <p role="alert" className="text-body text-error">Could not load this person’s access. Try again in a moment.</p>;
-  if (!person) return <p className="text-body text-muted">No one with that id in this workspace. <Link className="underline" href={`/w/${ws}/settings/members`}>Back to Members</Link></p>;
+  const blocked = entityGateView(combineEntityStates(entityState(people), entityState(rows), entityState(teams)), () => {
+    void people.refetch();
+    void rows.refetch();
+    void teams.refetch();
+  });
+  if (blocked) return blocked;
+  if (!person || !rows.data || !teams.data) return entityGateView({ kind: 'gone' });
 
   const myTeams = teams.data.filter((t) => person.teamIds.includes(t.id));
   const changes = pendingChanges(rows.data, draft);
@@ -49,7 +55,7 @@ export default function PersonAccessPage() {
           <div className="flex items-center gap-2.5">
             <Avatar userId={person.id} name={person.name} size={32} />
             <div>
-              <h1 className="text-lg font-bold leading-[1.3] text-ink">{person.name}</h1>
+              <h1 className="text-lg font-bold leading-[1.3] tracking-[-0.01em] text-ink">{person.name}</h1>
               <p className="text-label text-muted">
                 {person.email} · {person.role === 'admin' ? 'Admin' : person.role === 'guest' ? 'Guest' : 'Member'}
                 {myTeams.length > 0 && <> · Teams: {myTeams.map((t, i) => <span key={t.id}>{i > 0 && ', '}<b className="font-semibold text-ink">{t.name}</b></span>)}</>}

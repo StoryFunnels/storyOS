@@ -61,7 +61,7 @@ function Row({ row, rows, draft, onSet, onSameAsSpace, whoLabel, nested }: { row
   const edited = draft.has(row.key);
   const Icon = nested ? Database : Layers;
   return (
-    <div className={cn('flex min-h-11 flex-wrap items-center gap-2.5 border-border-default px-3.5 py-2', nested && 'border-t pl-11', edited && 'bg-accent-soft/40')}>
+    <div className={cn('flex min-h-11 flex-wrap items-center gap-2.5 border-border-default px-3.5 py-2', nested && 'border-t pl-11', edited && 'bg-hover')}>
       <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden />
       <span className={cn('min-w-0 flex-1 truncate text-body text-ink', nested ? 'font-medium' : 'font-semibold')}>{row.name}</span>
       {/* An edited row's source is now "Exception": the admin's pick is a personal one until it is saved. */}

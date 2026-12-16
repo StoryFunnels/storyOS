@@ -5,7 +5,10 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
+import { entityGateView } from '@/components/quill/entity-gate';
+import { combineEntityStates, entityState } from '@/lib/entity-state';
 import { Avatar } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import { SettingsBox, SettingsPageBody } from '@/components/settings/settings-chrome';
 import { AccessTree } from '@/components/access/access-tree';
 import { SaveBar } from '@/components/access/save-bar';
@@ -25,10 +28,14 @@ export default function TeamPage() {
   const save = useTeamsMutation(ws, (changes: ReturnType<typeof pendingChanges>) => teamsApi.saveTeam(teamId, changes));
   const members = useTeamsMutation(ws, (ids: string[]) => teamsApi.setTeamMembers(teamId, ids));
 
-  if (teams.isPending || people.isPending || rows.isPending) return <p className="text-body text-muted">Loading…</p>;
-  if (teams.isError || people.isError || rows.isError) return <p role="alert" className="text-body text-error">Could not load this team. Try again in a moment.</p>;
-  const team = teams.data.find((t) => t.id === teamId);
-  if (!team) return <p className="text-body text-muted">No team with that id. <Link className="underline" href={`/w/${ws}/settings/teams`}>Back to Teams</Link></p>;
+  const blocked = entityGateView(combineEntityStates(entityState(teams), entityState(people), entityState(rows)), () => {
+    void teams.refetch();
+    void people.refetch();
+    void rows.refetch();
+  });
+  if (blocked) return blocked;
+  const team = teams.data?.find((t) => t.id === teamId);
+  if (!team || !teams.data || !people.data || !rows.data) return entityGateView({ kind: 'gone' });
 
   const memberRows = team.memberIds.flatMap((id) => people.data.find((p) => p.id === id) ?? []);
   const addable = people.data.filter((p) => !team.memberIds.includes(p.id));
@@ -49,7 +56,7 @@ export default function TeamPage() {
           <div className="flex items-center gap-2.5">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-[12px] font-bold text-white" style={{ background: team.color }}>{team.name.slice(0, 2)}</span>
             <div>
-              <h1 className="text-lg font-bold leading-[1.3] text-ink">{team.name}</h1>
+              <h1 className="text-lg font-bold leading-[1.3] tracking-[-0.01em] text-ink">{team.name}</h1>
               <p className="text-label text-muted">{memberRows.length} {memberRows.length === 1 ? 'person' : 'people'} · {spaceCount} {spaceCount === 1 ? 'space' : 'spaces'}</p>
             </div>
           </div>
@@ -75,7 +82,7 @@ export default function TeamPage() {
             <li className="flex min-h-11 flex-wrap items-center gap-1.5 px-3.5 py-2">
               <span className="text-body font-semibold text-primary-text">＋ Add people</span>
               {addable.map((p) => (
-                <button key={p.id} type="button" className="rounded-[var(--radius-control)] border border-border-default px-2 py-0.5 text-label text-ink hover:bg-hover" onClick={() => members.mutate([...team.memberIds, p.id])}>{p.name}</button>
+                <Button key={p.id} variant="secondary" onClick={() => members.mutate([...team.memberIds, p.id])}>{p.name}</Button>
               ))}
             </li>
           )}

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 import { SettingsBox, SettingsPageBody, SettingsPageHeader } from '@/components/settings/settings-chrome';
+import { EmptyState } from '@/components/ui/empty-state';
 import { StubBanner } from '@/components/access/stub-banner';
 import { useTeams } from '@/lib/teams-api';
 
@@ -18,7 +19,7 @@ export default function TeamsPage() {
       <SettingsBox>
         {teams.isPending && <p className="px-3.5 py-3 text-body text-muted">Loading…</p>}
         {teams.isError && <p role="alert" className="px-3.5 py-3 text-body text-error">Could not load teams. Try again in a moment.</p>}
-        {teams.data?.length === 0 && <p className="px-3.5 py-3 text-body text-muted">No teams yet. Until you add one, everyone sees what they see today.</p>}
+        {teams.data?.length === 0 && <EmptyState variant="list" title="No teams yet. Until you add one, everyone sees what they see today." />}
         <ul className="divide-y divide-border-default">
           {teams.data?.map((t) => (
             <li key={t.id}>

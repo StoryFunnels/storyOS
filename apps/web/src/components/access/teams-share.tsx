@@ -33,7 +33,7 @@ export function TeamsShareBody({ ws, spaceId, spaceName }: { ws: string; spaceId
   return (
     <div className="flex flex-col gap-3">
       {onlyMine && (
-        <div className="flex items-start gap-2.5 rounded-[var(--radius-card)] border border-accent/40 bg-accent-soft/60 px-3 py-2.5">
+        <div className="flex items-start gap-2.5 rounded-[var(--radius-card)] border border-border-default bg-hover px-3 py-2.5">
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="text-body font-semibold text-ink">Only {teams.map((t) => t.team.name).join(', ')} can see this space.</p>
