@@ -634,7 +634,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List access grants (optionally for one user) */
+        /**
+         * List access grants (optionally for one user or one team)
+         * @description Person grants only, exactly as before teams existed: every row has a `user_id`. Team grants (`user_id` null, `team_id` set) are listed only when asked for: `team_id=<team>` for one team, or `include_teams=true` for person and team rows together.
+         */
         get: operations["GrantsController_list"];
         put?: never;
         /** Grant a role on a space or database (upserts per scope) */
@@ -9490,6 +9493,7 @@ export interface operations {
             query: {
                 user_id: string;
                 team_id: string;
+                include_teams: string;
             };
             header?: never;
             path?: never;
