@@ -92,6 +92,12 @@ export default function AccessMatrixPage() {
                       <td key={c.id} className="border-b border-border-default px-1.5 py-1 text-center">
                         {inherits ? (
                           <span className="italic text-faint">team</span>
+                        ) : c.kind === 'team' && row.source === 'everyone' ? (
+                          // An OPEN space is every member's already, at their role baseline: no team grants it, so it is shown, tagged, and not editable here.
+                          <span className="inline-flex flex-col items-center leading-tight text-muted" data-testid="matrix-everyone-cell">
+                            <span className="text-label text-ink-secondary">{levelWord(row.level)}</span>
+                            <span className="text-[10px] uppercase tracking-wide text-faint">Everyone</span>
+                          </span>
                         ) : (
                           <LevelMenu variant="cell" level={shownLevel(row, draft, c.rows)} label={`${r.name} for ${c.name}`} onChange={(l) => set(c, row.key, l)} sameAsSpace={r.kind === 'database' && c.kind === 'team' ? () => set(c, row.key, 'same') : undefined} />
                         )}
