@@ -40,6 +40,9 @@ import {
   skillMembers,
   skills,
   timeOffBookings,
+  timeOffLeaveTypes,
+  timeOffExtraDays,
+  timeOffTerms,
   user,
   userPreferences,
   workspaceFiles,
@@ -353,6 +356,18 @@ export class GdprService {
     // Time off (ticket #1403) — a person's days away are their personal data.
     const ownTimeOff = and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId));
     const timeOffRows = await this.db.select().from(timeOffBookings).where(ownTimeOff);
+    // Ticket #1432 - the terms an admin set for them, and the names of the leave types their bookings point at.
+    const [termsRow] = await this.db
+      .select()
+      .from(timeOffTerms)
+      .where(and(eq(timeOffTerms.workspaceId, workspaceId), eq(timeOffTerms.userId, userId)));
+    const extraDayRows = await this.db
+      .select()
+      .from(timeOffExtraDays)
+      .where(and(eq(timeOffExtraDays.workspaceId, workspaceId), eq(timeOffExtraDays.userId, userId)));
+    const leaveTypeNames = new Map(
+      (await this.db.select({ id: timeOffLeaveTypes.id, name: timeOffLeaveTypes.name }).from(timeOffLeaveTypes).where(eq(timeOffLeaveTypes.workspaceId, workspaceId))).map((t) => [t.id, t.name]),
+    );
 
     return {
       schema: 'storyos.gdpr.export/1',
@@ -399,8 +414,31 @@ export class GdprService {
       user_field_references: userFieldRefs,
       members_row: membersRow,
       time_off: {
-        bookings: timeOffRows.map((b) => ({ id: b.id, kind: b.kind, start: b.startDate, end: b.endDate, pairs: b.pairs, created_at: b.createdAt })),
+        bookings: timeOffRows.map((b) => ({
+          id: b.id,
+          kind: b.kind,
+          start: b.startDate,
+          end: b.endDate,
+          pairs: b.pairs,
+          half_day: b.halfDay,
+          leave_type: b.leaveTypeId ? { id: b.leaveTypeId, name: leaveTypeNames.get(b.leaveTypeId) ?? null } : null,
+          created_at: b.createdAt,
+        })),
       },
+      // Ticket #1432 - null when an admin never set anything for them (they have the defaults).
+      time_off_terms: termsRow
+        ? {
+            country: termsRow.country,
+            allowance_days: termsRow.allowanceDays,
+            working_weekdays: termsRow.workingWeekdays,
+            carry_over: termsRow.carryOver,
+            added_holidays: termsRow.addedHolidays,
+            removed_holidays: termsRow.removedHolidays,
+            updated_at: termsRow.updatedAt,
+          }
+        : null,
+      // Ticket #1432 (extra days) - one-off days an admin gave or took for them, with the admin's note.
+      time_off_extra_days: extraDayRows.map((e) => ({ year: e.year, days: e.days, note: e.note, created_at: e.createdAt })),
     };
   }
 
@@ -451,6 +489,20 @@ export class GdprService {
     const notifs = (await tx.delete(notifications).where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId))).returning()).length;
     // Time off (ticket #1403) — their days away in THIS workspace.
     const timeOff = (await tx.delete(timeOffBookings).where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId))).returning({ id: timeOffBookings.id })).length;
+    // Ticket #1432 - the terms an admin set for them in THIS workspace.
+    const timeOffTermsRemoved = (await tx.delete(timeOffTerms).where(and(eq(timeOffTerms.workspaceId, workspaceId), eq(timeOffTerms.userId, userId))).returning({ id: timeOffTerms.id })).length;
+    const timeOffExtraRemoved = (await tx.delete(timeOffExtraDays).where(and(eq(timeOffExtraDays.workspaceId, workspaceId), eq(timeOffExtraDays.userId, userId))).returning({ id: timeOffExtraDays.id })).length;
+    // ... and the person's NAME (and an extra-days NOTE, which is about them) in the audit events about those terms (the event stays, it says an admin changed someone's terms).
+    await tx
+      .update(activityEvents)
+      .set({ payload: sql`CASE WHEN ${activityEvents.payload} ? 'note' THEN jsonb_set(jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb), '{note}', 'null'::jsonb) ELSE jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb) END` })
+      .where(
+        and(
+          eq(activityEvents.workspaceId, workspaceId),
+          sql`${activityEvents.type} IN ('time_off.terms_changed', 'time_off.terms_reset', 'time_off.extra_days_added', 'time_off.extra_days_removed')`,
+          sql`${activityEvents.payload} -> 'object' ->> 'id' = ${userId}`,
+        ),
+      );
     const userFieldsCleared = await this.clearUserFieldReferences(tx, userFieldRefs, userId);
     const tokens = await this.anonymiseTokens(tx, and(eq(apiTokens.userId, userId), eq(apiTokens.workspaceId, workspaceId)));
     await this.anonymiseRunners(tx, and(eq(runners.userId, userId), eq(runners.workspaceId, workspaceId)), and(eq(runnerPairingCodes.userId, userId), eq(runnerPairingCodes.workspaceId, workspaceId)));
@@ -464,6 +516,8 @@ export class GdprService {
         record_watchers: watching,
         notifications: notifs,
         time_off_bookings: timeOff,
+        time_off_terms: timeOffTermsRemoved,
+        time_off_extra_days: timeOffExtraRemoved,
         user_field_references: userFieldsCleared,
       },
       tokens,

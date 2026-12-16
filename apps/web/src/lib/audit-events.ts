@@ -92,6 +92,14 @@ export interface AuditSentence {
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/** "+2 days in 2027 · overtime": the days (signed), the year, and the admin's note when there is one. */
+function extraDaysDetail(p: Record<string, unknown>): string | null {
+  const days = typeof p.days === 'number' ? p.days : null;
+  if (days === null) return null;
+  const head = `${days > 0 ? '+' : ''}${days} ${Math.abs(days) === 1 ? 'day' : 'days'}${typeof p.year === 'number' ? ` in ${p.year}` : ''}`;
+  return str(p.note) ? `${head} · ${str(p.note)}` : head;
+}
+
 const sentence = (lead: string, extra: Partial<Omit<AuditSentence, 'lead' | 'known'>> = {}): AuditSentence => ({
   lead,
   name: extra.name ?? null,
@@ -138,6 +146,16 @@ const PHRASES: Record<string, PhraseFn> = {
   'team.grant_removed': (p) => sentence('Stopped sharing with the team', { name: str(asRecord(p.object).name), detail: str(asRecord(p.target).name) }),
   'access.exception_set': (p) => sentence('Set a personal exception on', { name: str(asRecord(p.object).name), detail: str(p.role) }),
   'access.exception_removed': (p) => sentence('Removed a personal exception on', { name: str(asRecord(p.object).name) }),
+  // Ticket #1432 - an admin set (or reset) a person's Time off terms, or named a leave type. The object is the person or the leave type.
+  'time_off.terms_changed': (p) => sentence('Changed the Time off terms of', { name: str(asRecord(p.object).name), detail: Object.keys(asRecord(p.changes)).join(', ') || null }),
+  'time_off.terms_reset': (p) => sentence('Put the Time off terms back to the defaults for', { name: str(asRecord(p.object).name) }),
+  'time_off.leave_type_created': (p) => sentence('Added the Time off leave type', { name: str(asRecord(p.object).name) }),
+  'time_off.leave_type_renamed': (p) => sentence('Renamed the Time off leave type', { name: str(asRecord(p.object).name), detail: str(p.from) ? `was ${str(p.from)}` : null }),
+  'time_off.leave_type_deleted': (p) => sentence('Deleted the Time off leave type', { name: str(asRecord(p.object).name) }),
+  'time_off.default_terms_changed': (p) => sentence('Changed the workspace default Time off terms', { detail: Object.keys(asRecord(p.changes)).join(', ') || null }),
+  'time_off.default_terms_reset': () => sentence('Put the workspace default Time off terms back to the built-in ones'),
+  'time_off.extra_days_added': (p) => sentence('Gave extra Time off days to', { name: str(asRecord(p.object).name), detail: extraDaysDetail(p) }),
+  'time_off.extra_days_removed': (p) => sentence('Removed extra Time off days from', { name: str(asRecord(p.object).name), detail: extraDaysDetail(p) }),
   'automation.taken_over': (p) => sentence('Took over the automation rule', { name: str(asRecord(p.object).name) }),
   'runner.paired': (p) => sentence('Paired the Runner', { name: str(asRecord(p.object).name) }),
   'runner.activated': (p) => sentence('Activated the Runner', { name: str(asRecord(p.object).name) }),

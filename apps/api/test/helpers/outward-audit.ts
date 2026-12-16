@@ -59,6 +59,10 @@ export function mechanismOf(m: RouteMeta): Mechanism | null {
 
 /** Keyed `METHOD /path` exactly as the controllers register it (no /api/v1 prefix). */
 export const EXPLICIT: Record<string, ExplicitEntry> = {
+  'GET /workspaces/:ws/time-off/holiday-presets': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
+  'GET /workspaces/:ws/time-off/terms/:user': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
+  'GET /workspaces/:ws/time-off/workspace-terms': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
+  'GET /workspaces/:ws/time-off/leave-types': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
   'DELETE /workspaces/:ws/time-off/bookings/:booking': { verdict: 'internal', why: "writes the caller's OWN time off (another member's booking reads as not found); nothing leaves StoryOS" },
   'GET /': { verdict: 'public', why: 'liveness / build info' },
   'GET /build-info': { verdict: 'public', why: 'liveness / build info' },

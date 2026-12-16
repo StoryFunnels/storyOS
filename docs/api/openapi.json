@@ -13876,6 +13876,419 @@
         "x-min-role": "member"
       }
     },
+    "/api/v1/workspaces/{ws}/time-off/holiday-presets": {
+      "get": {
+        "operationId": "TimeOffController_presets",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The public-holiday presets shipped with the app (a country, the years it holds, its days)",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/terms": {
+      "get": {
+        "operationId": "TimeOffController_termsList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: every person’s Time off terms (holiday country and days, allowance, working weekdays, carry-over)",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/terms/{user}": {
+      "get": {
+        "operationId": "TimeOffController_termsGet",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 2000,
+              "maximum": 2100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One person’s Time off terms (\"me\" or a user id): a member reads their own, an admin anyone’s",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      },
+      "patch": {
+        "operationId": "TimeOffController_termsPatch",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffTermsPatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: set a person’s Time off terms (keys present change, null puts one back to its default)",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      },
+      "delete": {
+        "operationId": "TimeOffController_termsReset",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: put a person’s Time off terms back to the defaults",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/workspace-terms": {
+      "get": {
+        "operationId": "TimeOffController_workspaceTerms",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The workspace’s default Time off terms: what everyone has who has not set their own",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      },
+      "patch": {
+        "operationId": "TimeOffController_workspaceTermsPatch",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffTermsPatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: set the workspace default terms (same body as a person’s; a person’s own value beats it)",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      },
+      "delete": {
+        "operationId": "TimeOffController_workspaceTermsReset",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: put the workspace default terms back to the built-in ones",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/extra-days/{user}": {
+      "post": {
+        "operationId": "TimeOffController_extraDaysAdd",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffExtraDayDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: give (+) or take (-) one-off days for a person in a year, with a note; they join that year’s balance",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/extra-days/{user}/{id}": {
+      "delete": {
+        "operationId": "TimeOffController_extraDaysRemove",
+        "parameters": [
+          {
+            "name": "user",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: remove one-off extra days",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/leave-types": {
+      "get": {
+        "operationId": "TimeOffController_leaveTypes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The leave types: Vacation, Sick, Unpaid and Swap, plus the ones an admin named",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      },
+      "post": {
+        "operationId": "TimeOffController_leaveTypeCreate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffLeaveTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: name a new leave type (tracked and shown on the calendar, never counted against the days)",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/leave-types/{type}": {
+      "patch": {
+        "operationId": "TimeOffController_leaveTypeRename",
+        "parameters": [
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffLeaveTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: rename a leave type",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      },
+      "delete": {
+        "operationId": "TimeOffController_leaveTypeDelete",
+        "parameters": [
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: delete a leave type no booking uses",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "admin"
+      }
+    },
     "/api/v1/admin/overview": {
       "get": {
         "operationId": "AdminController_getOverview",
@@ -24624,6 +25037,9 @@
             "type": "string",
             "enum": [
               "vacation",
+              "sick",
+              "unpaid",
+              "custom",
               "swap"
             ]
           },
@@ -24660,10 +25076,125 @@
                 "work"
               ]
             }
+          },
+          "leave_type_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "half_day": {
+            "type": "string",
+            "enum": [
+              "am",
+              "pm"
+            ]
           }
         },
         "required": [
           "kind"
+        ]
+      },
+      "TimeOffTermsPatchDto": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "enum": [
+              "UA",
+              "US",
+              "PH",
+              null
+            ],
+            "nullable": true
+          },
+          "allowance_days": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 366,
+            "nullable": true
+          },
+          "working_weekdays": {
+            "minItems": 1,
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "nullable": true
+          },
+          "carry_over": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "added_holidays": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "date"
+              ]
+            }
+          },
+          "removed_holidays": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          }
+        }
+      },
+      "TimeOffExtraDayDto": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "days": {
+            "type": "number",
+            "minimum": -366,
+            "maximum": 366
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "year",
+          "days"
+        ]
+      },
+      "TimeOffLeaveTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "name"
         ]
       },
       "ReviewSubmissionDto": {

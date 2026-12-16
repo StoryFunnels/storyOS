@@ -330,6 +330,15 @@ export const DEFERRED: CoverageRule[] = [
     reason:
       "ticket #1355 (a real gap, not a decision: pausing is the safe direction and an agent SHOULD be able to do it) - the tool was written and tested, then taken out because tool-description-budget.test.ts caps the listed descriptions at 60,000 characters and the registry is within ~100 characters of it. The cap is not raised to fit it; #1355 frees the headroom or ships the tool when the cap is reworked.",
   },
+  {
+    // Ticket #1432 shipped the Time off terms API; the MCP tools are ticket #1434. A real gap, not a decision: an agent acting for an admin
+    // SHOULD set a person's holiday calendar, allowance, working weekdays and carry-over, and name a leave type. The tool-description budget
+    // (tool-description-budget.test.ts) is exactly full, so #1434 frees the headroom when it adds them. The bookings routes are already the
+    // `time_off` tool's; a booking of the new kinds (sick, unpaid, custom, half_day) rides the same routes and is #1434's too.
+    match: /\/workspaces\/\{ws\}\/time-off\/(terms|workspace-terms|extra-days|holiday-presets|leave-types)/,
+    reason:
+      "ticket #1434 (a real gap: the Time off terms API of ticket #1432 - a person's holiday country and single days, allowance, working weekdays and carry-over, the workspace default terms, one-off extra days, the holiday presets, and the admin-named leave types - has no MCP tool yet). The tools ship in #1434 with their descriptions; none is added here because the listed-description budget is exactly full.",
+  },
   /*
    * Every entry below this one cites #406, and that is deliberate rather than lazy.
    *

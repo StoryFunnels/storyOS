@@ -1009,6 +1009,13 @@
       "when": 1797443590358,
       "tag": "0143_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1797451954452,
+      "tag": "0144_time_off_terms",
+      "breakpoints": true
     }
   ]
 }
