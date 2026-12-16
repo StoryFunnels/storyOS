@@ -13,6 +13,12 @@ export const grantRoleSchema = z.enum([
 ]);
 export type GrantRoleInput = z.infer<typeof grantRoleSchema>;
 
+/**
+ * Ticket #1425 — the level of a PERSONAL grant: the ladder, plus `none` = an explicit "No access". `none` is only valid together with
+ * `overrides_teams: true` on a restricted space or database (the API says 422 otherwise); a TEAM grant never carries it.
+ */
+export const personalGrantRoleSchema = z.enum(['viewer', 'commenter', 'contributor', 'editor', 'creator', 'none']);
+
 /** #472 — exactly one of the three scopes, the general form (a 2-way XOR
  * doesn't extend to three by chaining `!==`). */
 function exactlyOneScope(v: { space_id?: string; database_id?: string; record_id?: string }): boolean {
@@ -25,7 +31,9 @@ export const grantScopeSchema = z
     database_id: z.uuid().optional(),
     /** #472 — third scope: one specific record. */
     record_id: z.uuid().optional(),
-    role: grantRoleSchema,
+    role: personalGrantRoleSchema,
+    /** Ticket #1425 — an explicit exception: this personal grant wins over the person's TEAM grants on the same scope, even when lower. */
+    overrides_teams: z.boolean().optional(),
   })
   .refine(exactlyOneScope, {
     message: 'provide exactly one of space_id / database_id / record_id',
@@ -38,7 +46,9 @@ export const createGrantSchema = z
     space_id: z.uuid().optional(),
     database_id: z.uuid().optional(),
     record_id: z.uuid().optional(),
-    role: grantRoleSchema,
+    role: personalGrantRoleSchema,
+    /** Ticket #1425 — see grantScopeSchema. */
+    overrides_teams: z.boolean().optional(),
   })
   .refine(exactlyOneScope, {
     message: 'provide exactly one of space_id / database_id / record_id',

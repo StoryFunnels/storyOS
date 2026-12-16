@@ -20,6 +20,7 @@ import type { WorkspaceRequest } from './workspace-access.guard';
 import {
   AcceptInviteDto,
   CreateInviteDto,
+  UpdateInviteDto,
   CreateSpaceDto,
   CreateWorkspaceDto,
   UpdateMemberDto,
@@ -151,7 +152,7 @@ export class WorkspaceController {
   @MinRole('member')
   @ApiOperation({ summary: 'Create a space' })
   createSpace(@Req() req: WorkspaceRequest, @Body() body: CreateSpaceDto) {
-    return this.spaces.create(req.membership.workspaceId, body);
+    return this.spaces.create(req.membership.workspaceId, body, { userId: req.user.id });
   }
 
   /**
@@ -255,6 +256,13 @@ export class WorkspaceController {
   @ApiOperation({ summary: 'Invite by email; guests require space_ids (admin)' })
   createInvite(@Req() req: WorkspaceRequest, @Body() body: CreateInviteDto) {
     return this.invites.create(req.membership.workspaceId, req.user.id, body);
+  }
+
+  @Patch('invites/:invite')
+  @MinRole('admin')
+  @ApiOperation({ summary: "Edit a PENDING invite's teams and grants (admin); both are applied when the invite is accepted, so access matches the last edit" })
+  updateInvite(@Req() req: WorkspaceRequest, @Param('invite') inviteId: string, @Body() body: UpdateInviteDto) {
+    return this.invites.update(req.membership.workspaceId, inviteId, body);
   }
 
   @Post('invites/:invite/resend')

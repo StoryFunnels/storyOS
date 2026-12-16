@@ -311,6 +311,21 @@ export const EXCLUDED: CoverageRule[] = [
  */
 export const DEFERRED: CoverageRule[] = [
   {
+    // Ticket #1425 shipped the Teams API; the tools are ticket #1428. A real gap, not a decision: an agent acting for an admin SHOULD be able to
+    // create a team, put people in it, share a space with it and read a person's effective access. The tool-description budget
+    // (tool-description-budget.test.ts, 60,000 characters) is exactly full, so #1428 frees the headroom or reworks the cap when it adds them.
+    match: /\/workspaces\/\{ws\}\/(teams|access\/matrix|access\/people)/,
+    reason:
+      "ticket #1428 (a real gap: the Teams API of ticket #1425 - teams, team membership, sharing a space or database with a team, the access matrix and a person's effective access - has no MCP tool yet). The tools ship in #1428 with their descriptions; none is added here because the listed-description budget is exactly full. Reads by every EXISTING tool already respect team grants, because a team grant is read by the one access resolver every tool goes through (test/teams-access.test.ts proves list_records and search through the real MCP server).",
+  },
+  {
+    // Ticket #1425 - editing a pending invite's teams and grants. Same ticket, same reason as the rule above.
+    match: 'PATCH /api/v1/workspaces/{ws}/invites/{invite}',
+    reason:
+      "ticket #1428 (a real gap, same as the Teams routes above): editing a PENDING invite's teams and grants (the exceptions ride in the grants) has no MCP tool yet; inviting itself is reachable. The listed-description budget is exactly full, so the tool ships in #1428.",
+  },
+
+  {
     match: 'POST /api/v1/workspaces/{ws}/databases/{db}/publishing/disable',
     reason:
       "ticket #1355 (a real gap, not a decision: pausing is the safe direction and an agent SHOULD be able to do it) - the tool was written and tested, then taken out because tool-description-budget.test.ts caps the listed descriptions at 60,000 characters and the registry is within ~100 characters of it. The cap is not raised to fit it; #1355 frees the headroom or ships the tool when the cap is reworked.",

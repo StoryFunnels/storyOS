@@ -48,7 +48,7 @@ describe('InvitesService.create — the invite email send point (MN-103)', () =>
     const entitlements = { can: vi.fn().mockResolvedValue(true) } as unknown as EntitlementsService;
     const service = new InvitesService(
       makeDb(),
-      {} as unknown as AccessService,
+      { assertTeams: vi.fn(), assertGrantScopes: vi.fn() } as unknown as AccessService,
       {} as unknown as BillingService,
       entitlements,
       salesSignal,
@@ -80,7 +80,7 @@ describe('InvitesService.create — the invite email send point (MN-103)', () =>
     } as unknown as Db;
     const service = new InvitesService(
       db,
-      {} as unknown as AccessService,
+      { assertTeams: vi.fn(), assertGrantScopes: vi.fn() } as unknown as AccessService,
       {} as unknown as BillingService,
       { can: vi.fn() } as unknown as EntitlementsService,
       salesSignal,
@@ -113,7 +113,7 @@ describe('InvitesService.create — the invite email send point (MN-103)', () =>
     } as unknown as Db;
     const service = new InvitesService(
       db,
-      {} as unknown as AccessService,
+      { assertTeams: vi.fn(), assertGrantScopes: vi.fn() } as unknown as AccessService,
       {} as unknown as BillingService,
       { can: vi.fn() } as unknown as EntitlementsService,
       salesSignal,
@@ -132,7 +132,7 @@ describe('InvitesService.create — the invite email send point (MN-103)', () =>
     const entitlements = { can: vi.fn().mockResolvedValue(false) } as unknown as EntitlementsService;
     const service = new InvitesService(
       makeDb(),
-      {} as unknown as AccessService,
+      { assertTeams: vi.fn(), assertGrantScopes: vi.fn() } as unknown as AccessService,
       {} as unknown as BillingService,
       entitlements,
       salesSignal,
@@ -153,7 +153,7 @@ describe('InvitesService.create — the invite email send point (MN-103)', () =>
     const maybeFire = vi.fn();
     const service = new InvitesService(
       makeDb(),
-      { validateGrants: vi.fn() } as unknown as AccessService,
+      { validateGrants: vi.fn(), assertTeams: vi.fn(), assertGrantScopes: vi.fn() } as unknown as AccessService,
       {} as unknown as BillingService,
       entitlements,
       { maybeFire } as unknown as SalesSignalService,

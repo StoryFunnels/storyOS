@@ -6,6 +6,8 @@ import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import {
   accessGrants,
+  teamMembers,
+  teams,
   attachments,
   databases,
   recordLinks,
@@ -128,6 +130,12 @@ export class WorkspaceExportService {
       where: eq(accessGrants.workspaceId, workspaceId),
       orderBy: [asc(accessGrants.createdAt), asc(accessGrants.id)],
     });
+    // Ticket #1425 — the teams the grants point at, with their members (user ids, never emails), so a team grant in this file is not a dangling id.
+    const teamRows = await this.db.query.teams.findMany({ where: eq(teams.workspaceId, workspaceId), orderBy: [asc(teams.name), asc(teams.id)] });
+    const teamMemberRows = teamRows.length
+      ? await this.db.select().from(teamMembers).where(inArray(teamMembers.teamId, teamRows.map((t) => t.id))).orderBy(asc(teamMembers.userId))
+      : [];
+    const exportedTeams = teamRows.map((t) => ({ id: t.id, name: t.name, member_ids: teamMemberRows.filter((m) => m.teamId === t.id).map((m) => m.userId) }));
     const grantedRecordIds = grantRows.map((g) => g.recordId).filter((id): id is string => Boolean(id));
     const recordDatabase = new Map<string, string>();
     if (grantedRecordIds.length > 0) {
@@ -288,12 +296,15 @@ export class WorkspaceExportService {
         grants: exportedGrants.map((g) => ({
           id: g.id,
           user_id: g.userId,
+          team_id: g.teamId, // ticket #1425: a grant's subject is a person XOR a team
           space_id: g.spaceId,
           database_id: g.databaseId,
           record_id: g.recordId,
           role: g.role,
+          overrides_teams: g.overridesTeams,
           created_at: g.createdAt,
         })),
+        teams: exportedTeams,
       }),
       { name: 'access.json' },
     );

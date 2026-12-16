@@ -105,9 +105,11 @@ export class TemplatesService implements OnModuleInit {
     // Target space: packs create one (renameable); database templates need a target.
     let spaceId = options.space_id;
     if (template.scope === 'pack') {
-      const space = await this.spaces.create(membership.workspaceId, {
-        name: options.space_name?.trim() || template.space || template.name,
-      });
+      const space = await this.spaces.create(
+        membership.workspaceId,
+        { name: options.space_name?.trim() || template.space || template.name },
+        { userId: membership.userId }, // ticket #1425: a pack space is the installer's teams' space, like any new space
+      );
       spaceId = space.id;
     } else if (!spaceId) {
       const all = await this.spaces.list(membership);
