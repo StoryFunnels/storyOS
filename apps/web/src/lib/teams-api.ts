@@ -20,7 +20,6 @@ import type { AccessChange, AccessRow } from '@/lib/teams-access-model';
  * Response bodies are not typed in the generated SDK (the routes declare no response schema), so each is typed here from the
  * answer ticket #1425 posted, and read through `unwrap`.
  */
-export const TEAMS_API_IS_STUB = false;
 
 export interface TeamSummary { id: string; name: string; color: string; memberIds: string[] }
 export interface PersonSummary { id: string; name: string; email: string; role: 'admin' | 'member' | 'guest'; teamIds: string[] }

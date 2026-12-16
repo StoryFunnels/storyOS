@@ -2,6 +2,7 @@
 
 import { Lock, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import { apiErrorMessage } from '@/lib/api';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { DialogClose } from '@/components/ui/dialog';
@@ -29,7 +30,7 @@ export function TeamsShareBody({ ws, spaceId, spaceName }: { ws: string; spaceId
   const addable = allPeople.filter((p) => !people.some((x) => x.person.id === p.id));
   const onlyMine = teams.length > 0 && teams.every((t) => myTeamIds.includes(t.team.id)) && shareable.length > 0;
 
-  const failed = () => toast.error('Could not save. Nothing changed.');
+  const failed = (e?: unknown) => toast.error(apiErrorMessage(e, 'Could not save. Nothing changed.'));
   return (
     <div className="flex flex-col gap-3">
       {onlyMine && (

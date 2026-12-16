@@ -4,12 +4,12 @@ import { Database, Layers, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { apiErrorMessage } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Segmented } from '@/components/ui/segmented';
 import { LevelMenu } from '@/components/access/level-menu';
-import { StubBanner } from '@/components/access/stub-banner';
 import { teamsApi, useInviteDraft, useTeams, useTeamsMutation } from '@/lib/teams-api';
 import type { GrantRole } from '@/lib/access-model';
 import { GRANT_ROLE_ORDER } from '@/lib/access-model';
@@ -67,7 +67,6 @@ function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; emai
   return (
     <DialogContent title="Edit invite" className={sheet} unsaved={dirty}>
       <p className="-mt-2 mb-3 text-label text-muted">{sentLabel(invite.created_at, saved.data?.sentLabel)}nothing applies until they accept</p>
-      <StubBanner />
       <div className="mt-3 flex flex-col gap-3">
         <div>
           <p className="mb-1.5 text-label font-semibold text-ink-secondary">Email</p>
@@ -125,7 +124,7 @@ function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; emai
           <Button
             type="button"
             disabled={save.isPending}
-            onClick={() => save.mutate({ role: curRole, teamIds: curTeams, exceptions: curEx }, { onSuccess: () => toast.success('Invite saved. It applies when they accept.'), onError: () => toast.error('Could not save. Nothing changed.') })}
+            onClick={() => save.mutate({ role: curRole, teamIds: curTeams, exceptions: curEx }, { onSuccess: () => toast.success('Invite saved. It applies when they accept.'), onError: (e) => toast.error(apiErrorMessage(e, 'Could not save. Nothing changed.')) })}
           >
             {save.isPending ? 'Saving…' : 'Save invite'}
           </Button>

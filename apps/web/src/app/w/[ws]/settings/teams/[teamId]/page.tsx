@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { apiErrorMessage } from '@/lib/api';
 import { entityGateView } from '@/components/quill/entity-gate';
 import { combineEntityStates, entityState } from '@/lib/entity-state';
 import { Avatar } from '@/components/ui/avatar';
@@ -12,7 +13,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { SettingsBox, SettingsPageBody } from '@/components/settings/settings-chrome';
 import { AccessTree } from '@/components/access/access-tree';
 import { SaveBar } from '@/components/access/save-bar';
-import { StubBanner } from '@/components/access/stub-banner';
 import { CopyAccessMenu } from '@/components/access/copy-access-menu';
 import { teamsApi, usePeople, useTeamRows, useTeams, useTeamsMutation } from '@/lib/teams-api';
 import { copyAccessFrom, pendingChanges, setDraftLevel } from '@/lib/teams-access-model';
@@ -45,12 +45,11 @@ export default function TeamPage() {
   const onSave = () =>
     save.mutate(changes, {
       onSuccess: () => { setDraft(new Map()); toast.success(`Saved ${changes.length} ${changes.length === 1 ? 'change' : 'changes'}`); },
-      onError: () => toast.error('Could not save. Nothing changed.'),
+      onError: (e) => toast.error(apiErrorMessage(e, 'Could not save. Nothing changed.')),
     });
 
   return (
     <SettingsPageBody>
-      <StubBanner />
       <div>
         <Link href={`/w/${ws}/settings/teams`} className="text-label text-muted hover:text-ink">Teams ›</Link>
         <div className="mt-2 flex flex-wrap items-start justify-between gap-3">

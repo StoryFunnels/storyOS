@@ -4,12 +4,12 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { apiErrorMessage } from '@/lib/api';
 import { Avatar } from '@/components/ui/avatar';
 import { Segmented } from '@/components/ui/segmented';
 import { SettingsBox, SettingsPageBody, SettingsPageHeader } from '@/components/settings/settings-chrome';
 import { LevelMenu } from '@/components/access/level-menu';
 import { SaveBar } from '@/components/access/save-bar';
-import { StubBanner } from '@/components/access/stub-banner';
 import { teamsApi, useMatrix, useTeamsMutation } from '@/lib/teams-api';
 import { levelWord, nestRows, pendingChanges, setDraftLevel, shownLevel } from '@/lib/teams-access-model';
 import type { AccessDraft, AccessRow, DraftLevel } from '@/lib/teams-access-model';
@@ -53,12 +53,11 @@ export default function AccessMatrixPage() {
   const onSave = () =>
     save.mutate(entries, {
       onSuccess: () => { setDrafts({}); toast.success(`Saved ${total} ${total === 1 ? 'change' : 'changes'}`); },
-      onError: () => toast.error('Could not save. Nothing changed.'),
+      onError: (e) => toast.error(apiErrorMessage(e, 'Could not save. Nothing changed.')),
     });
 
   return (
     <SettingsPageBody>
-      <StubBanner />
       <SettingsPageHeader
         title="Access"
         lead="Every space and database against every team. Click a cell to change it."

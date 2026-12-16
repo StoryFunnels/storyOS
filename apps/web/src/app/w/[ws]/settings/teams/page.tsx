@@ -5,7 +5,6 @@ import { useParams } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 import { SettingsBox, SettingsPageBody, SettingsPageHeader } from '@/components/settings/settings-chrome';
 import { EmptyState } from '@/components/ui/empty-state';
-import { StubBanner } from '@/components/access/stub-banner';
 import { useTeams } from '@/lib/teams-api';
 
 /** Ticket #1427 — the list of teams; each opens the team page (screen 3). */
@@ -14,7 +13,6 @@ export default function TeamsPage() {
   const teams = useTeams(ws);
   return (
     <SettingsPageBody>
-      <StubBanner />
       <SettingsPageHeader title="Teams" lead="Share a space with a team once, instead of with each person." />
       <SettingsBox>
         {teams.isPending && <p className="px-3.5 py-3 text-body text-muted">Loading…</p>}
