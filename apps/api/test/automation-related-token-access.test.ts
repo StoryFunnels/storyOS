@@ -160,14 +160,15 @@ describe('a related record the rule owner cannot read renders empty in a comment
     const [hidden] = await commentTexts(f, linked);
     const [none] = await commentTexts(f, unlinked);
 
-    expect(hidden, 'the rule ran').toBeTruthy();
+    if (hidden === undefined) throw new Error('the rule did not comment on the linked record');
+    if (none === undefined) throw new Error('the rule did not comment on the unlinked record');
     expect(hidden).not.toContain(GROUP_TITLE);
     expect(hidden).not.toContain(GROUP_TIER);
     // What must be KEPT: the record's own tokens.
     expect(hidden).toContain('R=[north]');
     expect(hidden).toContain(`N=[${FUND_TITLE}]`);
     // No oracle: hidden reads exactly like "no group linked" (only the record's own title differs).
-    expect(hidden.replace(FUND_TITLE, 'X')).toBe((none ?? '').replace(`${FUND_TITLE} (no group)`, 'X'));
+    expect(hidden.replace(FUND_TITLE, 'X')).toBe(none.replace(`${FUND_TITLE} (no group)`, 'X'));
   });
 
   it('owner WITH access to Groups: the title and the looked-up value still show (what the fix must keep)', async () => {
