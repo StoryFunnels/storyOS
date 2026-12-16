@@ -30,9 +30,18 @@ export class GrantsController {
   constructor(private readonly access: AccessService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List access grants (optionally for one user)' })
-  list(@Req() req: WorkspaceRequest, @Query('user_id') userId?: string, @Query('team_id') teamId?: string) {
-    return this.access.listGrants(req.membership.workspaceId, { userId, teamId });
+  @ApiOperation({
+    summary: 'List access grants (optionally for one user or one team)',
+    description:
+      'Person grants only, exactly as before teams existed: every row has a `user_id`. Team grants (`user_id` null, `team_id` set) are listed only when asked for: `team_id=<team>` for one team, or `include_teams=true` for person and team rows together.',
+  })
+  list(
+    @Req() req: WorkspaceRequest,
+    @Query('user_id') userId?: string,
+    @Query('team_id') teamId?: string,
+    @Query('include_teams') includeTeams?: string,
+  ) {
+    return this.access.listGrants(req.membership.workspaceId, { userId, teamId, includeTeams: includeTeams === 'true' });
   }
 
   @Post()

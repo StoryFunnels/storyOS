@@ -5,7 +5,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { accessGrants, databases, memberships, records, spaces, teamMembers, teams, views } from '../db/schema';
@@ -1075,12 +1075,17 @@ export class AccessService {
     }
   }
 
-  async listGrants(workspaceId: string, filter: { userId?: string; teamId?: string } = {}) {
+  /**
+   * Person grants by default (every row has a `user_id`, as before teams): a client written before teams must not meet a row with no
+   * user. Team rows come back for `teamId`, or with `includeTeams`.
+   */
+  async listGrants(workspaceId: string, filter: { userId?: string; teamId?: string; includeTeams?: boolean } = {}) {
     const rows = await this.db.query.accessGrants.findMany({
       where: and(
         eq(accessGrants.workspaceId, workspaceId),
         filter.userId ? eq(accessGrants.userId, filter.userId) : undefined,
         filter.teamId ? eq(accessGrants.teamId, filter.teamId) : undefined,
+        filter.teamId || filter.includeTeams ? undefined : isNotNull(accessGrants.userId),
       ),
     });
     return {

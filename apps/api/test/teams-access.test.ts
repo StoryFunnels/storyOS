@@ -351,8 +351,19 @@ describe('AC6 / AC8 — invites carry teams and exceptions, editable while pendi
     expect((await as(dara, 'PATCH', `${W()}/invites/${id}`, { teams: [foundTeam] })).statusCode).toBe(403);
   });
 
+  it('GET /grants keeps its shape for a client written before teams: every row has a user_id, team rows only when asked', async () => {
+    const plain = (await adm('GET', `${W()}/grants`)).json().data as Array<{ user_id: string | null; team_id: string | null }>;
+    expect(plain.length).toBeGreaterThan(0);
+    expect(plain.every((r) => typeof r.user_id === 'string' && r.team_id === null)).toBe(true);
+    const withTeams = (await adm('GET', `${W()}/grants?include_teams=true`)).json().data as Array<{ user_id: string | null; team_id: string | null }>;
+    expect(withTeams.some((r) => r.user_id === null && r.team_id !== null)).toBe(true);
+    const one = (await adm('GET', `${W()}/grants?team_id=${foundTeam}`)).json().data as Array<{ team_id: string | null }>;
+    expect(one.length).toBeGreaterThan(0);
+    expect(one.every((r) => r.team_id === foundTeam)).toBe(true);
+  });
+
   it('AC8: no existing grant changed — a plain grant keeps overrides_teams false', async () => {
-    const rows = (await adm('GET', `${W()}/grants`)).json().data as Array<{ overrides_teams: boolean; team_id: string | null; user_id: string | null }>;
+    const rows = (await adm('GET', `${W()}/grants?include_teams=true`)).json().data as Array<{ overrides_teams: boolean; team_id: string | null; user_id: string | null }>;
     expect(rows.every((r) => (r.team_id === null) !== (r.user_id === null))).toBe(true); // subject XOR
   });
 });

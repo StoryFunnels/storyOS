@@ -1285,6 +1285,7 @@
     },
     "/api/v1/workspaces/{ws}/grants": {
       "get": {
+        "description": "Person grants only, exactly as before teams existed: every row has a `user_id`. Team grants (`user_id` null, `team_id` set) are listed only when asked for: `team_id=<team>` for one team, or `include_teams=true` for person and team rows together.",
         "operationId": "GrantsController_list",
         "parameters": [
           {
@@ -1302,6 +1303,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "include_teams",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1314,7 +1323,7 @@
             "bearer": []
           }
         ],
-        "summary": "List access grants (optionally for one user)",
+        "summary": "List access grants (optionally for one user or one team)",
         "tags": [
           "access"
         ],
