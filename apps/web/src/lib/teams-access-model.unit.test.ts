@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { copyAccessFrom, nestRows, pendingChanges, rowKey, setDraftLevel, shownLevel } from './teams-access-model';
-import type { AccessDraft, AccessRow } from './teams-access-model';
+import type { AccessDraft, AccessRow, DraftLevel } from './teams-access-model';
 
 const row = (kind: AccessRow['kind'], id: string, over: Partial<AccessRow> = {}): AccessRow => ({
   key: rowKey(kind, id), kind, id, name: id, spaceId: kind === 'space' ? id : 'studio', level: null, source: null, locked: false, ...over,
@@ -27,7 +27,7 @@ describe('pendingChanges', () => {
     expect(pendingChanges(rows, none)).toEqual([]);
   });
   it('sends only the rows whose level really differs, including removing an exception', () => {
-    const draft = new Map<string, 'viewer' | 'editor' | null>([
+    const draft = new Map<string, DraftLevel>([
       [rowKey('space', 'general'), null],
       [rowKey('database', 'clients'), 'viewer'],
       [rowKey('database', 'jobs'), 'editor'],
@@ -75,5 +75,24 @@ describe('nestRows', () => {
       ['general', []],
       ['studio', ['clients', 'jobs']],
     ]);
+  });
+});
+
+describe('a database that follows its space', () => {
+  const sp = row('space', 'm', { level: 'contributor', source: 'team' });
+  const follows = row('database', 'posts', { spaceId: 'm', level: 'contributor', source: 'follows' });
+  const own = row('database', 'camps', { spaceId: 'm', level: null, source: 'database' });
+  const all = [sp, follows, own];
+  it('"same as space" on a row that already follows is no change, and on an override it removes the override', () => {
+    expect(pendingChanges(all, new Map([[follows.key, 'same' as const]]))).toEqual([]);
+    expect(pendingChanges(all, new Map([[own.key, 'same' as const]]))).toEqual([{ kind: 'database', id: 'camps', level: 'same' }]);
+  });
+  it('shows the space\'s level while the draft says same-as-space, and "no access" is a real, different state', () => {
+    expect(shownLevel(own, new Map([[own.key, 'same' as const]]), all)).toBe('contributor');
+    expect(shownLevel(follows, new Map([[follows.key, null]]), all)).toBeNull();
+    expect(pendingChanges(all, new Map([[follows.key, null]]))).toEqual([{ kind: 'database', id: 'posts', level: null }]);
+  });
+  it('picking a level a following row already shows still makes it its own override (it stops following)', () => {
+    expect(pendingChanges(all, new Map([[follows.key, 'contributor' as const]]))).toEqual([{ kind: 'database', id: 'posts', level: 'contributor' }]);
   });
 });
