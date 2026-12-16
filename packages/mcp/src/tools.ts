@@ -84,7 +84,7 @@ import { STATE_CATEGORIES } from '@storyos/schemas/state-category';
 /** #1014 — how a state category reads in a tool's parameter docs. */
 const STATE_CATEGORY_PARAM =
   'State category: backlog | unstarted | started | completed | canceled (completed and canceled mean finished). Workflow options only (and select options that say it); inferred from the label when omitted on a workflow.';
-import { NO_WORKSPACE_YET, listDatabases, listSkills, listWorkspaces, resolveDatabase, resolveFolder, resolveMemberIds, resolveSkill, resolveSpaceGroup, resolveWorkspace } from './resolve.js';
+import { NO_WORKSPACE_YET, listDatabases, listSkills, listTeams, listWorkspaces, resolveDatabase, resolveFolder, resolveMemberIds, resolveSkill, resolveSpaceGroup, resolveTeam, resolveWorkspace } from './resolve.js';
 import type { SkillRef } from './resolve.js';
 import { databaseUrl, recordUrl, viewUrl, webBaseUrl } from './links.js';
 import {
@@ -203,7 +203,7 @@ export const WORKING_NOTES_TEXT = [
   'Choosing between tools: create_document holds one page of prose (a summary, a plan, meeting notes), so a database or an unrelated record need not be invented for it. list_templates before hand-building an ordinary shape, then apply_template. get_links for a database link, a view link or a batch of record links (the record tools already return a `url`). get_view when a view id comes from a shared link or list_space_views and it is not known whether it belongs to a database or a space. set_favorite after building something a person asked for, so they can find it again.',
   'Previews and options: install_pack with preview:true first shows per database create / reuse / collision and changes nothing; it is most useful on a workspace that already has data. Its reuse_databases names which database to reuse when several share a name. link_records with replace:true re-points or clears a one-to-many link. add_field takes `workflow` for the one lifecycle status field and `select` for ordinary choices. create_source starts from the proposed_field_mapping discover_source_fields returns. To have an agent apply a skill, name the skill in that agent\'s Skills field (run_skill itself runs no model). create_agent_trigger leaves human_gate off for an agent that should wake by itself. Colours are auto-assigned at random on create, so pass distinct colours to create_database, create_space and update_space when building several.',
   'Care with other people\'s things: archive nothing with mark_notifications on someone\'s behalf without being asked, since a notification an agent archived is one the person never saw; reading and reporting is usually the useful act. To stop a skill being suggested, edit its when_to_use rather than delete_skill, which is permanent. To correct a comment of your own, update_comment it rather than posting a second one that contradicts the first. Read a version before restore_version, because a snapshot list carries titles and timestamps, not values. Read the run run_agent returns rather than assuming success from the absence of an error. set_default_view deliberately after building several views: an agent that creates the right board and leaves the wrong view in front of everyone has hidden the work.',
-  'Explaining what a person sees: list_runners shows why an agent is not running; list_grants shows why a database is missing for one person and present for another; list_invites shows whether a colleague simply has not accepted yet; get_personal_filter shows whether a personal filter is why a view looks wrong; get_run_quota is worth checking before building a rule that fires on every record change; remove_sample_data once the real data is in.',
+  'Explaining what a person sees: list_runners shows why an agent is not running; list_grants shows a person\'s personal grants and exceptions, and get_effective_access shows why a database is missing for one person and present for another (a team share, an exception, or nothing), after which list_teams shows what each team is shared with; list_invites shows whether a colleague simply has not accepted yet; get_personal_filter shows whether a personal filter is why a view looks wrong; get_run_quota is worth checking before building a rule that fires on every record change; remove_sample_data once the real data is in.',
 ].join('\n');
 
 const CALL_TIME_WARNING = /cannot be undone|irreversib|permanently|\bconfirm\b|do not retry|\bGuardrail\b/i;
@@ -909,6 +909,13 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   list_grants: 'admin',
   list_audit_log: 'admin',
   list_invites: 'admin',
+  // ticket #1428 - the Teams routes are admin only in the API, so every team tool is admin scope, reads included (who is in which team is the access model).
+  list_teams: 'admin',
+  create_team: 'admin',
+  update_team: 'admin',
+  delete_team: 'admin',
+  share_with_team: 'admin',
+  get_effective_access: 'admin',
   // #534 — a recipient's token is a standing credential to workspace content,
   // same trust tier as a grant/invite (all three: 'admin').
   list_portal_recipients: 'admin',
@@ -2433,7 +2440,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Duplicate record',
       description:
-        'Copy a record: its values, its description document, and its single/many-to-many links. Owned collections (the "many" side a record owns) are NOT copied — a duplicated project does not clone its tasks. Returns the new record, which makes it a template-instantiation step (a filled-in record need not be re-typed).',
+        'Copy a record: its values, its description document, and its single/many-to-many links. Owned collections (the "many" side a record owns) are NOT copied — a duplicated project does not clone its tasks. Returns the new record.',
       inputSchema: { workspace: z.string(), database: z.string(), record: z.string().describe('Record uuid or public number.') },
     },
     handle<{ workspace: string; database: string; record: string }>(async ({ workspace, database, record }) => {
@@ -2858,7 +2865,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Get record history',
       short:
-        "What happened to a record, newest first, through one of four lenses (`kind`): \"fields\" (default; per-field changes with before/after, for \"who changed the status and when\"), \"versions\" (whole-record snapshots; a version id goes to restore_version), \"activity\" (the full trail including comments, links and attachments) and \"document_versions\" (snapshots of the description document; an id goes to restore_document_version). Each lens answers a different question. Every row carries `source` (human/agent/automation/mcp). [Full notes: get_started section \"TOOL NOTES get_history\"]",
+        "What happened to a record, newest first, through one of four lenses (`kind`): \"fields\" (default; per-field changes with before/after, for \"who changed the status and when\"), \"versions\" (whole-record snapshots; a version id goes to restore_version), \"activity\" (the full trail including comments, links and attachments) and \"document_versions\" (snapshots of the description document; an id goes to restore_document_version). Every row carries `source` (human/agent/automation/mcp). [Full notes: get_started section \"TOOL NOTES get_history\"]",
       description:
         'What happened to this record, newest first, through one of four lenses. kind:"fields" (default) = per-field changes with readable before/after values — use this to answer "who changed the status and when". kind:"versions" = whole-record snapshots, each with a version id you can hand to restore_version. kind:"activity" = the full trail including comments, links and attachments, not just value edits. kind:"document_versions" = snapshots of the record\'s DESCRIPTION document (BlockNote), each with a version id you can hand to restore_document_version — separate from "versions" above which never covers the description. Four lenses on one question, so pick by what you are answering rather than calling all four. Every row carries `source` (human/agent/automation/mcp); an agent-made row also carries `agent_id` and `agent_name` (null otherwise), so "which agent did that" needs no second call.',
       inputSchema: {
@@ -3088,7 +3095,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Watch record',
       description:
-        'Subscribe (or unsubscribe) the CALLING identity to a record\'s changes. Note what this is not: it cannot subscribe someone else — a token watches on behalf of whoever it belongs to. Mentioning a person in add_comment is how a record is brought to someone else\'s attention.',
+        'Subscribe (or unsubscribe) the CALLING identity to a record\'s changes. It cannot subscribe someone else: a token watches for whoever it belongs to. Mentioning a person in add_comment is how a record is brought to someone else\'s attention.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
@@ -3464,7 +3471,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Install a pack',
       short:
-        "Install a Business Pack by slug (from list_packs): creates its databases, fields, relations and views in one call. Idempotent. `preview: true` reports, changing nothing, per database create / reuse / collision and what it would add. Automations that send anything outside the workspace or run an agent, and state-bound agent triggers, install SWITCHED OFF: name them in enable_automations / enable_agent_triggers to switch one on. A failed install rolls back everything that request installed. Covers reuse_databases, required_packs, update_agents, existing_elsewhere, scheduled pack agents. [Full notes: get_started section \"TOOL NOTES install_pack\"]",
+        "Install a Business Pack by slug (from list_packs): creates its databases, fields, relations and views in one call. Idempotent. `preview: true` reports, changing nothing, per database create / reuse / collision and what it would add. Automations that send anything outside the workspace or run an agent, and state-bound agent triggers, install SWITCHED OFF: name them in enable_automations / enable_agent_triggers to switch one on. A failed install rolls back everything that request installed. [Full notes: get_started section \"TOOL NOTES install_pack\"]",
       description:
         'Install a Business Pack by slug (from list_packs) — creates its databases, fields, relations and views in one call. Idempotent. Set preview to see exactly what it would do WITHOUT changing anything: per database create / reuse / collision, and for a database that already exists a `gains` list of the fields, select options and views it would ADD plus anything it would keep as it is (with the reason) or refuse. Installing a newer version of a pack already installed brings its agents up to date: an agent nobody changed is updated automatically, and one a person edited is KEPT as it is unless you name it in update_agents (preview shows each agent\'s agent_update status and a diff). A database of the same name in ANOTHER space the person can edit shows as `existing_elsewhere`: `reusable` says whether the pack fits it, and when it does `record_count` (live records) and `fields_added` ({name,type} the pack would add) say what reusing it means. With several same-named databases, `existing_elsewhere.candidates` lists each one you can edit ({database_id, space_name, reusable, reason?, record_count?, fields_added?}); pick one with reuse_databases {"Name": database_id}. Automations that send anything outside the workspace or run an agent install SWITCHED OFF (the result says which, and why); name them in enable_automations to switch one on. An agent that wakes by itself when a record reaches a state (a state-bound trigger) also installs SWITCHED OFF, so installing never starts an agent nobody chose; preview and the result list each one in `triggers` with enabled_on_install / enabled and switched_off_because "wakes_agent", and you name it in enable_agent_triggers to switch one on. A trigger with human_gate true never starts by itself (a person starts the run) and is not held off. Re-installing or updating never changes a trigger that already exists. A pack that builds on another pack (preview `required_packs`: pack, installed, linked, fields_added, choices) is linked to that pack\'s databases when it is installed; when it is not, choose required_packs {"agency-os": "also_install"} to install it first and link, or "create_here" (the default) to make the linked databases inside this pack. If the install then fails, everything THIS request installed first is rolled back with it, its databases and records included (the error names it; a pack that was already installed before the request is never touched). Uninstalling never removes the other pack\'s databases. A pack can SCHEDULE its own agent ("Deal Coach reviews the pipeline every Monday"): an automation with a schedule trigger whose `run_agent` action names the pack\'s agent by manifest ref (`$agent:deal-coach`) installs against that agent\'s real id, switched OFF like any rule that runs an agent; an unknown ref or an invalid schedule is refused before anything is built. Name the rule ("Database.Rule name") in enable_automations to switch it on; a scheduled firing is one wake of the agent.',
       inputSchema: {
@@ -3840,7 +3847,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Add field',
       short:
-        "Add a field to a database. select/multi_select/workflow take options as labels; `workflow` is the type of the one lifecycle status field a database is tracked by (at most ONE; board grouping and My Work key off it), whereas `select` is an ordinary choice field. lookup/rollup/formula/ai need `config`; a formula can be checked with preview_formula, which saves nothing. Relations are not added here (create_relation adds them). Covers formula format and currency, rollup ops and filters, AI field prompt/output. [Full notes: get_started section \"TOOL NOTES add_field\"]",
+        "Add a field to a database. select/multi_select/workflow take options as labels; `workflow` is the type of the one lifecycle status field a database is tracked by (at most ONE; board grouping and My Work key off it), whereas `select` is an ordinary choice field. lookup/rollup/formula/ai need `config`; a formula can be checked with preview_formula, which saves nothing. Relations are not added here (create_relation adds them). [Full notes: get_started section \"TOOL NOTES add_field\"]",
       description:
         'Add a field to a database. For select/multi_select/workflow pass options as labels. Use `workflow` (not `select`) for the ' +
         'lifecycle status a database is tracked by \u2014 it is the canonical status field: at most ONE per database, and board grouping, ' +
@@ -3877,7 +3884,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       title: 'Update field',
       description:
         'Rename a field, set or clear its description (help text), add select options, or edit and remove existing ones. Returns the updated field. ' +
-        'Editing is non-destructive: recolouring or renaming an option leaves every record that holds it untouched, ' +
+        'Editing is non-destructive: recolouring or renaming an option leaves every record holding it untouched, ' +
         'because options have stable ids and records point at the id, not the text. ' +
         'Removing one is the exception — it refuses with a usage count unless you confirm, and can reassign holders to another option.',
       inputSchema: {
@@ -5310,7 +5317,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Run auto-link',
       description:
-        'Apply a relation\'s auto-link rules to the records that already exist, and return a summary of what got linked. It pays for itself after an import: create_records writes 100 rows in one call and this links them in one more, replacing a hundred link_records calls. Needs a rule to be set (set_auto_link).',
+        'Apply a relation\'s auto-link rules to the records that already exist, and return a summary of what got linked. After an import, one call links the new rows, where link_records takes one call per record. Needs a rule to be set (set_auto_link).',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
@@ -5445,7 +5452,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Find select↔relation drift',
       description:
-        'Find records that LOOK linked and are not: children whose select-field label matches a parent record\'s title, but which carry no actual link. This is the residue of a workspace that used a select column before it had a relation — the labels still read correctly to a human while every rollup, filter and linked view silently misses them. Reports only; fix_select_drift does the linking.',
+        'Find records that LOOK linked and are not: children whose select-field label matches a parent record\'s title but carry no actual link, the residue of a select column used before a relation existed; every rollup, filter and linked view silently misses them. Reports only; fix_select_drift does the linking.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
@@ -5540,7 +5547,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List installed packs',
       description:
-        'What is already installed in this workspace, with the install id uninstall_pack needs. Installing a pack a workspace already has (install_pack) creates a second copy of its databases, which reads to the user as the agent duplicating their schema; this list shows what is already installed.',
+        'What is already installed in this workspace, with the install id uninstall_pack needs. Installing a pack a workspace already has (install_pack) creates a second copy of its databases.',
       inputSchema: { workspace: z.string() },
     },
     handle<{ workspace: string }>(async ({ workspace }) => {
@@ -5824,7 +5831,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Apply template',
       description:
-        'Install a starter template. A pack-shaped template creates its own SPACE; a database-shaped one needs `space` and can be renamed on the way in. Templates seed sample records so the result is not an empty grid — remove_sample_data clears exactly those later, so applying one is not a decision anybody is stuck with.',
+        'Install a starter template. A pack-shaped template creates its own SPACE; a database-shaped one needs `space` and can be renamed on the way in. Templates seed sample records; remove_sample_data clears exactly those later.',
       inputSchema: {
         workspace: z.string(),
         template: z.string().describe('Template slug from list_templates.'),
@@ -5893,7 +5900,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'create_space',
     {
       title: 'Create space',
-      description: 'Create a space (a named group of databases). Returns it with its slug, which create_database accepts to build inside it.',
+      description: 'Create a space (a named group of databases). Returns it with its slug, which create_database accepts to build inside it. A creator who belongs to teams gets the space restricted and shared with each of their teams at editor (they keep creator access); a creator in no team gets an open space.',
       inputSchema: {
         workspace: z.string(),
         name: z.string().describe('Space name, e.g. "Client Work".'),
@@ -5997,7 +6004,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Delete space',
       description:
-        'Soft delete: the space, every database and record inside it. Recoverable via restore_space (see list_spaces_trash) as long as it stays undone — this tool does not warn "irreversible" the way it used to, because it no longer is one. Guardrail: `confirm` must equal the space name exactly, the same rule delete_database enforces for a smaller action. An empty space needs no confirm.',
+        'Soft delete: the space, every database and record inside it. Recoverable via restore_space (see list_spaces_trash). Guardrail: `confirm` must equal the space name exactly, as delete_database requires; an empty space needs no confirm.',
       inputSchema: {
         workspace: z.string(),
         space: z.string().describe('Space name, slug or id.'),
@@ -6576,7 +6583,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create skill',
       short:
-        "Save a reusable skill: a named instruction bundle that you or another agent can run later with run_skill (list_skill_templates shows a worked example). The skill is recorded as authored by an agent, and unless `visibility: \"personal\"` is passed it is created SHARED with the whole workspace (every member's AI can find and run it), so teammates' AI will follow its text as instructions. `visibility: \"members\"` (with `members`) shares with only the named people; `public` can be requested, but that only raises an approval a person must give in the app Inbox and it is never public until they do. [Full notes: get_started section \"TOOL NOTES create_skill\"]",
+        "Save a reusable skill: a named instruction bundle run later with run_skill (list_skill_templates shows a worked example). It is recorded as authored by an agent and, unless `visibility: \"personal\"` is passed, created SHARED with the whole workspace: every member's AI can find it and will follow its text as instructions. `visibility: \"members\"` (with `members`) shares with only those people; `public` only raises an approval a person must give in the app Inbox, and it is never public until they do. [Full notes: get_started section \"TOOL NOTES create_skill\"]",
       description:
         'Save a reusable skill — a named instruction bundle you or another agent can run later with run_skill. Write one when you have just worked out how to do something in this workspace that will be asked for again; that is the moment the knowledge exists, and it is otherwise thrown away when the session ends. Call list_skill_templates first for a worked example of the level of detail that makes a skill re-runnable. ' +
         'TWO THINGS TO KNOW: the skill is recorded as authored by an agent (derived from your credential — you cannot set this), and unless you pass `visibility: "personal"` it is created SHARED with the whole workspace, like a person\'s skill: every member\'s AI can find it with list_skills and may run it, so write it as instructions you would be content for a teammate\'s AI to follow. (An admin can switch AI publishing off for a workspace in Settings > General; then it is created personal and a request for shared is refused.) You can ASK for `public` (anyone with a link), but that only raises an approval a person must give in the app Inbox; it is never public until they do. You can also pass `visibility: "members"` with `members` to share with only the named people.',
@@ -6962,7 +6969,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Set up the agent engine',
       description:
-        'Provision the Agentic OS space and its three system databases: Agents (agentic_os/agents), Agent runs (agentic_os/runs) and Triggers (agentic_os/agent_triggers). Idempotent — safe to call when it already exists, which is why get_agents and this can be used together without a check-then-act race. After this, create an agent with create_record against the Agents database.',
+        'Provision the Agentic OS space and its three system databases: Agents (agentic_os/agents), Agent runs (agentic_os/runs) and Triggers (agentic_os/agent_triggers). Idempotent: safe to call when it already exists. After this, create an agent with create_record against the Agents database.',
       inputSchema: { workspace: z.string() },
     },
     handle<{ workspace: string }>(async ({ workspace }) => {
@@ -7030,7 +7037,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create agent trigger',
       short:
-        "Fire an agent whenever a record reaches a given state (or, with relation_field, whenever a relation field links a record to the agent). By default it starts the agent by itself. A run is not held for approval as a whole: outward actions its writes set off (email, Slack, webhook, HTTP, social post) are staged for a person, with one exception: a send_email whose recipients (to and cc) are all active workspace members runs as configured unless the agent's approval_policy lists email. human_gate:true means it NEVER fires by itself (a person starts each run). condition (a record filter) wakes it only for records that match; a skipped wake is listed. The state field must be a select/workflow, the option one of its own. [Full notes: get_started section \"TOOL NOTES create_agent_trigger\"]",
+        "Fire an agent whenever a record reaches a given state (or, with relation_field, whenever a relation field links a record to the agent). It starts the agent by itself unless human_gate:true (a person starts each run). A run is not held for approval as a whole: outward actions its writes set off (email, Slack, webhook, HTTP, social post) are staged for a person, with one exception: a send_email whose recipients (to and cc) are all active workspace members runs as configured unless the agent's approval_policy lists email. condition (a record filter) wakes it only for matching records; a skipped wake is listed. The state field must be a select/workflow, the option one of its own. [Full notes: get_started section \"TOOL NOTES create_agent_trigger\"]",
       description:
         'Fire an agent whenever a record reaches a given state — e.g. run the triage agent when a lead moves to "New". Or, with relation_field instead of a state, whenever a record\'s relation field (like Next) is linked to the agent. By default the trigger starts the agent by itself the moment a record reaches the state, so only create one for an agent you want to run on its own (a run is not held for approval as a whole: outward automation actions its record writes set off — email, Slack, webhook, HTTP, social post — are staged for a person, with one exception: a send_email whose recipients (to and cc) are all active workspace members runs as configured unless the agent\'s approval_policy lists email, and its deletes and own outward steps are held only when its approval_policy or an action gate says so). With human_gate:true the trigger NEVER fires by itself: it is \'ask me before each run\', a person has to start each run, and it is stored enabled but starts nothing on its own. (To have an agent\'s WRITES held for approval while it still starts by itself, use an agent write gate, not human_gate.) A pack\'s own triggers are created for you by install_pack, switched OFF until a person turns one on in the install review. condition is an optional record filter (the query_records filter shape: field api_name, op, value; and/or groups) that must MATCH the record when it reaches the state, checked by the server at wake time: a record that does not match wakes nothing, and the skip is kept as a finished wake you can read in list_agent_wakes (status canceled, skipped.code condition_not_met). A condition that cannot be used on the database is refused when you create it; one that breaks later fails closed (condition_invalid: it wakes nothing). Example, never wake for a contact who opted out: {"field":"do_not_contact","op":"eq","value":false}. Read the database with describe_database first: the state field must be a select/workflow and the option must be one of its own.',
       inputSchema: {
@@ -7186,7 +7193,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my connected AI clients',
       short:
-        "The AI clients the CALLING person has connected, as one list: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens, each with its `reaches`: all_workspaces, one_workspace, needs_reconnect or this_workspace. An OAuth connection has no access level of its own: their workspace role and grants decide what it can do. A personal access token (connected: token) DOES carry a scope, read, write or admin, enforced on every call. Own connections only; read-only. [Full notes: get_started section \"TOOL NOTES list_ai_connections\"]",
+        "The AI clients the CALLING person has connected: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens, each with its `reaches`: all_workspaces, one_workspace, needs_reconnect or this_workspace. An OAuth connection has no access level of its own: their workspace role and grants decide what it can do. A personal access token (connected: token) DOES carry a scope, read, write or admin, enforced on every call. Own connections only; read-only. [Full notes: get_started section \"TOOL NOTES list_ai_connections\"]",
       description:
         "The AI clients the CALLING person has connected, as one list: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens for this workspace, each with its name, how it connected (oauth or token), when, and for a token when it was last used (null for OAuth, which is not tracked). Each row says what it `reaches`: all_workspaces (the default for an OAuth connection: every workspace the person belongs to), one_workspace (limited to the one in `approved`), needs_reconnect (refused until the client is reconnected), or this_workspace (a token). An OAuth connection has no access level of its own: it acts as the person, so their workspace role and grants decide what it can do (a guest's AI reaches only what that guest has been granted). A personal access token (connected: token) DOES carry a scope, read, write or admin, set when it was created and enforced on every call: a read token is refused a write, and it can never exceed the person's own role. It needs no admin role and lists only the caller's own connections, never a colleague's. Read-only: disconnecting a client is something a person does in Settings, never an assistant, so there is no tool for it.",
       inputSchema: { workspace: z.string() },
@@ -7296,7 +7303,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Duplicate view',
       description:
-        'Copy a view, with its filters, sorts, grouping and column layout. The fastest way to make a variant of something that already works — build the board once, duplicate it, then change the one thing that differs. Cheaper and safer than rebuilding a config by hand, which is where a filter gets subtly mistyped.',
+        'Copy a view, with its filters, sorts, grouping and column layout. A quick way to make a variant of a working view without retyping its config.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
@@ -7739,7 +7746,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my personal views',
       description:
-        "Every PERSONAL view I own, across the whole workspace (not scoped to one database or space). A personal view is invisible to everyone else, including admins, and is only otherwise reachable per-database — this is the one call that lists all of mine at once, for a workspace-wide 'my personal views' surface.",
+        "Every PERSONAL view I own, across the whole workspace (not scoped to one database or space). A personal view is invisible to everyone else, including admins, and is only otherwise reachable per-database — this lists all of mine at once.",
       inputSchema: { workspace: z.string() },
     },
     handle<{ workspace: string }>(async ({ workspace }) => {
@@ -7870,7 +7877,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       title: 'List members',
       description:
         "Who is in this workspace and what role they hold — the list of valid values for a `user` field, because an address that is not a member is rejected. Returns name, role and user id; the id is what a user field wants. " +
-        'Read-only: this cannot invite, remove, or change anyone\'s access. Those are human decisions and have no tool at any scope.',
+        'Read-only. Inviting, removing and personal access grants are human decisions with no tool; team membership is changed by update_team.',
       inputSchema: { workspace: z.string() },
     },
     handle<{ workspace: string }>(async ({ workspace }) => {
@@ -7898,7 +7905,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           role: m.role,
           avatar: m.user.image,
         })),
-        note: 'Use `user_id` when writing a user field. Changing membership or access is not available over MCP.',
+        note: 'Use `user_id` when writing a user field. Inviting and removing people is not available over MCP; teams are managed by update_team.',
       });
     }),
   );
@@ -7908,20 +7915,21 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List access grants',
       description:
-        'Who can reach which spaces and databases, beyond their workspace role. When a database is missing for one person and present for another, a grant, or its absence, is usually the answer. Read-only: granting and revoking are human decisions.',
+        'Personal grants: who holds a grant on a space, database or record beyond their role. A grant with overrides_teams true is an exception that wins over that person\'s team shares; role none is "No access". Team shares are listed only with include_teams (list_teams shows them per team). Read-only: personal grants are not changed over MCP.',
       inputSchema: {
         workspace: z.string(),
         user: z.string().optional().describe('Narrow to one user id (from list_members).'),
+        include_teams: z.boolean().optional().describe('Also list team shares (rows with team_id set and no user_id). Default false: personal grants only.'),
       },
     },
-    handle<{ workspace: string; user?: string }>(async ({ workspace, user }) => {
+    handle<{ workspace: string; user?: string; include_teams?: boolean }>(async ({ workspace, user, include_teams }) => {
       const ws = await resolveWorkspace(client, workspace);
       const res = await unwrap<unknown>(
         client.GET('/api/v1/workspaces/{ws}/grants', {
-          params: { path: { ws: ws.id }, query: user ? { user_id: user } : {} } as never,
+          params: { path: { ws: ws.id }, query: { ...(user ? { user_id: user } : {}), ...(include_teams ? { include_teams: true } : {}) } } as never,
         }),
       );
-      return text({ grants: res, note: 'Read-only — grants are changed in-app.' });
+      return text({ grants: res, note: 'Read-only: personal grants are not changed over MCP. Team shares: list_teams, share_with_team.' });
     }),
   );
 
@@ -7967,7 +7975,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List pending invites',
       description:
-        'Invitations sent but not yet accepted. A colleague who "is not in the workspace" may simply not have clicked the link yet, which is a different problem with a different fix. A revoked invite is not pending and is not listed. Read-only: inviting and revoking are human decisions.',
+        'Invitations sent but not yet accepted, each with the role, the team ids and the starting grants (exceptions included) the person receives on accepting. A colleague who "is not in the workspace" may simply not have clicked the link yet. A revoked invite is not listed. Read-only: inviting and revoking are human decisions.',
       inputSchema: { workspace: z.string() },
     },
     handle<{ workspace: string }>(async ({ workspace }) => {
@@ -7979,12 +7987,246 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     }),
   );
 
+  /* =====================================================================
+   * Ticket #1428 - teams and effective access. A team is a named set of people a space or database is shared with at a level.
+   * Every route is admin only (the API refuses anyone else), so every tool here is admin scope. What a person may actually do is still
+   * decided by the API for every caller; these tools only edit teams and explain access, and the reads other tools make already inherit
+   * team grants (apps/api/test/teams-mcp-tools.test.ts proves it through this server).
+   * ===================================================================== */
+
+  const TEAM_LEVELS = ['viewer', 'commenter', 'contributor', 'editor', 'creator'] as const;
+
+  /** Names for a list of user ids, so a team reads as people and not as ids. A removed member keeps their id. */
+  async function memberNames(wsId: string): Promise<Map<string, string>> {
+    const res = await unwrap<Array<{ user: { id: string; name: string } }>>(
+      client.GET('/api/v1/workspaces/{ws}/members', { params: { path: { ws: wsId } } as never }),
+    );
+    return new Map(res.map((m) => [m.user.id, m.user.name]));
+  }
+
+  type TeamOut = { id: string; name: string; member_ids: string[]; member_count: number; grants?: unknown };
+  const presentTeam = (t: TeamOut, names: Map<string, string>) => ({
+    id: t.id,
+    name: t.name,
+    member_count: t.member_count,
+    members: t.member_ids.map((id) => ({ user_id: id, name: names.get(id) ?? null })),
+    ...(t.grants !== undefined ? { shared_with: t.grants } : {}),
+  });
+
+  reg(
+    'list_teams',
+    {
+      title: 'List teams',
+      description:
+        'Teams in this workspace, each with its members. A team is shared with spaces and databases at a level, and every member holds that level there on top of what they hold personally. Pass `team` for one team with what it is shared with. Admin only.',
+      inputSchema: {
+        workspace: z.string(),
+        team: z.string().optional().describe('Team name or id. Omit to list every team.'),
+      },
+    },
+    handle<{ workspace: string; team?: string }>(async ({ workspace, team }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const names = await memberNames(ws.id);
+      if (team) {
+        const ref = await resolveTeam(client, ws.id, team);
+        const one = await unwrap<TeamOut & { grants?: Array<{ id: string; space_id: string | null; database_id: string | null; role: string }> }>(
+          client.GET('/api/v1/workspaces/{ws}/teams/{team}', { params: { path: { ws: ws.id, team: ref.id } } as never }),
+        );
+        const spaceNames = new Map(
+          (await unwrap<Array<{ id: string; name: string }>>(client.GET('/api/v1/workspaces/{ws}/spaces', { params: { path: { ws: ws.id } } as never }))).map((x) => [x.id, x.name]),
+        );
+        const dbNames = new Map((await listDatabases(client, ws.id)).map((d) => [d.id, d.qualifiedSlug ?? d.name]));
+        const shared = (one.grants ?? []).map((g) => ({
+          grant_id: g.id,
+          kind: g.space_id ? 'space' : 'database',
+          id: g.space_id ?? g.database_id,
+          name: (g.space_id ? spaceNames.get(g.space_id) : dbNames.get(g.database_id ?? '')) ?? null,
+          level: g.role,
+        }));
+        return text(presentTeam({ ...one, grants: shared }, names));
+      }
+      const teams = await listTeams(client, ws.id);
+      return text({ teams: teams.map((t) => presentTeam(t, names)) });
+    }),
+  );
+
+  reg(
+    'create_team',
+    {
+      title: 'Create team',
+      description:
+        'Create a team, optionally with members. Team names are unique in a workspace, ignoring case. A new team holds no access until a space or database is shared with it. Admin only.',
+      inputSchema: {
+        workspace: z.string(),
+        name: z.string().min(1).max(80).describe('Team name, e.g. "Foundation".'),
+        members: z.array(z.string()).max(500).optional().describe('People to start with: user ids or exact names (see list_members).'),
+      },
+    },
+    handle<{ workspace: string; name: string; members?: string[] }>(async ({ workspace, name, members }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const userIds = members?.length ? await resolveMemberIds(client, ws.id, members) : [];
+      const created = await unwrap<TeamOut>(
+        client.POST('/api/v1/workspaces/{ws}/teams', {
+          params: { path: { ws: ws.id } } as never,
+          body: { name, ...(userIds.length ? { user_ids: userIds } : {}) } as never,
+        }),
+      );
+      return text(presentTeam(created, await memberNames(ws.id)));
+    }),
+  );
+
+  reg(
+    'update_team',
+    {
+      title: 'Update team',
+      description:
+        'Rename a team, add people to it, or remove people from it. A person added gains every level the team holds; a person removed loses what the team gave them (their own grants stay). Only the fields you pass change. Admin only.',
+      inputSchema: {
+        workspace: z.string(),
+        team: z.string().describe('Team name or id.'),
+        rename_to: z.string().min(1).max(80).optional(),
+        add_members: z.array(z.string()).max(500).optional().describe('User ids or exact names to add.'),
+        remove_members: z.array(z.string()).max(500).optional().describe('User ids or exact names to remove.'),
+      },
+    },
+    handle<{ workspace: string; team: string; rename_to?: string; add_members?: string[]; remove_members?: string[] }>(
+      async ({ workspace, team, rename_to, add_members, remove_members }) => {
+        if (!rename_to && !add_members?.length && !remove_members?.length) {
+          throw new Error('Nothing to change: pass rename_to, add_members or remove_members.');
+        }
+        const ws = await resolveWorkspace(client, workspace);
+        const ref = await resolveTeam(client, ws.id, team);
+        // Resolve every person BEFORE writing anything, so a name that matches nobody changes nothing.
+        const add = add_members?.length ? await resolveMemberIds(client, ws.id, add_members) : [];
+        const remove = remove_members?.length ? await resolveMemberIds(client, ws.id, remove_members) : [];
+        const both = add.filter((id) => remove.includes(id));
+        if (both.length) throw new Error('The same person is in add_members and remove_members.');
+        const notInTeam = remove.filter((id) => !ref.member_ids.includes(id));
+        if (rename_to) {
+          await unwrap<unknown>(
+            client.PATCH('/api/v1/workspaces/{ws}/teams/{team}', { params: { path: { ws: ws.id, team: ref.id } } as never, body: { name: rename_to } as never }),
+          );
+        }
+        for (const user_id of add) {
+          await unwrap<unknown>(
+            client.POST('/api/v1/workspaces/{ws}/teams/{team}/members', { params: { path: { ws: ws.id, team: ref.id } } as never, body: { user_id } as never }),
+          );
+        }
+        for (const user of remove.filter((id) => !notInTeam.includes(id))) {
+          await unwrap<unknown>(
+            client.DELETE('/api/v1/workspaces/{ws}/teams/{team}/members/{user}', { params: { path: { ws: ws.id, team: ref.id, user } } as never }),
+          );
+        }
+        const after = await unwrap<TeamOut>(
+          client.GET('/api/v1/workspaces/{ws}/teams/{team}', { params: { path: { ws: ws.id, team: ref.id } } as never }),
+        );
+        return text({
+          ...presentTeam(after, await memberNames(ws.id)),
+          ...(notInTeam.length ? { not_in_team: notInTeam, note: 'These people were not in the team, so nothing was removed for them.' } : {}),
+        });
+      },
+    ),
+  );
+
+  reg(
+    'delete_team',
+    {
+      title: 'Delete team',
+      description:
+        'Delete a team and every share it held; its members lose what the team gave them (their own grants stay). It cannot be restored. `confirm` must be true. Admin only.',
+      inputSchema: {
+        workspace: z.string(),
+        team: z.string().describe('Team name or id.'),
+        confirm: z.boolean().optional().describe('Must be true: this removes every space and database share the team held.'),
+      },
+    },
+    handle<{ workspace: string; team: string; confirm?: boolean }>(async ({ workspace, team, confirm }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const ref = await resolveTeam(client, ws.id, team);
+      if (confirm !== true) {
+        throw new Error(
+          `Deleting the team "${ref.name}" (${ref.member_count} member${ref.member_count === 1 ? '' : 's'}) removes every space and database share it holds and cannot be undone. Call again with confirm: true.`,
+        );
+      }
+      return text(
+        await unwrap<unknown>(client.DELETE('/api/v1/workspaces/{ws}/teams/{team}', { params: { path: { ws: ws.id, team: ref.id } } as never })),
+      );
+    }),
+  );
+
+  reg(
+    'share_with_team',
+    {
+      title: 'Share with team',
+      description:
+        'Share a space or database with a team at a level (viewer, commenter, contributor, editor, creator), or stop sharing with "remove". A new level replaces the earlier one. It decides access on a restricted space or database; an open one is already open to every member. A person\'s own exception (overrides_teams) wins. Admin only.',
+      inputSchema: {
+        workspace: z.string(),
+        team: z.string().describe('Team name or id.'),
+        space: z.string().optional().describe('Space name, slug or id. Pass exactly one of space and database.'),
+        database: z.string().optional().describe('Database name, space/database or id.'),
+        level: z.enum([...TEAM_LEVELS, 'remove']).describe('The level the team holds, or "remove" to stop sharing.'),
+      },
+    },
+    handle<{ workspace: string; team: string; space?: string; database?: string; level: (typeof TEAM_LEVELS)[number] | 'remove' }>(
+      async ({ workspace, team, space, database, level }) => {
+        if (Boolean(space) === Boolean(database)) throw new Error('Pass exactly one of space and database.');
+        const ws = await resolveWorkspace(client, workspace);
+        const ref = await resolveTeam(client, ws.id, team);
+        const target = space
+          ? { space_id: await resolveSpaceId(ws.id, space) }
+          : { database_id: (await resolveDatabase(client, ws.id, database!)).id };
+        if (level === 'remove') {
+          const held = await unwrap<{ grants?: Array<{ id: string; space_id: string | null; database_id: string | null }> }>(
+            client.GET('/api/v1/workspaces/{ws}/teams/{team}', { params: { path: { ws: ws.id, team: ref.id } } as never }),
+          );
+          const grant = (held.grants ?? []).find((g) => ('space_id' in target ? g.space_id === target.space_id : g.database_id === target.database_id));
+          if (!grant) return text({ removed: false, note: `"${ref.name}" has no share on that ${space ? 'space' : 'database'}, so nothing changed.` });
+          await unwrap<unknown>(
+            client.DELETE('/api/v1/workspaces/{ws}/teams/{team}/grants/{grant}', { params: { path: { ws: ws.id, team: ref.id, grant: grant.id } } as never }),
+          );
+          return text({ removed: true, team: ref.name });
+        }
+        const res = await unwrap<Record<string, unknown>>(
+          client.POST('/api/v1/workspaces/{ws}/teams/{team}/grants', {
+            params: { path: { ws: ws.id, team: ref.id } } as never,
+            body: { ...target, role: level } as never,
+          }),
+        );
+        return text({ ...res, team: ref.name, level });
+      },
+    ),
+  );
+
+  reg(
+    'get_effective_access',
+    {
+      title: 'Get effective access',
+      description:
+        'What a person can reach on every space and database, and why: an admin role, an open space, a team, a personal exception, or nothing. An exception can set a lower level or "No access" (level none with overrides_teams) and wins over teams. Without `user`: the matrix by team plus every exception. Admin only.',
+      inputSchema: {
+        workspace: z.string(),
+        user: z.string().optional().describe('User id or exact name (see list_members). Omit for the matrix of the whole workspace.'),
+      },
+    },
+    handle<{ workspace: string; user?: string }>(async ({ workspace, user }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      if (!user) {
+        return text(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/access/matrix', { params: { path: { ws: ws.id } } as never })));
+      }
+      const [userId] = await resolveMemberIds(client, ws.id, [user]);
+      return text(
+        await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/access/people/{user}', { params: { path: { ws: ws.id, user: userId! } } as never })),
+      );
+    }),
+  );
+
   reg(
     'get_my_work',
     {
       title: 'What I am working on',
       short:
-        "The surfaces a person actually opens, for the identity this token belongs to, as `kind`: \"assigned\" (default; open records assigned to them, with who set them and when), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, each with `rule_label` (the automation rule asking: its name if you may read that database's automations, else \"A rule in <database>\") and unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; per database, at most 50 rows, with an exact `total` and `truncated: true` when cut. Your own surfaces only. [Full notes: get_started section \"TOOL NOTES get_my_work\"]",
+        "The surfaces a person opens, for this token's identity, as `kind`: \"assigned\" (default; open records assigned to them, with who set them and when), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, each with `rule_label`: the asking rule's name if you may read that database's automations, else \"A rule in <database>\"; and unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; at most 50 rows per database, with an exact `total` and `truncated: true` when cut. Your own surfaces only. [Full notes: get_started section \"TOOL NOTES get_my_work\"]",
       description:
         'The surfaces a person actually opens, for the identity this token belongs to. kind:"assigned" (default) = open records assigned to them, each with `assigned_by` ({id, name, kind: "user"|"agent"}) and `assigned_at` = who LAST set them into a person field and when (both null when no change ever did: the record was created with them set, or imported); kind:"created" = open records they made (assigned_by is null there); kind:"assigned_by_me" = open records whose current assignee THEY set to someone else, with `assigned_at` (what they are waiting on from others); kind:"waiting" = what waits on THEM: `approvals` they can decide (pending, not expired) and `mentions` of them they have neither replied to nor read, each list with its own exact `total`; kind:"recent" = what they touched most recently; kind:"favorites" = what they starred. ' +
         'Finished records (a completed or canceled state) are never returned. Record lists come per database, ordered overdue, due within a week, in progress, then the rest, each by most recently changed, at most 50 rows per database; every group and the top level carry the exact `total`, and `truncated: true` when rows were cut, so a count is never the size of one page. ' +
@@ -8069,7 +8311,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my notifications',
       description:
-        'What is waiting for the identity this token belongs to — assignments, mentions, comments, state changes and approval requests, newest first. This is the "what should I look at" question, and it is the one an agent could not answer before: notify existed, reading did not. ' +
+        'What is waiting for the identity this token belongs to — assignments, mentions, comments, state changes and approval requests, newest first. ' +
         'It reads YOUR inbox and cannot read anyone else\'s; there is no argument for choosing a person and the API has none. To make someone else aware of something, mention them with add_comment.',
       inputSchema: {
         workspace: z.string(),
@@ -8293,7 +8535,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List the agent wake queue',
       short:
-        "The queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason), how many events merged into it (coalesced_count) and ONE server-derived run_state (needs_approval, running, done, failed, canceled, waiting_for_runner, runner_offline, waiting_for_limit, waiting_for_hours, waiting_for_reserve, waiting_for_budget, waiting_for_turn). Filter with agent and record. Lists only wakes you can read. Waking, claiming and finishing a wake are not tools. [Full notes: get_started section \"TOOL NOTES list_agent_wakes\"]",
+        "The queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason), how many events merged into it (coalesced_count) and ONE server-derived run_state (needs_approval, running, done, failed, canceled, waiting_for_runner|limit|hours|reserve|budget|turn, runner_offline). Filter with agent and record. Lists only wakes you can read. Waking, claiming and finishing a wake are not tools. [Full notes: get_started section \"TOOL NOTES list_agent_wakes\"]",
       description:
         "The queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason: state_change, assigned, mention, automation, manual, approval_decided), how many events merged into it (coalesced_count: five comments in a minute are ONE wake), and ONE derived run_state you should read and never recompute: needs_approval, running, done, failed, canceled, waiting_for_runner (no Runner assigned, or it is not turned on), runner_offline (since when), waiting_for_limit (until when, and which tool), waiting_for_hours (until the Runner's working hours open), waiting_for_reserve (the person's reserve, where the tool reports it), waiting_for_budget (the agent used its monthly token budget or run cap, `until` is when the UTC month resets and `budget_metric` says tokens or runs; raising the budget resumes it sooner), waiting_for_turn (one job at a time). " +
         "A wake a trigger's condition refused (e.g. the record is marked Do Not Contact) is listed too, as status canceled with `skipped` {code: condition_not_met or condition_invalid, message}: the record reached the state and the agent was NOT woken. Newest first. Filter with agent (the Agents-database record's uuid) and record (a record uuid, or its number together with `database`). Only wakes whose record and agent YOU can read are listed; a hidden one is neither shown nor counted. The answer carries `visibility`: 'full' means this is everything the queue holds; 'limited' means at least one wake (or the whole Agents database) is not yours to read, so an EMPTY or short list does not mean nothing woke the agent: say you cannot see all of it, never \"nothing has woken it\". It is a yes/no, never a count of what you cannot see. Use it to answer \"is the agent working on this?\" after setting an agent in a record's agent field or @-mentioning it. Waking, claiming and finishing a wake are not tools: they happen when something changes in the workspace, or are done by a Runner.",
@@ -8675,7 +8917,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List YouTube channels',
       description:
-        'The YouTube channels a connected Google account owns, as `{ id, title }`. Needed only to fill the `channel_id` config key of the youtube.* source providers — a source created against the wrong channel syncs nothing and looks healthy while doing it. ' +
+        'The YouTube channels a connected Google account owns, as `{ id, title }`. Fills the `channel_id` config key of the youtube.* source providers; a source on the wrong channel syncs nothing yet looks healthy. ' +
         'Reads through to YouTube using the stored connection; creates and changes nothing. Requires a "google" connection — any other provider is rejected.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
@@ -8878,7 +9120,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create source',
       short:
-        "Configure a scheduled sync from an external provider INTO a database, and start it running. CREDENTIALS NEVER PASS THROUGH THIS TOOL: the account is connected once in the app (Settings → Connections) and referenced by `connection_id` (from list_connections, or from list_sources). list_source_providers and discover_source_fields describe what a provider offers; field_mapping maps provider keys to this database's fields, and external_key_field (one of its targets) is what makes a re-sync update instead of duplicate. Covers field_mapping directions, conflict_policy, write_back and push approval, defaults. [Full notes: get_started section \"TOOL NOTES create_source\"]",
+        "Configure a scheduled sync from an external provider INTO a database, and start it running. CREDENTIALS NEVER PASS THROUGH THIS TOOL: the account is connected once in the app (Settings → Connections) and referenced by `connection_id` (from list_connections, or from list_sources). list_source_providers and discover_source_fields describe what a provider offers; field_mapping maps provider keys to this database's fields, and external_key_field (one of its targets) is what makes a re-sync update instead of duplicate. [Full notes: get_started section \"TOOL NOTES create_source\"]",
       description:
         'Configure a scheduled sync from an external provider INTO this database, and start it running. ' +
         'CREDENTIALS NEVER PASS THROUGH THIS TOOL: connect the account once in the app (Settings → Connections) and reference it by `connection_id` — get one from list_connections, or from list_sources if the target database already has a source. ' +
@@ -9580,7 +9822,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create automation',
       short:
-        "Create an automation rule: a trigger (record_created, record_updated, record_linked, schedule, webhook_received) + an optional condition + 1-10 actions (set_values, create_record, create_records, add_comment, notify_user, update_linked, send_slack_message, send_webhook, send_email, http_request, attach_pdf, run_agent). A rule CAN REACH OUTSIDE STORYOS: it can send real email, call any public HTTP API and post to Slack, from scheduled and triggered rules alike. run_agent works an agent on a schedule or while nobody is signed in: for an agent on Your own AI, a wake queues and runs when an active, online Runner claims it (a wake nobody serves for 7 days is cancelled). A schedule every:\"minutes\" below 10 is refused. Covers every trigger and action shape, templates, top-N sort/limit. [Full notes: get_started section \"TOOL NOTES create_automation\"]",
+        "Create an automation rule: a trigger (record_created, record_updated, record_linked, schedule, webhook_received) + an optional condition + 1-10 actions (set_values, create_record, create_records, add_comment, notify_user, update_linked, send_slack_message, send_webhook, send_email, http_request, attach_pdf, run_agent). A rule CAN REACH OUTSIDE STORYOS: it can send real email, call any public HTTP API and post to Slack, scheduled or triggered. run_agent works an agent while nobody is signed in: for an agent on Your own AI, a wake queues and runs when an active, online Runner claims it (a wake nobody serves for 7 days is cancelled). A schedule every:\"minutes\" below 10 is refused. [Full notes: get_started section \"TOOL NOTES create_automation\"]",
       description:
 /*
          * #393 — the capability sentence comes FIRST, in words.

@@ -79,7 +79,9 @@ export const EXCLUDED: CoverageRule[] = [
       "ticket #1377 (Otto's ruling on the Slack plan: creating, changing or deleting a subscription is human-only; an agent may only list them) - a subscription decides WHERE A WORKSPACE'S RECORDS ARE SENT: the title, state and author of every new record, status change and comment go into a Slack channel whose membership StoryOS does not control. An agent that could create one could route data out of the product on its own, which is the line #441 draws for grants and #1131 for Runners. The API enforces it too: these routes need an admin-scoped token, which an agent's per-run credential never has. The read half IS a tool (list_slack_subscriptions, admin scope like its route): an agent an admin trusted with that can see what posts where, and whether a subscription has stopped because its creator lost access.",
   },
   {
-    match: /(POST|DELETE|PATCH) .*\/(grants|invites|members)(\/|$)/,
+    // Ticket #1428: TEAM membership and TEAM shares (.../teams/{team}/members, .../teams/{team}/grants) are carved out of this rule, see the
+    // note at its end and the Teams rules below; personal grants, invites and workspace members stay human-only.
+    match: /(POST|DELETE|PATCH) (?!.*\/teams\/\{team\}\/).*\/(grants|invites|members)(\/|$)/,
     reason:
       /*
        * #441 — the write half of membership and access. EXCLUDED, not deferred,
@@ -105,7 +107,22 @@ export const EXCLUDED: CoverageRule[] = [
        * submitting a pack. Three areas, one rule: an agent may prepare, a
        * person decides.
        */
-      "#441 — an agent that can grant access can widen its own blast radius: scope is what a token MAY do, grants are what it may do it TO, and letting one edit the other removes the distinction (ADR-0010). Reading membership IS reachable (list_members); changing it is a human act.",
+      "#441 — an agent that can grant access can widen its own blast radius: scope is what a token MAY do, grants are what it may do it TO, and letting one edit the other removes the distinction (ADR-0010). Reading membership IS reachable (list_members); changing it is a human act. Ticket #1428 reopened this for TEAMS only, on Ievgen's decision (ticket #1021): an admin-scoped token can create a team, change its members and share a space or database with it (update_team, share_with_team). Personal grants, invites and workspace members stay human-only here. The API still demands an admin and an admin-scoped token on every one of those routes, which an agent's per-run credential never holds.",
+  },
+  {
+    match: 'PUT /api/v1/workspaces/{ws}/teams/{team}/members',
+    reason:
+      "ticket #1428 - replaces a team's whole member list. The capability is reachable: update_team adds and removes people one by one and reaches the same end state. A replace-whole write from an agent that read the list a moment ago would also remove anyone who joined in between, which is the overwrite risk the add/remove pair does not have.",
+  },
+  {
+    match: 'PUT /api/v1/workspaces/{ws}/teams/{team}/access',
+    reason:
+      "ticket #1428 - the bulk save behind a team's access page in the web app: it makes the team hold exactly the list it is sent and so removes every share the sender did not name. share_with_team does the same one space or database at a time (list_teams shows what the team holds now), without ever dropping a share the caller never read.",
+  },
+  {
+    match: 'PUT /api/v1/workspaces/{ws}/access/people/{user}',
+    reason:
+      "ticket #1428 - the bulk save behind a person's access page: their teams AND their personal grants, including a lower exception or No access. The teams half is reachable (update_team); the personal-grant half is the human-only line the grants rule below draws (ticket #441): a personal grant is what one person may reach, and an agent editing it widens its own blast radius without a gate seeing it. get_effective_access reads the result.",
   },
   {
     match: 'POST /api/v1/workspaces/{ws}/packs/submissions',
@@ -310,21 +327,6 @@ export const EXCLUDED: CoverageRule[] = [
  * this file avoids becoming a list of things that used to be true.
  */
 export const DEFERRED: CoverageRule[] = [
-  {
-    // Ticket #1425 shipped the Teams API; the tools are ticket #1428. A real gap, not a decision: an agent acting for an admin SHOULD be able to
-    // create a team, put people in it, share a space with it and read a person's effective access. The tool-description budget
-    // (tool-description-budget.test.ts, 60,000 characters) is exactly full, so #1428 frees the headroom or reworks the cap when it adds them.
-    match: /\/workspaces\/\{ws\}\/(teams|access\/matrix|access\/people)/,
-    reason:
-      "ticket #1428 (a real gap: the Teams API of ticket #1425 - teams, team membership, sharing a space or database with a team, the access matrix and a person's effective access - has no MCP tool yet). The tools ship in #1428 with their descriptions; none is added here because the listed-description budget is exactly full. Reads by every EXISTING tool already respect team grants, because a team grant is read by the one access resolver every tool goes through (test/teams-access.test.ts proves list_records and search through the real MCP server).",
-  },
-  {
-    // Ticket #1425 - editing a pending invite's teams and grants. Same ticket, same reason as the rule above.
-    match: 'PATCH /api/v1/workspaces/{ws}/invites/{invite}',
-    reason:
-      "ticket #1428 (a real gap, same as the Teams routes above): editing a PENDING invite's teams and grants (the exceptions ride in the grants) has no MCP tool yet; inviting itself is reachable. The listed-description budget is exactly full, so the tool ships in #1428.",
-  },
-
   {
     match: 'POST /api/v1/workspaces/{ws}/databases/{db}/publishing/disable',
     reason:
