@@ -8,13 +8,14 @@ import {
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { accessGrants, databases, memberships, records, spaces, views } from '../db/schema';
+import { accessGrants, databases, memberships, records, spaces, teamMembers, teams, views } from '../db/schema';
 import { notDeleted } from '../db/soft-delete';
 import type { Membership } from '../workspaces/workspace-access.guard';
 import { BOUNDARY_REFUSAL } from './resource-scope';
 import { READ_ONLY_SYSTEM_KEYS, READ_ONLY_SYSTEM_REFUSAL, READ_ONLY_SYSTEM_WRITERS } from '../common/system-databases';
 import type { SystemDatabaseKey } from '../common/system-databases';
 import { forgetForRequest, memoizeForRequest } from './request-memo';
+import { pickGrantRole } from './grant-resolution';
 
 /** Ticket #1173 — the one sentence every refusal to place a database in a personal space carries. */
 export const PERSONAL_SPACE_HOLDS_NO_DATABASES =
@@ -69,6 +70,8 @@ export interface GrantInput {
   /** #472 — third scope: one specific record. */
   record_id?: string;
   role: GrantRole;
+  /** Ticket #1425 — an explicit exception: this personal grant wins over the person's team grants on the same scope, even when lower. */
+  overrides_teams?: boolean;
 }
 
 /**
@@ -230,20 +233,46 @@ export class AccessService {
     grants?: Array<typeof accessGrants.$inferSelect>,
     closed?: Awaited<ReturnType<AccessService['closedResources']>>,
   ): Promise<EffectiveRole | null> {
-    if (membership.role === 'admin') return 'admin';
+    return (await this.explainHeld(membership, database, grants, closed)).role;
+  }
+
+  /**
+   * Ticket #1425 — the body of `resolveHeldRole`, returning WHY as well as what: `viaRole` when the caller's workspace role (admin, or
+   * a member on something not restricted) decided it, else the grant pick (a personal grant, an exception, or a team's). The
+   * effective-access endpoint calls THIS (never a copy of the arithmetic), so the level it shows is the level a request gets.
+   */
+  private async explainHeld(
+    membership: Membership,
+    database: { id: string; spaceId: string },
+    grants?: Array<typeof accessGrants.$inferSelect>,
+    closed?: Awaited<ReturnType<AccessService['closedResources']>>,
+  ): Promise<{ role: EffectiveRole | null; viaRole: boolean; pick: ReturnType<typeof pickGrantRole> }> {
+    const sticky0 = (c: typeof closed) => c?.databases.has(database.id) ?? false;
+    if (membership.role === 'admin') return { role: 'admin', viaRole: true, pick: null };
     const closedNow = closed === undefined ? await this.closedResources(membership) : closed;
+    const scope = { databaseId: database.id, spaceId: database.spaceId, sticky: sticky0(closedNow) };
     if (membership.role !== 'guest' && (!closedNow || (!closedNow.databases.has(database.id) && !closedNow.spaces.has(database.spaceId)))) {
-      return 'creator';
+      // Open to a member: the grants are not read at all (the workspace-with-no-restrictions fast path, query counts pinned by tests),
+      // unless the caller already holds them and wants the "also via" line.
+      return { role: 'creator', viaRole: true, pick: grants ? pickGrantRole(grants, scope) : null };
     }
-    const held = grants ?? (await this.guestGrants(membership));
-    const sticky = closedNow?.databases.has(database.id) ?? false;
-    let best: EffectiveRole | null = null;
-    for (const grant of held) {
-      if (grant.databaseId === database.id || (!sticky && grant.spaceId === database.spaceId)) {
-        if (!best || ACCESS_RANK[grant.role] > ACCESS_RANK[best]) best = grant.role;
-      }
-    }
-    return best;
+    // `held` is the person's own grants AND their teams' (see `grantsHeldBy`); the arithmetic (max, or an explicit exception that wins
+    // over teams) lives in ONE pure function (grant-resolution.ts).
+    const pick = pickGrantRole(grants ?? (await this.guestGrants(membership)), scope);
+    return { role: pick?.role ?? null, viaRole: false, pick };
+  }
+
+  /**
+   * Ticket #1425 — what a PERSON holds on one database and WHERE it comes from, for the effective-access endpoint and the matrix. Applies
+   * the read-only cap exactly as `resolveDatabaseRole` does. `grants` is the person's list from `grantsHeldBy` (loaded once by the caller).
+   */
+  async explainDatabaseAccess(
+    membership: Membership,
+    database: { id: string; spaceId: string },
+    grants: Array<typeof accessGrants.$inferSelect>,
+  ) {
+    const held = await this.explainHeld(membership, database, grants);
+    return { ...held, role: await this.capReadOnly(membership.workspaceId, database.id, held.role) };
   }
 
   /**
@@ -275,17 +304,72 @@ export class AccessService {
   }
 
   /**
+   * Ticket #1425 — EVERY grant a person holds in a workspace: the rows addressed to them AND the rows addressed to any team they are in.
+   * This is the single funnel the whole resolver reads (`guestGrants` below), so a team grant reaches every read path (REST, MCP, search,
+   * relation lookups, exports, automations, agent runs) by being a row in this list, not by a second check beside it.
+   *
+   * One query, however many teams the person is in. A workspace with no teams runs exactly the query it always ran (the sub-select
+   * is empty), so nothing about it changes. The team must belong to THIS workspace: a team id of another workspace can never match
+   * because the join pins `teams.workspace_id`.
+   */
+  async grantsHeldBy(workspaceId: string, userId: string): Promise<Array<typeof accessGrants.$inferSelect>> {
+    return this.db.query.accessGrants.findMany({
+      where: and(
+        eq(accessGrants.workspaceId, workspaceId),
+        or(
+          eq(accessGrants.userId, userId),
+          inArray(
+            accessGrants.teamId,
+            this.db
+              .select({ id: teamMembers.teamId })
+              .from(teamMembers)
+              .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+              .where(and(eq(teamMembers.userId, userId), eq(teams.workspaceId, workspaceId))),
+          ),
+        ),
+      ),
+    });
+  }
+
+  /** Ticket #1425 — the grants a caller holds, the same list every resolver reads (memoised per request). For the effective-access explanation. */
+  heldGrants(membership: Membership): Promise<Array<typeof accessGrants.$inferSelect>> {
+    return this.guestGrants(membership);
+  }
+
+  /** Ticket #1425 — every team named must belong to THIS workspace (422 otherwise): a team id of another workspace is never stored or applied. */
+  async assertTeams(workspaceId: string, teamIds: string[]): Promise<void> {
+    const unique = [...new Set(teamIds)];
+    if (unique.length === 0) return;
+    const rows = await this.db.query.teams.findMany({ where: and(eq(teams.workspaceId, workspaceId), inArray(teams.id, unique)), columns: { id: true } });
+    if (rows.length !== unique.length) throw new UnprocessableEntityException('Every team must belong to this workspace');
+  }
+
+  /** Ticket #1425 — put a person into teams (an invite being accepted). A team deleted since the invite was written is skipped: never a failed accept. */
+  async joinTeams(workspaceId: string, userId: string, teamIds: string[]): Promise<void> {
+    if (teamIds.length === 0) return;
+    const live = await this.db.query.teams.findMany({ where: and(eq(teams.workspaceId, workspaceId), inArray(teams.id, teamIds)), columns: { id: true } });
+    if (live.length === 0) return;
+    forgetForRequest('grants:');
+    await this.db.insert(teamMembers).values(live.map((t) => ({ teamId: t.id, userId }))).onConflictDoNothing();
+  }
+
+  /** Ticket #1425 — the ids of the teams a person is in, in this workspace. */
+  async teamIdsOf(workspaceId: string, userId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: teamMembers.teamId })
+      .from(teamMembers)
+      .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+      .where(and(eq(teamMembers.userId, userId), eq(teams.workspaceId, workspaceId)));
+    return rows.map((r) => r.id);
+  }
+
+  /**
    * A guest's own grants, MINUS any placed on a system database or on one of its records (ticket #1331): a guest never reaches the
    * member directory or the agent pack, so a grant that names one has no effect. Space grants stay: `closedResources` keeps a system
    * database closed to a space grant, exactly as a restricted database is (sticky).
    */
   private async realGuestGrants(membership: Membership) {
-    const grants = await this.db.query.accessGrants.findMany({
-      where: and(
-        eq(accessGrants.workspaceId, membership.workspaceId),
-        eq(accessGrants.userId, membership.userId),
-      ),
-    });
+    const grants = await this.grantsHeldBy(membership.workspaceId, membership.userId);
     const system = new Set(await this.systemDatabaseIds(membership.workspaceId));
     if (system.size === 0) return grants;
     const recordIds = grants.map((g) => g.recordId).filter((id): id is string => Boolean(id));
@@ -342,12 +426,8 @@ export class AccessService {
     ]);
     const visibleSpaces = spaceRows.filter((s) => this.canSeePersonal(membership, s));
     const ownerGrants = ceiling.realRole === 'guest' ? await this.realGuestGrants(membership) : [];
-    const rank = (r: GrantRole | null) => (r ? ACCESS_RANK[r] : -1);
-    const bestOf = (matches: (g: (typeof ownerGrants)[number]) => boolean): GrantRole | null => {
-      let best: GrantRole | null = null;
-      for (const g of ownerGrants) if (matches(g) && rank(g.role) > rank(best)) best = g.role;
-      return best;
-    };
+    // Ticket #1425 — a guest owner's reach goes through the same pure rule the owner's own requests do (teams count, an exception wins).
+    const bestOf = (scope: { databaseId?: string; spaceId: string; sticky?: boolean }): GrantRole | null => pickGrantRole(ownerGrants, scope)?.role ?? null;
     // #943 — a MEMBER owner's ceiling is what that member can really reach, capped at creator: a member holds 'creator' on
     // everything that is not restricted and only their grant on what is. Resolved against the owner as a plain member (not the
     // bound, downgraded view of them), so a token bound to a restricted entry its owner cannot read gets NOTHING for it.
@@ -359,6 +439,8 @@ export class AccessService {
         id: `bound:${scope.spaceId ?? scope.databaseId}`,
         workspaceId: membership.workspaceId,
         userId: membership.userId,
+        teamId: null,
+        overridesTeams: false,
         spaceId: scope.spaceId ?? null,
         databaseId: scope.databaseId ?? null,
         recordId: null,
@@ -371,7 +453,7 @@ export class AccessService {
     for (const space of visibleSpaces) {
       const role =
         ceiling.realRole === 'guest'
-          ? bestOf((g) => g.spaceId === space.id)
+          ? bestOf({ spaceId: space.id })
           : ceiling.realRole === 'admin'
             ? 'creator'
             : cap(await this.effectiveForSpace(realMember, space.id));
@@ -399,7 +481,7 @@ export class AccessService {
       if (covered.has(database.id)) continue;
       const role =
         ceiling.realRole === 'guest'
-          ? bestOf((g) => g.databaseId === database.id)
+          ? bestOf({ databaseId: database.id, spaceId: database.spaceId, sticky: true })
           : ceiling.realRole === 'admin'
             ? 'creator'
             : cap(await this.resolveDatabaseRole(realMember, database));
@@ -408,7 +490,7 @@ export class AccessService {
     for (const database of databaseRows.filter(bindable)) {
       const role =
         ceiling.realRole === 'guest'
-          ? bestOf((g) => g.databaseId === database.id || g.spaceId === database.spaceId)
+          ? bestOf({ databaseId: database.id, spaceId: database.spaceId })
           : ceiling.realRole === 'admin'
             ? 'creator'
             : cap(await this.resolveDatabaseRole(realMember, database));
@@ -640,6 +722,15 @@ export class AccessService {
    * ADR-0009), guest → their grant on this space.
    */
   async effectiveForSpace(membership: Membership, spaceId: string): Promise<EffectiveRole | null> {
+    return (await this.explainSpaceAccess(membership, spaceId)).role;
+  }
+
+  /** Ticket #1425 — `effectiveForSpace` with its reason (see `explainHeld`); the one body both use. `grants` defaults to the caller's. */
+  async explainSpaceAccess(
+    membership: Membership,
+    spaceId: string,
+    grantsIn?: Array<typeof accessGrants.$inferSelect>,
+  ): Promise<{ role: EffectiveRole | null; viaRole: boolean; pick: ReturnType<typeof pickGrantRole> }> {
     // #291: check PERSONAL first. This used to return admin/creator without looking
     // at the space at all, which made every personal space readable by every member
     // and admin by construction.
@@ -647,20 +738,16 @@ export class AccessService {
       where: and(eq(spaces.id, spaceId), notDeleted(spaces.deletedAt)),
       columns: { personal: true, ownerUserId: true },
     });
-    if (space && !this.canSeePersonal(membership, space)) return null;
-    if (membership.role === 'admin') return 'admin';
+    if (space && !this.canSeePersonal(membership, space)) return { role: null, viaRole: false, pick: null };
+    if (membership.role === 'admin') return { role: 'admin', viaRole: true, pick: null };
     if (membership.role !== 'guest') {
       const closed = await this.closedResources(membership);
-      if (!closed?.spaces.has(spaceId)) return 'creator'; // ADR-0018: only a RESTRICTED space is closed to a member
+      // ADR-0018: only a RESTRICTED space is closed to a member; an open one is read without touching the grants table.
+      if (!closed?.spaces.has(spaceId)) return { role: 'creator', viaRole: true, pick: grantsIn ? pickGrantRole(grantsIn, { spaceId }) : null };
     }
-    const grants = await this.guestGrants(membership);
-    let best: EffectiveRole | null = null;
-    for (const grant of grants) {
-      if (grant.spaceId === spaceId && (!best || ACCESS_RANK[grant.role] > ACCESS_RANK[best])) {
-        best = grant.role;
-      }
-    }
-    return best;
+    // Ticket #1425 — same pure rule as a database (a team grant on the space counts, an exception wins over teams).
+    const pick = pickGrantRole(grantsIn ?? (await this.guestGrants(membership)), { spaceId });
+    return { role: pick?.role ?? null, viaRole: false, pick };
   }
 
   /**
@@ -906,6 +993,11 @@ export class AccessService {
 
   // --- Grants management (admin) ---
 
+  /** Ticket #1425 — the scope check a grant runs, for an invite edited while pending (404 for a missing space/database/record, 422 for a malformed scope). */
+  async assertGrantScopes(workspaceId: string, grants: GrantInput[]): Promise<void> {
+    for (const g of grants) await this.validateScope(workspaceId, g);
+  }
+
   private async validateScope(workspaceId: string, input: GrantInput) {
     const scopeCount = [input.space_id, input.database_id, input.record_id].filter(Boolean).length;
     if (scopeCount !== 1) {
@@ -947,20 +1039,24 @@ export class AccessService {
     }
   }
 
-  async listGrants(workspaceId: string, userId?: string) {
+  async listGrants(workspaceId: string, filter: { userId?: string; teamId?: string } = {}) {
     const rows = await this.db.query.accessGrants.findMany({
-      where: userId
-        ? and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.userId, userId))
-        : eq(accessGrants.workspaceId, workspaceId),
+      where: and(
+        eq(accessGrants.workspaceId, workspaceId),
+        filter.userId ? eq(accessGrants.userId, filter.userId) : undefined,
+        filter.teamId ? eq(accessGrants.teamId, filter.teamId) : undefined,
+      ),
     });
     return {
       data: rows.map((g) => ({
         id: g.id,
         user_id: g.userId,
+        team_id: g.teamId,
         space_id: g.spaceId,
         database_id: g.databaseId,
         record_id: g.recordId,
         role: g.role,
+        overrides_teams: g.overridesTeams,
       })),
     };
   }
@@ -979,6 +1075,10 @@ export class AccessService {
     // rather than opening a surface nobody designed.
     if (input.record_id && target.role !== 'guest') {
       throw new UnprocessableEntityException('Record-scoped access is for guests; members get space and database access');
+    }
+    // Ticket #1425 — an exception is about a space or a database; a record grant has no team grants to override.
+    if (input.overrides_teams && input.record_id) {
+      throw new UnprocessableEntityException('An exception that overrides teams applies to a space or a database, not a single record');
     }
 
     /**
@@ -1007,12 +1107,14 @@ export class AccessService {
         databaseId: input.database_id,
         recordId: input.record_id,
         role: input.role,
+        overridesTeams: input.overrides_teams ?? false,
         createdBy,
       })
       .onConflictDoUpdate({
         target: upsertTarget,
         targetWhere: upsertTargetWhere,
-        set: { role: input.role, updatedAt: new Date() },
+        // Re-granting without the flag clears it: the new request is the whole truth about this (person, scope) pair.
+        set: { role: input.role, overridesTeams: input.overrides_teams ?? false, updatedAt: new Date() },
       })
       .returning();
     return row!;
@@ -1041,16 +1143,12 @@ export class AccessService {
       : grant.databaseId
         ? eq(accessGrants.databaseId, grant.databaseId)
         : eq(accessGrants.recordId, grant.recordId!);
+    // Ticket #1425 — the subject is a person XOR a team; revoke removes every row of THAT subject on the scope.
+    const sameSubject = grant.teamId ? eq(accessGrants.teamId, grant.teamId) : eq(accessGrants.userId, grant.userId!);
     forgetForRequest('grants:');
     const gone = await this.db
       .delete(accessGrants)
-      .where(
-        and(
-          eq(accessGrants.workspaceId, workspaceId),
-          eq(accessGrants.userId, grant.userId),
-          sameScope,
-        ),
-      )
+      .where(and(eq(accessGrants.workspaceId, workspaceId), sameSubject, sameScope))
       .returning({ id: accessGrants.id });
     return { deleted: true, removed: gone.length };
   }

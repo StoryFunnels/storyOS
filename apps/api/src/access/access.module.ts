@@ -5,6 +5,8 @@ import { MentionNarrowingService } from './mention-narrowing.service';
 import { MentionNarrowingInterceptor } from './mention-narrowing.interceptor';
 import { RequestMemoInterceptor } from './request-memo';
 import { GrantsController } from './grants.controller';
+import { TeamsController } from './teams.controller';
+import { TeamsService } from './teams.service';
 
 /**
  * Deliberately not importing WorkspacesModule: GrantsController uses
@@ -16,7 +18,7 @@ import { GrantsController } from './grants.controller';
  */
 @Global()
 @Module({
-  controllers: [GrantsController],
+  controllers: [GrantsController, TeamsController],
   // Registration order is NOT load-bearing, and measured so (swapping the two lines leaves every
   // test green): the request memo's store (#861) rides the async context of the handler's own
   // promise chain, so the mention narrowing (#857) sees it whichever interceptor is outer. What IS
@@ -25,10 +27,11 @@ import { GrantsController } from './grants.controller';
   // narrowing starts doing its own grant read.
   providers: [
     AccessService,
+    TeamsService,
     MentionNarrowingService,
     { provide: APP_INTERCEPTOR, useClass: RequestMemoInterceptor },
     { provide: APP_INTERCEPTOR, useClass: MentionNarrowingInterceptor },
   ],
-  exports: [AccessService, MentionNarrowingService],
+  exports: [AccessService, TeamsService, MentionNarrowingService],
 })
 export class AccessModule {}
