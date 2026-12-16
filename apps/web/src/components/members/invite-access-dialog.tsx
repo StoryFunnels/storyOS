@@ -54,7 +54,11 @@ function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; emai
   const rowsByTeam = new Map(teams.data.map((t, i) => [t.id, teamRows[i]!.data!] as const));
   const allRows: AccessRow[] = [...rowsByTeam.values()][0] ?? [];
   const gives = (key: string): GrantRole | null => {
-    const levels = curTeams.flatMap((t) => rowsByTeam.get(t)?.find((r) => r.key === key)?.level ?? []);
+    // An OPEN space is everyone's already (source 'everyone'), not something the team gives: leaving it out keeps the line true.
+    const levels = curTeams.flatMap((t) => {
+      const r = rowsByTeam.get(t)?.find((x) => x.key === key);
+      return r && r.source !== 'everyone' && r.level ? [r.level] : [];
+    });
     return levels.length ? levels.reduce((a, b) => (GRANT_ROLE_ORDER.indexOf(a) >= GRANT_ROLE_ORDER.indexOf(b) ? a : b)) : null;
   };
   const givenText = curTeams.length === 0 ? '' : allRows.filter((r) => r.kind === 'space' && gives(r.key)).map((r) => `${r.name} · ${levelWord(gives(r.key))}`).join(', ');
