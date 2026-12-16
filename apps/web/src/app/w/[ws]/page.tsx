@@ -31,9 +31,9 @@ export default function WorkspaceHome() {
   const spaces = useSpaces(ws);
   const databases = useDatabases(ws);
 
-  const settings = (workspace.data as unknown as { settings?: { sample_record_ids?: string[] } })
-    ?.settings;
-  const sampleCount = settings?.sample_record_ids?.length ?? 0;
+  // Ticket #1446: the count, not the ids (the ids are the admin view's). A guest is given neither, and cannot remove them (the route
+  // is member-and-up), so a guest sees no bar instead of a button that would only fail.
+  const sampleCount = workspace.data?.settings?.sample_record_count ?? 0;
 
   const removeSamples = useMutation({
     mutationFn: async () => {

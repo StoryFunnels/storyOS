@@ -1,19 +1,18 @@
-import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { normalizeDescription } from '@storyos/schemas';
 import type { WorkspaceBranding } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { memberships, spaces, workspaces } from '../db/schema';
-import { redactSecrets } from '../common/redact-secrets';
 import { EntitlementsService } from '../billing/entitlements.service';
 import { MembershipEventsService } from '../events/membership-events.service';
 import { WorkspaceEventsService } from '../events/workspace-events.service';
+import type { Membership } from './workspace-access.guard';
+import { workspaceView } from './workspace-view';
 
-/** Strip integration secrets from `settings` before a workspace leaves the API (MN-144). */
-function serialize<T extends { settings?: unknown }>(w: T): T {
-  return { ...w, settings: redactSecrets(w.settings ?? {}) };
-}
+// Ticket #1446: a workspace leaves this service only as `workspaceView(row, role)` - an allowlisted view per role, with secrets
+// redacted in the admin one (MN-144). The raw row, `settings` bag and internal columns included, is never returned to a caller.
 
 @Injectable()
 export class WorkspacesService {
@@ -72,7 +71,7 @@ export class WorkspacesService {
     // creation, which is the source of truth the projection catches up to.
     this.membershipEvents.emit({ type: 'membership_changed', workspaceId: ws.id, userId });
 
-    return serialize(ws);
+    return workspaceView(ws, 'admin');
   }
 
   /**
@@ -85,8 +84,13 @@ export class WorkspacesService {
    * memberships. The clamp intersects with real memberships, so it never widens
    * access — a token whose workspace the user isn't (or is no longer) a member
    * of yields [].
+   *
+   * Ticket #1446: each workspace is answered with the VIEW of the caller's role in it (see workspace-view.ts), never the row.
+   * `boundToResources` is for a token bound to particular spaces or databases: such a credential is a guest wherever it goes
+   * (WorkspaceAccessGuard downgrades it the same way for `:ws` routes), so it is shown the guest view whatever role its owner
+   * holds. The `role` it is told is still the person's real one, as before.
    */
-  async listForUser(userId: string, scopeWorkspaceId?: string) {
+  async listForUser(userId: string, scopeWorkspaceId?: string, opts: { boundToResources?: boolean } = {}) {
     const mine = await this.db.query.memberships.findMany({
       where: and(eq(memberships.userId, userId), eq(memberships.status, 'active')),
     });
@@ -101,7 +105,20 @@ export class WorkspacesService {
       ),
     });
     const roleByWs = new Map(scoped.map((m) => [m.workspaceId, m.role]));
-    return wss.map((w) => ({ ...serialize(w), role: roleByWs.get(w.id) }));
+    return wss.map((w) => {
+      const role = roleByWs.get(w.id)!;
+      return workspaceView(w, opts.boundToResources ? 'guest' : role, role);
+    });
+  }
+
+  /**
+   * Ticket #1446 - `GET /workspaces/:ws`: the one workspace the guard resolved, in the view of the caller's role HERE. A bound
+   * token's membership already arrives downgraded to guest, with its owner's real role kept in `bound.realRole`.
+   */
+  async getForMembership(membership: Membership) {
+    const row = await this.db.query.workspaces.findFirst({ where: eq(workspaces.id, membership.workspaceId) });
+    if (!row) throw new NotFoundException('Workspace not found');
+    return workspaceView(row, membership.role, membership.bound?.realRole ?? membership.role);
   }
 
   async update(
@@ -157,7 +174,8 @@ export class WorkspacesService {
       .returning();
     // Ticket #1421 — after the write: the Time off projection reads the switch back, so it must already be stored.
     if (time_off !== undefined) this.workspaceEvents.emit({ type: 'time_off_switched', workspaceId: id });
-    return serialize(ws!);
+    // Only an admin reaches PATCH (`@MinRole('admin')`), so the answer is the admin view: the same shape GET gives that admin.
+    return workspaceView(ws!, 'admin');
   }
 
   /** #1180 — the workspace's default model for agents on a Runner, or null (= pass nothing: the customer's own tool default). */

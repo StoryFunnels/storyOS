@@ -113,7 +113,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List workspaces I belong to */
+        /** List workspaces I belong to; each is answered in the view of my role there (guest, member or admin) */
         get: operations["WorkspacesController_list"];
         put?: never;
         /** Create a workspace (creator becomes admin). With invite_token the invite is accepted instead and NO workspace is created: the response is the workspace joined, with joined_via_invite true. A token that cannot be accepted refuses and creates nothing. */
@@ -148,14 +148,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Workspace details */
+        /** Workspace details, in the view of my role here: a guest sees identity and branding, a member adds what members use, an admin sees every setting (secrets redacted) */
         get: operations["WorkspaceController_get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Update workspace (admin) */
+        /** Update workspace (admin); answers with the admin view */
         patch: operations["WorkspaceController_update"];
         trace?: never;
     };
@@ -5841,6 +5841,62 @@ export interface components {
             /** Format: uuid */
             workspace_id?: string;
         };
+        WorkspaceAdminViewDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            /** @enum {string} */
+            role: "admin" | "member" | "guest";
+            description: string | null;
+            settings: {
+                branding: {
+                    logo_url: string | null;
+                    accent_color: string | null;
+                };
+                time_off: boolean;
+                default_agent_model: string | null;
+                sample_record_count: number;
+                agents_may_publish_skills?: boolean;
+                private_attachments?: boolean;
+            } & {
+                [key: string]: unknown;
+            };
+            createdAt: string;
+            updatedAt: string;
+        };
+        WorkspaceMemberViewDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            /** @enum {string} */
+            role: "admin" | "member" | "guest";
+            description: string | null;
+            settings: {
+                branding: {
+                    logo_url: string | null;
+                    accent_color: string | null;
+                };
+                time_off: boolean;
+                default_agent_model: string | null;
+                sample_record_count: number;
+            };
+        };
+        WorkspaceGuestViewDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            /** @enum {string} */
+            role: "admin" | "member" | "guest";
+            settings: {
+                branding: {
+                    logo_url: string | null;
+                    accent_color: string | null;
+                };
+            };
+        };
         CreateWorkspaceDto: {
             name?: string;
             description?: string;
@@ -8697,7 +8753,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": (components["schemas"]["WorkspaceAdminViewDto"] | components["schemas"]["WorkspaceMemberViewDto"] | components["schemas"]["WorkspaceGuestViewDto"])[];
+                };
             };
         };
     };
@@ -8756,7 +8814,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WorkspaceAdminViewDto"] | components["schemas"]["WorkspaceMemberViewDto"] | components["schemas"]["WorkspaceGuestViewDto"];
+                };
             };
         };
     };
@@ -8777,7 +8837,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WorkspaceAdminViewDto"];
+                };
             };
         };
     };

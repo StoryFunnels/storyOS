@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ResourceScopable } from '../access/resource-scope';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiExtraModels, ApiOkResponse, ApiOperation, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { AuthGuard } from '../auth/auth.guard';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { MinRole, WorkspaceAccessGuard } from './workspace-access.guard';
@@ -27,6 +27,9 @@ import {
   UpdateSpaceDto,
   DeleteSpaceDto,
   UpdateWorkspaceDto,
+  WorkspaceAdminViewDto,
+  WorkspaceGuestViewDto,
+  WorkspaceMemberViewDto,
 } from './dto';
 import { AccessService } from '../access/access.service';
 import { InvitesService } from './invites.service';
@@ -34,8 +37,18 @@ import { MembersService } from './members.service';
 import { SpacesService } from './spaces.service';
 import { WorkspacesService } from './workspaces.service';
 
+/** Ticket #1446 - one of the three role views; which one is decided by the caller's role (see workspace-view.ts). */
+const ROLE_VIEWS = {
+  oneOf: [
+    { $ref: getSchemaPath(WorkspaceAdminViewDto) },
+    { $ref: getSchemaPath(WorkspaceMemberViewDto) },
+    { $ref: getSchemaPath(WorkspaceGuestViewDto) },
+  ],
+};
+
 @ApiTags('workspaces')
 @ApiBearerAuth()
+@ApiExtraModels(WorkspaceAdminViewDto, WorkspaceMemberViewDto, WorkspaceGuestViewDto)
 @Controller('workspaces')
 @UseGuards(AuthGuard)
 export class WorkspacesController {
@@ -48,7 +61,8 @@ export class WorkspacesController {
   // workspace above, and a bound token must still be able to do it.
   @ResourceScopable()
   @Get()
-  @ApiOperation({ summary: 'List workspaces I belong to' })
+  @ApiOperation({ summary: 'List workspaces I belong to; each is answered in the view of my role there (guest, member or admin)' })
+  @ApiOkResponse({ schema: { type: 'array', items: ROLE_VIEWS } })
   list(@Req() req: AuthedRequest) {
     // #332: a workspace-scoped PAT (`via: 'token'`) can only address the
     // workspace it was minted for, so discovery must not list any other — a
@@ -57,7 +71,9 @@ export class WorkspacesController {
     // already enforces for `:ws` routes.
     // #1030: an OAuth connection is approved for ONE workspace, so discovery clamps for it exactly as for a PAT.
     const scope = req.auth.via === 'token' || req.auth.via === 'oauth' ? req.auth.workspaceId : undefined;
-    return this.workspaces.listForUser(req.user.id, scope);
+    // Ticket #1446: each workspace is answered in the view of the caller's role in it, never the whole row. A token bound to
+    // particular spaces or databases is a guest here (it is on every `:ws` route), so it is shown the guest view.
+    return this.workspaces.listForUser(req.user.id, scope, { boundToResources: Boolean(req.auth.resourceScope) });
   }
 
   @SessionOnly() // #1049: account-level, no :ws, so no workspace binding applies: a person only
@@ -85,6 +101,7 @@ export class WorkspacesController {
 
 @ApiTags('workspaces')
 @ApiBearerAuth()
+@ApiExtraModels(WorkspaceAdminViewDto, WorkspaceMemberViewDto, WorkspaceGuestViewDto)
 @Controller('workspaces/:ws')
 @UseGuards(AuthGuard, WorkspaceAccessGuard)
 export class WorkspaceController {
@@ -97,16 +114,17 @@ export class WorkspaceController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Workspace details' })
+  @ApiOperation({ summary: 'Workspace details, in the view of my role here: a guest sees identity and branding, a member adds what members use, an admin sees every setting (secrets redacted)' })
+  @ApiOkResponse({ schema: ROLE_VIEWS })
   get(@Req() req: WorkspaceRequest) {
-    return this.workspaces
-      .listForUser(req.user.id)
-      .then((all) => all.find((w) => w.id === req.membership.workspaceId));
+    // Ticket #1446: the view of the caller's role in THIS workspace (guest, member or admin), never the whole row.
+    return this.workspaces.getForMembership(req.membership);
   }
 
   @Patch()
   @MinRole('admin')
-  @ApiOperation({ summary: 'Update workspace (admin)' })
+  @ApiOperation({ summary: 'Update workspace (admin); answers with the admin view' })
+  @ApiOkResponse({ type: WorkspaceAdminViewDto })
   update(@Req() req: WorkspaceRequest, @Body() body: UpdateWorkspaceDto) {
     // #848/#867 — the switch for whether agents may publish skills to the workspace is a HUMAN
     // decision (ADR-0010: an agent never decides for a human). It is ON by default; this keeps an
