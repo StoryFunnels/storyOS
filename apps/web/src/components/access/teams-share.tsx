@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Lock, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/api';
@@ -73,7 +74,7 @@ export function TeamsShareBody({ ws, spaceId, spaceName }: { ws: string; spaceId
                 <li key={person.id} className="flex min-h-11 flex-wrap items-center gap-2.5 px-3.5 py-2">
                   <Avatar userId={person.id} name={person.name} size={24} />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-body font-semibold text-ink">{person.name}{person.role === 'guest' && <span className="font-normal text-muted"> · guest</span>}</span>
+                    <span className="block text-body font-semibold text-ink"><Link href={`/w/${ws}/settings/members/${person.id}`} className="underline-offset-2 hover:underline">{person.name}</Link>{person.role === 'guest' && <span className="font-normal text-muted"> · guest</span>}</span>
                     <span className="block text-label text-muted">{teamNames.length === 0 ? 'No team' : `${teamNames.join(', ')}${teamHasAccess ? '' : ' · team has no access'}`}</span>
                   </span>
                   {overridesTeams && <span className="shrink-0 rounded-full bg-warning/15 px-[7px] py-px text-[11px] text-warning-text">Exception</span>}
