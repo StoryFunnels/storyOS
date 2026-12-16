@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import { entityGateView } from '@/components/quill/entity-gate';
 import { combineEntityStates, entityState } from '@/lib/entity-state';
 import { Avatar } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
 import { SettingsBox, SettingsPageBody } from '@/components/settings/settings-chrome';
 import { AccessTree } from '@/components/access/access-tree';
 import { SaveBar } from '@/components/access/save-bar';
