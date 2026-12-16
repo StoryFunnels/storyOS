@@ -46,7 +46,7 @@ export interface InviteDraft {
 
 const PEOPLE: PersonSummary[] = [
   { id: 'maya', name: 'Maya Chen', email: 'maya.chen@pinewood.example', role: 'admin', teamIds: ['studio'] },
-  { id: 'dana', name: 'Dana Okafor', email: 'dana.okafor@pinewood.example', role: 'admin', teamIds: ['cs'] },
+  { id: 'dana', name: 'Dana Okafor', email: 'dana.okafor@pinewood.example', role: 'admin', teamIds: ['studio', 'cs'] },
   { id: 'omar', name: 'Omar Haddad', email: 'omar.haddad@pinewood.example', role: 'member', teamIds: ['studio', 'cs'] },
   { id: 'leah', name: 'Leah Brandt', email: 'leah.brandt@pinewood.example', role: 'member', teamIds: ['studio'] },
   { id: 'jonah', name: 'Jonah Whitfield', email: 'jonah.whitfield@pinewood.example', role: 'member', teamIds: ['cs'] },
@@ -60,9 +60,10 @@ const SPACES: SpaceShape[] = [
   { id: 'hiring', name: 'Hiring', everyone: 'viewer', databases: [{ id: 'candidates', name: 'Candidates' }] },
 ];
 const k = rowKey;
+const seenSpaces = new Set<string>();
 const store: Store = {
   teams: [
-    { id: 'studio', name: 'Studio', color: '#3d5296', memberIds: ['maya', 'omar', 'leah'] },
+    { id: 'studio', name: 'Studio', color: '#3d5296', memberIds: ['maya', 'dana', 'omar', 'leah'] },
     { id: 'cs', name: 'Client services', color: '#2d7a4f', memberIds: ['dana', 'omar', 'jonah'] },
     { id: 'fin', name: 'Finance', color: '#c9701f', memberIds: [] },
   ],
@@ -180,6 +181,10 @@ export const teamsApi = {
   /** The Share dialog's state for ONE space: who has it through a team, and which people hold an exception. Keyed by any space id (a real one has no entries until someone shares it). */
   shareState: (spaceId: string) => {
     const key = k('space', spaceId);
+    // What the server does when a space is created (ticket #1021, decision 2): the creator's team gets it at Can edit and nobody else does.
+    // The stub imitates that once per space it has never seen, so a real space in the sandbox opens the way a new one will.
+    if (!seenSpaces.has(spaceId) && !store.teams.some((t) => store.teamLevels[t.id]?.[key])) store.teamLevels['studio']![key] = 'editor';
+    seenSpaces.add(spaceId);
     return wait({
       teams: store.teams.flatMap((t) => (store.teamLevels[t.id]?.[key] ? [{ team: t, level: store.teamLevels[t.id]![key]! }] : [])),
       people: store.people.flatMap((p) =>

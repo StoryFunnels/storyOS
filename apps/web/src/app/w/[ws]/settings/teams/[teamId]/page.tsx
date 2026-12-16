@@ -3,12 +3,12 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { entityGateView } from '@/components/quill/entity-gate';
 import { combineEntityStates, entityState } from '@/lib/entity-state';
 import { Avatar } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SettingsBox, SettingsPageBody } from '@/components/settings/settings-chrome';
 import { AccessTree } from '@/components/access/access-tree';
 import { SaveBar } from '@/components/access/save-bar';
@@ -25,6 +25,7 @@ export default function TeamPage() {
   const people = usePeople(ws);
   const rows = useTeamRows(ws, teamId);
   const [draft, setDraft] = useState<AccessDraft>(new Map());
+  const [adding, setAdding] = useState(false);
   const save = useTeamsMutation(ws, (changes: ReturnType<typeof pendingChanges>) => teamsApi.saveTeam(teamId, changes));
   const members = useTeamsMutation(ws, (ids: string[]) => teamsApi.setTeamMembers(teamId, ids));
 
@@ -79,11 +80,17 @@ export default function TeamPage() {
             );
           })}
           {addable.length > 0 && (
-            <li className="flex min-h-11 flex-wrap items-center gap-1.5 px-3.5 py-2">
-              <span className="text-body font-semibold text-primary-text">＋ Add people</span>
-              {addable.map((p) => (
-                <Button key={p.id} variant="secondary" onClick={() => members.mutate([...team.memberIds, p.id])}>{p.name}</Button>
-              ))}
+            <li className="px-3.5 py-2">
+              <Popover modal open={adding} onOpenChange={setAdding}>
+                <PopoverTrigger asChild>
+                  <button type="button" className="inline-flex items-center gap-1 text-body font-semibold text-primary-text"><Plus className="h-3.5 w-3.5" aria-hidden />Add people</button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-56 p-1">
+                  {addable.map((p) => (
+                    <button key={p.id} type="button" className="w-full rounded-[var(--radius-control)] px-2 py-1.5 text-left text-label text-ink hover:bg-hover" onClick={() => { setAdding(false); members.mutate([...team.memberIds, p.id]); }}>{p.name}</button>
+                  ))}
+                </PopoverContent>
+              </Popover>
             </li>
           )}
         </ul>

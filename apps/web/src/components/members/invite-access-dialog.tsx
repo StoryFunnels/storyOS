@@ -13,6 +13,7 @@ import { StubBanner } from '@/components/access/stub-banner';
 import { teamsApi, useInviteDraft, useTeams, useTeamsMutation } from '@/lib/teams-api';
 import type { GrantRole } from '@/lib/access-model';
 import { GRANT_ROLE_ORDER } from '@/lib/access-model';
+import { formatDate } from '@/lib/format';
 import { levelWord, nestRows } from '@/lib/teams-access-model';
 import type { AccessRow } from '@/lib/teams-access-model';
 
@@ -26,7 +27,7 @@ type Role = 'admin' | 'member' | 'guest';
  * API of ticket #1425 is stubbed it is derived here from each team's own rows; the real API should answer it (a rule worth one
  * place, the server's).
  */
-export function InviteAccessDialog({ ws, invite, open, onOpenChange, onRevoke }: { ws: string; invite: { id: string; email: string; role?: string }; open: boolean; onOpenChange: (o: boolean) => void; onRevoke: () => void }) {
+export function InviteAccessDialog({ ws, invite, open, onOpenChange, onRevoke }: { ws: string; invite: { id: string; email: string; role?: string; created_at?: string }; open: boolean; onOpenChange: (o: boolean) => void; onRevoke: () => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && <Body ws={ws} invite={invite} onRevoke={onRevoke} />}
@@ -34,7 +35,7 @@ export function InviteAccessDialog({ ws, invite, open, onOpenChange, onRevoke }:
   );
 }
 
-function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; email: string; role?: string }; onRevoke: () => void }) {
+function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; email: string; role?: string; created_at?: string }; onRevoke: () => void }) {
   const saved = useInviteDraft(ws, invite.id);
   const teams = useTeams(ws);
   const teamRows = useQueries({ queries: (teams.data ?? []).map((t) => ({ queryKey: ['teams-access', ws, 'team', t.id], queryFn: () => teamsApi.teamRows(t.id) })) });
@@ -65,7 +66,7 @@ function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; emai
 
   return (
     <DialogContent title="Edit invite" className={sheet} unsaved={dirty}>
-      <p className="-mt-2 mb-3 text-label text-muted">{saved.data?.sentLabel ? `${saved.data.sentLabel} · ` : ''}nothing applies until they accept</p>
+      <p className="-mt-2 mb-3 text-label text-muted">{sentLabel(invite.created_at, saved.data?.sentLabel)}nothing applies until they accept</p>
       <StubBanner />
       <div className="mt-3 flex flex-col gap-3">
         <div>
@@ -101,10 +102,14 @@ function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; emai
                 return (
                   <li key={r.key} className="flex min-h-11 flex-wrap items-center gap-2.5 px-3.5 py-2">
                     <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden />
-                    <span className="min-w-0 flex-1 text-body"><b className="font-semibold text-ink">{r.name}</b> <span className="text-muted">{g ? `· team gives ${levelWord(g)}` : '· team gives no access'}</span></span>
+                    <span className="min-w-0 flex-1 text-body"><b className="font-semibold text-ink">{r.name}</b>{r.kind === 'database' && <span className="text-muted"> in {allRows.find((x) => x.kind === 'space' && x.id === r.spaceId)?.name}</span>} <span className="text-muted">{g ? `· team gives ${levelWord(g)}` : '· team gives no access'}</span></span>
                     <span className="shrink-0 rounded-full bg-warning/15 px-[7px] py-px text-[11px] text-warning-text">Exception</span>
-                    <LevelMenu level={curEx[r.key] ?? null} label={`${r.name} for ${invite.email}`} onChange={(l) => setExceptions({ ...curEx, [r.key]: l })} />
-                    <button type="button" aria-label={`Remove exception on ${r.name}`} className="rounded p-1 text-faint hover:bg-hover hover:text-ink" onClick={() => { const n = { ...curEx }; delete n[r.key]; setExceptions(n); }}><X className="h-4 w-4" aria-hidden /></button>
+                    <LevelMenu
+                      level={curEx[r.key] ?? null}
+                      label={`${r.name} for ${invite.email}`}
+                      onChange={(l) => setExceptions({ ...curEx, [r.key]: l })}
+                      onRemove={{ label: 'Remove exception', run: () => { const n = { ...curEx }; delete n[r.key]; setExceptions(n); } }}
+                    />
                   </li>
                 );
               })}
@@ -114,7 +119,7 @@ function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; emai
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <DialogClose asChild><Button type="button" variant="destructive" onClick={onRevoke}>Revoke invite</Button></DialogClose>
+        <DialogClose asChild><Button type="button" variant="ghost" className="text-error" onClick={onRevoke}>Revoke invite</Button></DialogClose>
         <span className="flex gap-2">
           <DialogClose asChild><Button type="button" variant="secondary">Cancel</Button></DialogClose>
           <Button
@@ -128,6 +133,12 @@ function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; emai
       </div>
     </DialogContent>
   );
+}
+
+/** "Sent 14 Dec · " from the invite's own date (the stub's label only when the real one is missing). */
+function sentLabel(createdAt: string | undefined, fallback: string | undefined): string {
+  if (createdAt) return `Sent ${formatDate(createdAt)} · `;
+  return fallback ? `${fallback} · ` : '';
 }
 
 function Picker({ label, items, onPick, plus }: { label: string; items: { id: string; name: string }[]; onPick: (id: string) => void; plus?: boolean }) {

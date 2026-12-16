@@ -71,10 +71,10 @@ export default function AccessMatrixPage() {
               <tr>
                 <th className="sticky left-0 z-10 border-b border-border-default bg-card px-3 py-2 text-left font-semibold text-ink-secondary">Space / database</th>
                 {columns.map((c) => (
-                  <th key={c.id} className={`border-b border-border-default bg-card px-2 py-2 align-bottom font-semibold ${c.kind === 'person' ? 'text-warning-text' : 'text-ink-secondary'}`}>
+                  <th key={c.id} className={`min-w-[110px] border-b border-border-default bg-card px-2 py-2 align-bottom font-semibold ${c.kind === 'person' ? 'text-warning-text' : 'text-ink-secondary'}`}>
                     <div className="flex flex-col items-center gap-1">
                       {c.kind === 'team' ? <span className="grid h-6 w-6 place-items-center rounded-[5px] text-[11px] font-bold text-white" style={{ background: c.color }}>{c.name.slice(0, 2)}</span> : <Avatar userId={c.id} name={c.name} size={24} />}
-                      {c.name.split(' ')[0]}
+                      <span className="max-w-[104px] text-center leading-tight">{c.kind === 'person' ? c.name.split(' ')[0] : c.name}</span>
                       {c.kind === 'person' && <span className="text-[10px] font-normal">exception</span>}
                     </div>
                   </th>
@@ -94,7 +94,7 @@ export default function AccessMatrixPage() {
                         {inherits ? (
                           <span className="italic text-faint">team</span>
                         ) : (
-                          <LevelMenu level={shownLevel(row, draft, c.rows)} label={`${r.name} for ${c.name}`} onChange={(l) => set(c, row.key, l)} sameAsSpace={r.kind === 'database' && c.kind === 'team' ? () => set(c, row.key, 'same') : undefined} />
+                          <LevelMenu variant="cell" level={shownLevel(row, draft, c.rows)} label={`${r.name} for ${c.name}`} onChange={(l) => set(c, row.key, l)} sameAsSpace={r.kind === 'database' && c.kind === 'team' ? () => set(c, row.key, 'same') : undefined} />
                         )}
                       </td>
                     );
@@ -106,8 +106,8 @@ export default function AccessMatrixPage() {
         </div>
       </SettingsBox>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-label text-muted">
-        <span><span className="text-faint">{levelWord(null)}</span> means no access</span>
-        <span><i>team</i> follows their teams here</span>
+        <span><span className="text-faint">—</span> no access</span>
+        <span><i>team</i> follows their teams here (none = no access)</span>
         <span className="text-warning-text">Orange columns are people with an exception</span>
       </p>
       <SaveBar count={total} summary={summary} saving={save.isPending} onDiscard={() => setDrafts({})} onSave={onSave} />
