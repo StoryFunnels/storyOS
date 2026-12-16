@@ -158,6 +158,8 @@ const CARRIER: Record<string, string> = {
   'w/[ws]/agents/[agent]': 'components/runners/agent-page.tsx',
   'w/[ws]/reviews/[owner]/[repo]/[number]': 'app/w/[ws]/reviews/[owner]/[repo]/[number]/page.tsx',
   'w/[ws]/settings/integrations/[provider]': 'app/w/[ws]/settings/integrations/[provider]/page.tsx',
+  'w/[ws]/settings/members/[userId]': 'app/w/[ws]/settings/members/[userId]/page.tsx', // ticket #1427
+  'w/[ws]/settings/teams/[teamId]': 'app/w/[ws]/settings/teams/[teamId]/page.tsx', // ticket #1427
 };
 /** Public, signed-out pages reached by a shared link. They have no workspace to go Home to and their own not-found; unifying them
  *  is a separate decision (ticket #1291, deferred on the ticket). */
