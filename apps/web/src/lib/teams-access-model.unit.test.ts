@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { copyAccessFrom, nestRows, pendingChanges, rowKey, setDraftLevel, shownLevel } from './teams-access-model';
+import type { AccessDraft, AccessRow } from './teams-access-model';
+
+const row = (kind: AccessRow['kind'], id: string, over: Partial<AccessRow> = {}): AccessRow => ({
+  key: rowKey(kind, id), kind, id, name: id, spaceId: kind === 'space' ? id : 'studio', level: null, source: null, locked: false, ...over,
+});
+const rows: AccessRow[] = [
+  row('space', 'studio', { name: 'Studio', level: 'editor', source: 'team', viaTeam: 'Group' }),
+  row('database', 'jobs', { name: 'Jobs', level: 'editor', source: 'team', viaTeam: 'Group' }),
+  row('database', 'clients', { name: 'Clients', level: null }),
+  row('space', 'general', { name: 'General', level: 'viewer', source: 'exception' }),
+  row('space', 'admin-only', { name: 'Admin only', level: 'creator', source: 'role', locked: true }),
+];
+const none: AccessDraft = new Map();
+
+describe('shownLevel', () => {
+  it('shows the saved level until the admin edits the row, and a draft of "no access" is not the saved level', () => {
+    expect(shownLevel(rows[0]!, none)).toBe('editor');
+    expect(shownLevel(rows[0]!, new Map([[rows[0]!.key, 'viewer' as const]]))).toBe('viewer');
+    expect(shownLevel(rows[0]!, new Map([[rows[0]!.key, null]]))).toBeNull();
+  });
+});
+
+describe('pendingChanges', () => {
+  it('sends nothing for an untouched draft', () => {
+    expect(pendingChanges(rows, none)).toEqual([]);
+  });
+  it('sends only the rows whose level really differs, including removing an exception', () => {
+    const draft = new Map<string, 'viewer' | 'editor' | null>([
+      [rowKey('space', 'general'), null],
+      [rowKey('database', 'clients'), 'viewer'],
+      [rowKey('database', 'jobs'), 'editor'],
+    ]);
+    expect(pendingChanges(rows, draft)).toEqual([
+      { kind: 'database', id: 'clients', level: 'viewer' },
+      { kind: 'space', id: 'general', level: null },
+    ]);
+  });
+  it('never sends a locked row, whatever the draft says', () => {
+    expect(pendingChanges(rows, new Map([[rowKey('space', 'admin-only'), 'viewer' as const]]))).toEqual([]);
+  });
+});
+
+describe('setDraftLevel', () => {
+  it('picking the saved level again drops the edit; a locked row cannot be edited', () => {
+    const edited = setDraftLevel(none, rows, rowKey('space', 'studio'), 'viewer');
+    expect(edited.size).toBe(1);
+    expect(setDraftLevel(edited, rows, rowKey('space', 'studio'), 'editor').size).toBe(0);
+    expect(setDraftLevel(none, rows, rowKey('space', 'admin-only'), 'viewer')).toBe(none);
+  });
+  it('is one Save for six spaces: six edits become six changes', () => {
+    const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => row('space', id));
+    let draft: AccessDraft = none;
+    for (const r of six) draft = setDraftLevel(draft, six, r.key, 'editor');
+    expect(pendingChanges(six, draft)).toHaveLength(6);
+  });
+});
+
+describe('copyAccessFrom', () => {
+  it('makes the rows match the source, sends no-access for what the source does not reach, and leaves locked rows alone', () => {
+    const source: AccessRow[] = [row('space', 'general', { level: 'editor' }), row('space', 'studio', { level: 'editor' })];
+    const draft = copyAccessFrom(rows, source);
+    expect(pendingChanges(rows, draft)).toEqual([
+      { kind: 'database', id: 'jobs', level: null },
+      { kind: 'space', id: 'general', level: 'editor' },
+    ]);
+  });
+});
+
+describe('nestRows', () => {
+  it('puts each space first with its databases under it, by name', () => {
+    expect(nestRows(rows).map((g) => [g.space.id, g.databases.map((d) => d.id)])).toEqual([
+      ['admin-only', []],
+      ['general', []],
+      ['studio', ['clients', 'jobs']],
+    ]);
+  });
+});
