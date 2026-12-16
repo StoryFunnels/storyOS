@@ -1,6 +1,6 @@
 ---
 title: Time off
-description: A team calendar of who is away. Each member marks their own vacation and days off, sees everyone's, and gets 24 days a year that carry over. It also shows up as a read-only database beside Members.
+description: A team calendar of who is away. Each member marks their own vacation, sick days and days off, sees everyone's, and gets days a year that carry over. An admin sets each person's holidays, allowance and working days. It also shows up as a read-only database beside Members.
 sidebar:
   order: 7
 ---
@@ -52,10 +52,26 @@ A **swap** is a day off that you work back on another day, such as taking Friday
 Saturday after. Select the days off, press **Day off**, then pick the day you work instead for each one.
 A swap never takes from your vacation days.
 
+## Kinds of time off
+
+| Kind | What it is | Counts against your days? |
+|---|---|---|
+| **Vacation** | A range of days | Yes: its working days, minus your holidays |
+| **Sick** | A range of days | No: tracked and shown, never subtracted |
+| **Unpaid** | A range of days | No |
+| **Named by an admin** | Any extra type, such as "Study leave" | No |
+| **Swap** (Day off) | Days off, each worked back on another day | No |
+
+Sick, Unpaid and the named types are marked like a vacation and show on the calendar and in the
+[Time off database](#the-time-off-database); they never change your balance. A **half day** can be
+marked on any of them: a single day, morning or afternoon. A half-day vacation takes **0.5**.
+
 ## Your balance
 
-- Everyone gets **24 vacation days a year**. Nobody sets this, and it is the same for everyone.
-- A vacation takes only its **working days**: Saturday and Sunday are not counted.
+Until an admin sets something for you, the rule is:
+
+- Everyone gets **24 vacation days a year**.
+- A vacation takes only its **working days**: Monday to Friday. Saturday and Sunday are not counted.
 - **What you don't use carries over**, and keeps adding up from year to year. Your count starts in the
   year you joined the workspace, and never before 2026.
 - Days planned for later in the year count as soon as they are marked.
@@ -64,13 +80,64 @@ A swap never takes from your vacation days.
 The panel beside the calendar shows the days you have left, and "+N carried over from" last year when
 that is not zero.
 
+## Terms: set by an admin, person by person
+
+Deals differ between people and between countries, so an **admin** can set each person's **terms**,
+their own included. Nobody else can: a member can read their own terms but not change them, and a
+guest has no Time off at all.
+
+| Term | What it does | Default |
+|---|---|---|
+| **Holiday calendar** | A country preset (**Ukraine**, **United States**, **Philippines**), plus single days the admin adds or removes for this person | None: no holidays |
+| **Allowance** | Vacation days a year, in steps of half a day (0 to 366) | 24 |
+| **Working days** | Which weekdays the person works, for part-time | Monday to Friday |
+| **Carry-over** | Whether unused days carry into the next year | On |
+
+**Holidays are never working days.** A vacation takes only the days that are one of the person's
+working weekdays and not one of their holidays. A holiday that falls on a weekend changes nothing
+(the day was not a working day anyway); for someone who works Saturdays, a Saturday holiday is not
+counted either.
+
+**With nothing set, nothing changes.** Every balance is exactly what it was before terms existed.
+
+### What changing terms does
+
+**Terms apply to the whole history.** When an admin changes someone's allowance, holidays, working
+days or carry-over, every year's balance is worked out again from the new terms, straight away. Nothing
+is frozen per year: if you raise an allowance from 24 to 30, last year's leftover grows by six too.
+Going back to the defaults brings back the old numbers.
+
+With **carry-over off**, each year stands alone: you start every year at your allowance, and a year
+spent past zero does not follow you into the next.
+
+### The holiday presets
+
+The preset days are **built into StoryOS**: nothing is fetched from anywhere when you book. They are
+copied from a public holiday dataset and cover **2026 to 2028**. Outside those years a preset adds no
+holidays, so add the days yourself or ask for the preset to be extended. Only nationwide days are
+included, and some countries need a check:
+
+- **Ukraine** follows the official calendar. It does not model the working-day transfers around
+  holidays, and in wartime some of these days are worked. Remove any day your team works.
+- **Philippines**: special non-working days are proclaimed a year ahead, so 2027 and 2028 are
+  projections, and the Eid days are not included.
+- **United States**: federal holidays, on the day employees are off (the observed day); not
+  state-only days.
+
+Whatever the preset gets wrong is fixed per person, by adding or removing a single day.
+
+Every change to someone's terms, and every leave type an admin adds, renames or deletes, is a line in
+the workspace's **audit log**: who made it, for whom, and what moved.
+
 ## The Time off database
 
 While Time off is on, the workspace also has a **Time off** database in the space that holds
 **Members** (usually **General**). It is how the rest of StoryOS sees who is away, and you open and
 read it like any other database.
 
-- **One record per vacation**, titled "Name · Vacation", with **Start**, **End** and **Working days**.
+- **One record per vacation, sick or unpaid leave, or named leave**, titled "Name · Vacation" (or
+  "Name · Sick", "Name · Unpaid", "Name · " and the type's name), with **Kind**, **Start**, **End** and
+  **Working days**: the days that count after the person's working weekdays, holidays and half days.
 - **One record per day off of a swap**, titled "Name · Day off", with **Start** and **End** on the day
   off and **Worked on** on the day worked instead.
 - **Person** links each record to the person's row in **Members**. Open a **Person** to see their
@@ -99,19 +166,29 @@ from the calendar.
 
 ## Personal data
 
-A member's Time off is part of their data in the workspace: it is in their
-[data export](/guides/removing-a-member/), and erasing them removes their days from the calendar and
-their records from the Time off database, with those records' history.
+A member's Time off is part of their data in the workspace: their days, their half days and leave
+types, and the terms an admin set for them are in their [data export](/guides/removing-a-member/).
+Erasing them removes their days and their terms, and their records from the Time off database with
+those records' history. Their name is blanked in the audit-log lines about their terms.
 
 ## API and MCP
 
 - **REST**: `GET /api/v1/workspaces/{ws}/time-off?year=&from=&to=` returns the people on the calendar
   (with `carried_over` and `days_left` as the server counts them) and the bookings in that window.
   `POST .../time-off/bookings`, `PUT .../time-off/bookings/{id}` and `DELETE .../time-off/bookings/{id}`
-  mark, change and remove the caller's **own** days; anyone else's booking answers 404, for an admin
-  too. While Time off is off, every route answers 404 `time_off_not_enabled`. The switch is
-  `PATCH /api/v1/workspaces/{ws}` with `{ "time_off": true }` (admin).
-- **MCP**: the `time_off` tool lists who is away (by default the next four weeks, with everyone's days
+  mark, change and remove the caller's **own** days (`kind`: `vacation`, `swap`, `sick`, `unpaid` or
+  `custom` with a `leave_type_id`; `half_day`: `am` or `pm` on a single day); anyone else's booking
+  answers 404, for an admin too. While Time off is off, every route answers 404 `time_off_not_enabled`.
+  The switch is `PATCH /api/v1/workspaces/{ws}` with `{ "time_off": true }` (admin).
+- **Terms (REST)**: `GET .../time-off/terms/{user or me}?year=` reads a person's terms and, with
+  `year`, their holidays that year; a member reads only their own. `GET .../time-off/terms` lists
+  everyone's, `PATCH .../time-off/terms/{user}` sets them (`country`, `allowance_days`,
+  `working_weekdays` as ISO 1 to 7, `carry_over`, `added_holidays`, `removed_holidays`; `null` puts one
+  back to its default) and `DELETE .../time-off/terms/{user}` resets them: **admins only**, 403 for a
+  member or a guest. `GET .../time-off/holiday-presets` lists the built-in presets with their days.
+  `GET`, `POST`, `PATCH` and `DELETE .../time-off/leave-types` list, add, rename and delete the named
+  leave types (a type with bookings answers 409).
+- **MCP**: setting terms and naming leave types has no MCP tool yet. The `time_off` tool lists who is away (by default the next four weeks, with everyone's days
   left), and marks, changes or removes your own days. An admin turns Time off on or off with
   `update_workspace` and `time_off: true` or `false`. See [MCP tools](/mcp/tools/).
 - The Time off database answers the ordinary database and record routes and MCP read tools

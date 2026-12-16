@@ -11,6 +11,8 @@ import {
   relations as relationsTable,
   selectOptions,
   timeOffBookings,
+  timeOffLeaveTypes,
+  timeOffTerms,
   user,
   views as viewsTable,
   workspaces,
@@ -23,7 +25,8 @@ import { RecordsService } from '../records/records.service';
 import { RelationsService } from '../relations/relations.service';
 import { ViewsService } from '../views/views.service';
 import { READ_ONLY_SYSTEM_WRITERS } from '../common/system-databases';
-import { daysOf, isWorkingDay } from './time-off.service';
+import { daysOf } from './time-off.service';
+import { countedDays, effectiveTerms, holidaysOf } from './time-off-terms';
 
 /** What the database is called when it is provisioned. Never how it is found: that is the `time_off` system key. */
 export const TIME_OFF_DB_NAME = 'Time off';
@@ -36,13 +39,18 @@ export const TIME_OFF_PROJECTION_ACTOR = READ_ONLY_SYSTEM_WRITERS.time_off!;
 
 const VACATION = 'Vacation';
 const DAY_OFF = 'Day off';
+/** Ticket #1432 - the other kinds. A `custom` leave is "Other" in the Kind column and carries its own name in the title. */
+const SICK = 'Sick';
+const UNPAID = 'Unpaid';
+const OTHER = 'Other';
+const KIND_LABEL: Record<string, string> = { vacation: VACATION, sick: SICK, unpaid: UNPAID, custom: OTHER };
 
 /** One record the database should hold: a whole vacation, or one day off of a swap. `key` is the projection key. */
 interface Entry {
   key: string;
   userId: string;
   title: string;
-  kind: typeof VACATION | typeof DAY_OFF;
+  kind: string;
   start: string;
   end: string;
   workedOn: string | null;
@@ -152,12 +160,16 @@ export class TimeOffDbService {
       options: [
         { label: VACATION, color: 'green' },
         { label: DAY_OFF, color: 'blue' },
+        { label: SICK, color: 'red' },
+        { label: UNPAID, color: 'gray' },
+        { label: OTHER, color: 'purple' },
       ],
     });
+    await this.ensureKindOptions(databaseId);
     await this.ensureField(databaseId, 'start', { display_name: 'Start', type: 'date' });
     await this.ensureField(databaseId, 'end', { display_name: 'End', type: 'date' });
     await this.ensureField(databaseId, 'worked_on', { display_name: 'Worked on', type: 'date', description: 'A day off of a swap: the day worked instead.' });
-    await this.ensureField(databaseId, 'working_days', { display_name: 'Working days', type: 'number', description: 'A vacation: its days Monday to Friday.' });
+    await this.ensureField(databaseId, 'working_days', { display_name: 'Working days', type: 'number', description: 'A vacation, sick or unpaid leave: its working days (the person’s working weekdays, no holiday of theirs; a half day is 0.5).' });
     // The projection key: the booking id, plus the day off for a swap. Hidden like Members' `user_id`: plumbing, not content.
     await this.ensureField(databaseId, 'entry_key', { display_name: 'Entry key', type: 'text', config: { entity_hidden: true } });
 
@@ -172,6 +184,16 @@ export class TimeOffDbService {
       ids: { kind: id('kind'), start: id('start'), end: id('end'), workedOn: id('worked_on'), workingDays: id('working_days'), key: id('entry_key') },
       kindOption: new Map(kindOptions.map((o) => [o.label, o.id])),
     };
+  }
+
+  /** A database provisioned before ticket #1432 has only Vacation and Day off: add the other kinds, each only if missing. */
+  private async ensureKindOptions(databaseId: string) {
+    const kind = await this.db.query.fields.findFirst({ where: and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'kind')) });
+    if (!kind) return;
+    const have = new Set((await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, kind.id) })).map((o) => o.label));
+    for (const [label, color] of [[SICK, 'red'], [UNPAID, 'gray'], [OTHER, 'purple']] as const) {
+      if (!have.has(label)) await this.fields.addOption(databaseId, kind.id, { label, color });
+    }
   }
 
   private async ensureField(databaseId: string, apiName: string, spec: Parameters<FieldsService['create']>[1]) {
@@ -224,31 +246,45 @@ export class TimeOffDbService {
       .select()
       .from(timeOffBookings)
       .where(and(eq(timeOffBookings.workspaceId, workspaceId), inArray(timeOffBookings.userId, [...name.keys()])));
-    return bookings.flatMap((b): Entry[] =>
-      b.kind === 'swap'
-        ? (b.pairs ?? []).map((p) => ({
-            key: `${b.id}:${p.off}`,
-            userId: b.userId,
-            title: `${name.get(b.userId)} · ${DAY_OFF}`,
-            kind: DAY_OFF,
-            start: p.off,
-            end: p.off,
-            workedOn: p.work,
-            workingDays: null,
-          }))
-        : [
-            {
-              key: b.id,
-              userId: b.userId,
-              title: `${name.get(b.userId)} · ${VACATION}`,
-              kind: VACATION,
-              start: b.startDate,
-              end: b.endDate,
-              workedOn: null,
-              workingDays: daysOf({ kind: 'vacation', start: b.startDate, end: b.endDate }).filter(isWorkingDay).length,
-            },
-          ],
-    );
+    // Ticket #1432: a range's working days come from the person's own terms, so a change of terms reaches the database too.
+    const termRows = await this.db.select().from(timeOffTerms).where(eq(timeOffTerms.workspaceId, workspaceId));
+    const termsBy = new Map(termRows.map((r) => [r.userId, effectiveTerms(r)]));
+    const defaults = effectiveTerms(undefined);
+    const holidayCache = new Map<string, ReadonlySet<string>>();
+    const holidaysFor = (userId: string) => {
+      let h = holidayCache.get(userId);
+      if (!h) holidayCache.set(userId, (h = new Set(holidaysOf(termsBy.get(userId) ?? defaults).keys())));
+      return h;
+    };
+    const typeRows = await this.db.select().from(timeOffLeaveTypes).where(eq(timeOffLeaveTypes.workspaceId, workspaceId));
+    const typeName = new Map(typeRows.map((t) => [t.id, t.name]));
+    return bookings.flatMap((b): Entry[] => {
+      if (b.kind === 'swap') {
+        return (b.pairs ?? []).map((p) => ({
+          key: `${b.id}:${p.off}`,
+          userId: b.userId,
+          title: `${name.get(b.userId)} · ${DAY_OFF}`,
+          kind: DAY_OFF,
+          start: p.off,
+          end: p.off,
+          workedOn: p.work,
+          workingDays: null,
+        }));
+      }
+      const label = b.kind === 'custom' ? (typeName.get(b.leaveTypeId ?? '') ?? OTHER) : (KIND_LABEL[b.kind] ?? VACATION);
+      return [
+        {
+          key: b.id,
+          userId: b.userId,
+          title: `${name.get(b.userId)} · ${label}`,
+          kind: KIND_LABEL[b.kind] ?? VACATION,
+          start: b.startDate,
+          end: b.endDate,
+          workedOn: null,
+          workingDays: countedDays(termsBy.get(b.userId) ?? defaults, holidaysFor(b.userId), daysOf({ kind: b.kind, start: b.startDate, end: b.endDate }), b.halfDay),
+        },
+      ];
+    });
   }
 
   /**

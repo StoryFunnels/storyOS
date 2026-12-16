@@ -264,6 +264,12 @@ const SENTENCES: Record<string, [payload: unknown, sentence: string]> = {
   'team.grant_removed': [{ object: { kind: 'team', id: 't', name: 'Foundation' }, target: { kind: 'space', id: 's', name: 'Foundation HQ' } }, 'Stopped sharing with the team “Foundation” · Foundation HQ'],
   'access.exception_set': [{ object: { kind: 'space', id: 's', name: 'Foundation HQ' }, role: 'viewer' }, 'Set a personal exception on “Foundation HQ” · viewer'],
   'access.exception_removed': [named('Foundation HQ'), 'Removed a personal exception on “Foundation HQ”'],
+  // Ticket #1432 - Time off terms and leave types.
+  'time_off.terms_changed': [{ object: { kind: 'person', id: 'u', name: 'Dana' }, changes: { allowance_days: { from: 24, to: 20 }, country: { from: null, to: 'UA' } } }, 'Changed the Time off terms of “Dana” · allowance_days, country'],
+  'time_off.terms_reset': [{ object: { kind: 'person', id: 'u', name: 'Dana' } }, 'Put the Time off terms back to the defaults for “Dana”'],
+  'time_off.leave_type_created': [{ object: { kind: 'leave_type', id: 'l', name: 'Study leave' } }, 'Added the Time off leave type “Study leave”'],
+  'time_off.leave_type_renamed': [{ object: { kind: 'leave_type', id: 'l', name: 'Study' }, from: 'Study leave' }, 'Renamed the Time off leave type “Study” · was Study leave'],
+  'time_off.leave_type_deleted': [{ object: { kind: 'leave_type', id: 'l', name: 'Study' } }, 'Deleted the Time off leave type “Study”'],
   'automation.taken_over': [named('Nightly digest'), 'Took over the automation rule “Nightly digest”'],
   'runner.paired': [named('Studio'), 'Paired the Runner “Studio”'],
   'runner.activated': [named('Studio'), 'Activated the Runner “Studio”'],

@@ -75,14 +75,17 @@ export const without = (entries: Entry[], ids: string[]): Entry[] =>
 
 /** The API's bookings as calendar entries: a vacation is one entry, a swap two per pair (the day off and the day worked). */
 export function fromBookings(bookings: TimeOffBooking[]): Entry[] {
-  return bookings.flatMap((b): Entry[] =>
-    b.kind === 'vacation'
-      ? [{ id: b.id, group: b.id, person: b.user_id, kind: 'vacation', from: b.start, to: b.end }]
-      : b.pairs.flatMap((p, i): SwapDay[] => [
-          { id: `${b.id}:o${i}`, group: b.id, person: b.user_id, kind: 'off', day: p.off, pair: `${b.id}:w${i}` },
-          { id: `${b.id}:w${i}`, group: b.id, person: b.user_id, kind: 'work', day: p.work, pair: `${b.id}:o${i}` },
-        ]),
-  );
+  return bookings.flatMap((b): Entry[] => {
+    if (b.kind === 'swap')
+      return b.pairs.flatMap((p, i): SwapDay[] => [
+        { id: `${b.id}:o${i}`, group: b.id, person: b.user_id, kind: 'off', day: p.off, pair: `${b.id}:w${i}` },
+        { id: `${b.id}:w${i}`, group: b.id, person: b.user_id, kind: 'work', day: p.work, pair: `${b.id}:o${i}` },
+      ]);
+    // Sick, unpaid and named leave (ticket #1432) are not drawn by this page yet (the web ticket for them follows): never as a vacation,
+    // which would count them against the days and let a person "change" one into something it is not.
+    if (b.kind !== 'vacation') return [];
+    return [{ id: b.id, group: b.id, person: b.user_id, kind: 'vacation', from: b.start, to: b.end }];
+  });
 }
 
 /** One booking's entries as what the API takes; null when nothing savable is left (no vacation, no complete pair). */

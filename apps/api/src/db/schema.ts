@@ -11,6 +11,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -3451,9 +3452,63 @@ export const agentWakes = pgTable(
 );
 
 /**
+ * Ticket #1432 — a leave type an admin named, for the whole workspace ("Study leave"). Tracked and shown on the calendar like Sick and
+ * Unpaid, never counted against anyone's days. A booking of `kind = 'custom'` points at one; the FK is RESTRICT, so a type with
+ * bookings cannot be deleted from under them (the service answers 409 first).
+ */
+export const timeOffLeaveTypes = pgTable(
+  'time_off_leave_types',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('time_off_leave_types_name_uq').on(t.workspaceId, sql`lower(${t.name})`)],
+);
+
+/**
+ * Ticket #1432 — one person's Time off terms in one workspace, set by that workspace's admin. EVERY column but the key is nullable and
+ * NULL means "the default" (today's behaviour: Mon-Fri, 24 days, carry-over on, no holidays), so a person with no row, and a person
+ * with a row of nulls, are the same person. Personal data: it is in the GDPR export and the row is deleted on erasure (GdprService).
+ */
+export const timeOffTerms = pgTable(
+  'time_off_terms',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    /** A holiday preset code (`UA`, `US`, `PH`); null = no preset. */
+    country: text('country'),
+    /** Days a year; null = TIME_OFF_DEFAULT_DAYS. A multiple of 0.5. */
+    allowanceDays: real('allowance_days'),
+    /** ISO weekdays (1 = Monday ... 7 = Sunday) the person works; null = Monday to Friday. */
+    workingWeekdays: integer('working_weekdays').array(),
+    /** null = on (today's rule). */
+    carryOver: boolean('carry_over'),
+    /** Single days the admin added to the person's holidays: `[{ date, name? }]`. */
+    addedHolidays: jsonb('added_holidays').$type<Array<{ date: string; name?: string }>>(),
+    /** Preset days the admin removed from the person's holidays: `['YYYY-MM-DD']`. */
+    removedHolidays: jsonb('removed_holidays').$type<string[]>(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('time_off_terms_person_uq').on(t.workspaceId, t.userId),
+    check('time_off_terms_allowance_valid', sql`${t.allowanceDays} IS NULL OR (${t.allowanceDays} >= 0 AND ${t.allowanceDays} <= 366)`),
+  ],
+);
+
+/**
  * Time off (ticket #1403) — one member's booking on the team calendar: a vacation (a range of days) or a swap (days off, each
  * worked back on another day). Only its owner writes it (TimeOffService); every member of the workspace reads it. The whole
  * feature is off until the workspace's admin turns it on (`workspaces.settings.time_off`, Settings > General).
+ *
+ * Ticket #1432 — three more kinds, all ranges like a vacation and none counted against the person's days: `sick`, `unpaid` and `custom`
+ * (an admin-named type, `leave_type_id`). `half_day` ('am' | 'pm') marks a single-day range as half a day.
  */
 export const timeOffBookings = pgTable(
   'time_off_bookings',
@@ -3463,19 +3518,28 @@ export const timeOffBookings = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
     userId: text('user_id').notNull(),
-    /** `vacation` | `swap`. */
+    /** `vacation` | `swap` | `sick` | `unpaid` | `custom`. */
     kind: text('kind').notNull(),
     /** A vacation's first and last day; a swap's earliest and latest day, off or worked — so one range query finds both. */
     startDate: date('start_date', { mode: 'string' }).notNull(),
     endDate: date('end_date', { mode: 'string' }).notNull(),
     /** A swap's pairs, `[{ off, work }]` (validated by timeOffBookingInputSchema); null for a vacation. */
     pairs: jsonb('pairs').$type<Array<{ off: string; work: string }>>(),
+    /** `custom` only: which admin-named type. */
+    leaveTypeId: uuid('leave_type_id').references(() => timeOffLeaveTypes.id, { onDelete: 'restrict' }),
+    /** `am` | `pm` on a single-day range that takes half a day; null = the whole day. */
+    halfDay: text('half_day'),
     ...timestamps,
   },
   (t) => [
     index('time_off_bookings_workspace_idx').on(t.workspaceId, t.startDate),
-    check('time_off_bookings_kind_valid', sql`${t.kind} IN ('vacation', 'swap')`),
+    check('time_off_bookings_kind_valid', sql`${t.kind} IN ('vacation', 'swap', 'sick', 'unpaid', 'custom')`),
     check('time_off_bookings_range_valid', sql`${t.endDate} >= ${t.startDate}`),
     check('time_off_bookings_pairs_match_kind', sql`(${t.kind} = 'swap') = (${t.pairs} IS NOT NULL)`),
+    check('time_off_bookings_leave_type_match_kind', sql`(${t.kind} = 'custom') = (${t.leaveTypeId} IS NOT NULL)`),
+    check(
+      'time_off_bookings_half_day_valid',
+      sql`${t.halfDay} IS NULL OR (${t.halfDay} IN ('am', 'pm') AND ${t.kind} <> 'swap' AND ${t.startDate} = ${t.endDate})`,
+    ),
   ],
 );
