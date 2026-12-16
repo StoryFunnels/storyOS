@@ -22,7 +22,8 @@ import { COUNTRY_FLAG, COUNTRY_NAME, changeCount, draftOf, termsPatch, weekdaysW
 const YEAR = new Date().getFullYear();
 const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
-const signed = (n: number) => `${n >= 0 ? '+' : '−'}${num(Math.abs(n))}`;
+/** "+3" / "−2", and a plain "0" for nothing (never "+0"). */
+const signed = (n: number) => (n === 0 ? '0' : `${n > 0 ? '+' : '−'}${num(Math.abs(n))}`);
 /** `2026-06-05` → "Jun 5" in the viewer's own order (the shared day label): a calendar day, so UTC keeps it from moving. */
 const dayLabel = (iso: string) => formatDayLabel(new Date(`${iso}T00:00:00Z`), 'monthDay', { utc: true });
 
@@ -76,7 +77,7 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
           <Cell label="Allowance" value={num(server.allowance_days)} />
           <Cell label={`Carried over from ${YEAR - 1}`} value={signed(carried)} />
           <Cell label="Extra days" value={signed(extraTotal)} />
-          <Cell label="Taken & booked" value={`−${num(taken)}`} />
+          <Cell label="Taken & booked" value={taken === 0 ? '0' : `−${num(taken)}`} />
           <Cell label="Left" value={num(left)} tone={left < 0 ? 'warn' : 'good'} />
         </dl>
         <p className="border-t border-border-default px-3.5 py-2.5 text-label text-muted" data-testid="balance-explained">
