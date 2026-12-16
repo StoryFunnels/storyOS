@@ -34,7 +34,7 @@ export interface InviteDraft {
 
 // ── wire shapes (ticket #1425) ────────────────────────────────────────────────────────────────────────────────────────────
 interface ApiTeam { id: string; name: string; member_ids: string[]; grants?: { id: string; space_id: string | null; database_id: string | null; role: GrantRole }[] }
-type ApiSource = { kind: 'role' } | { kind: 'team'; team_id: string; team_name: string } | { kind: 'exception'; overrides_teams: boolean } | { kind: 'none' };
+type ApiSource = { kind: 'role' } | { kind: 'everyone' } | { kind: 'team'; team_id: string; team_name: string } | { kind: 'exception'; overrides_teams: boolean } | { kind: 'none' };
 interface ApiAccess { level: GrantRole | 'admin' | 'none' | null; source: ApiSource }
 interface ApiPerson {
   user_id: string;
@@ -44,7 +44,7 @@ interface ApiPerson {
 }
 interface ApiMatrix {
   teams: { id: string; name: string }[];
-  spaces: { space_id: string; name: string; restricted: boolean; teams: { team_id: string; role: GrantRole | null }[]; databases: { database_id: string; name: string; restricted: boolean; teams: { team_id: string; role: GrantRole | null }[] }[] }[];
+  spaces: { space_id: string; name: string; restricted: boolean; everyone_level?: GrantRole | null; teams: { team_id: string; role: GrantRole | null }[]; databases: { database_id: string; name: string; restricted: boolean; everyone_level?: GrantRole | null; teams: { team_id: string; role: GrantRole | null }[] }[] }[];
   exceptions: { grant_id: string; user_id: string; space_id: string | null; database_id: string | null; role: string; overrides_teams: boolean }[];
 }
 interface ApiGrant { id: string; user_id: string | null; team_id: string | null; space_id: string | null; database_id: string | null; record_id?: string | null; role: string; overrides_teams?: boolean }
@@ -71,11 +71,12 @@ const toTeam = (t: ApiTeam): TeamSummary => ({ id: t.id, name: t.name, color: te
 const levelOf = (role: string | null | undefined): GrantRole | null => (role && isGrantRole(role) ? (role as GrantRole) : null);
 const WIRE_NONE = 'none' as unknown as GrantRole;
 
-function rowFromAccess(a: ApiAccess, restricted: boolean): Pick<AccessRow, 'level' | 'source' | 'viaTeam' | 'locked'> {
+function rowFromAccess(a: ApiAccess): Pick<AccessRow, 'level' | 'source' | 'viaTeam' | 'locked'> {
   if (a.level === 'admin') return { level: 'creator', source: 'role', viaTeam: undefined, locked: true };
   const level = levelOf(a.level);
   switch (a.source.kind) {
-    case 'role': return { level, source: restricted ? 'role' : 'everyone', viaTeam: undefined, locked: false };
+    case 'role': return { level, source: 'role', viaTeam: undefined, locked: false };
+    case 'everyone': return { level, source: 'everyone', viaTeam: undefined, locked: false };
     case 'team': return { level, source: 'team', viaTeam: a.source.team_name, locked: false };
     case 'exception': return { level, source: 'exception', viaTeam: undefined, locked: false };
     default: return { level: null, source: null, viaTeam: undefined, locked: false };
@@ -84,8 +85,8 @@ function rowFromAccess(a: ApiAccess, restricted: boolean): Pick<AccessRow, 'leve
 
 function personRowsOf(p: ApiPerson): AccessRow[] {
   return p.spaces.flatMap((s): AccessRow[] => [
-    { key: rowKey('space', s.space_id), kind: 'space', id: s.space_id, name: s.name, spaceId: s.space_id, ...rowFromAccess(s.access, s.restricted) },
-    ...s.databases.map((d): AccessRow => ({ key: rowKey('database', d.database_id), kind: 'database', id: d.database_id, name: d.name, spaceId: s.space_id, ...rowFromAccess(d.access, d.restricted) })),
+    { key: rowKey('space', s.space_id), kind: 'space', id: s.space_id, name: s.name, spaceId: s.space_id, ...rowFromAccess(s.access) },
+    ...s.databases.map((d): AccessRow => ({ key: rowKey('database', d.database_id), kind: 'database', id: d.database_id, name: d.name, spaceId: s.space_id, ...rowFromAccess(d.access) })),
   ]);
 }
 
@@ -95,8 +96,9 @@ function teamRowsOf(team: ApiTeam, m: ApiMatrix): AccessRow[] {
   return m.spaces.flatMap((s): AccessRow[] => {
     const sg = grants.find((g) => g.space_id === s.space_id);
     // An open space gives every member the baseline already (ADR-0023 §4): shown as "Everyone", not editable here.
-    const open = !s.restricted && !sg;
-    const sLevel: GrantRole | null = sg ? sg.role : open ? 'creator' : null;
+    // The API names the open-space level itself (`everyone_level`); the web does not assume it.
+    const open = !s.restricted && !sg && Boolean(s.everyone_level);
+    const sLevel: GrantRole | null = sg ? sg.role : open ? (s.everyone_level ?? null) : null;
     return [
       { key: rowKey('space', s.space_id), kind: 'space', id: s.space_id, name: s.name, spaceId: s.space_id, level: sLevel, source: open ? 'everyone' : null, viaTeam: undefined, locked: open },
       ...s.databases.map((d): AccessRow => {
@@ -104,9 +106,9 @@ function teamRowsOf(team: ApiTeam, m: ApiMatrix): AccessRow[] {
         const follows = !dg && !d.restricted;
         return {
           key: rowKey('database', d.database_id), kind: 'database', id: d.database_id, name: d.name, spaceId: s.space_id,
-          level: dg ? dg.role : follows ? sLevel : null,
-          source: dg ? 'database' : follows ? (open ? 'everyone' : sg ? 'follows' : null) : null,
-          viaTeam: undefined, locked: open && !dg,
+          level: dg ? dg.role : d.everyone_level ? d.everyone_level : follows ? sLevel : null,
+          source: dg ? 'database' : d.everyone_level ? 'everyone' : follows ? (sg ? 'follows' : null) : null,
+          viaTeam: undefined, locked: Boolean(d.everyone_level) && !dg,
         };
       }),
     ];
