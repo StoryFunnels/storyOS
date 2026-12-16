@@ -272,6 +272,8 @@ const PINS: Record<string, Counts> = {
   // ticket #1427 (Teams access screens): the Edit invite button on a pending invite is the 13th Members button above; the rest are new files.
   "app/w/[ws]/settings/access/page.tsx": { choice: 1, link: 1 },
   "app/w/[ws]/settings/members/[userId]/page.tsx": { link: 1 },
+  "components/time-off/copy-terms-dialog.tsx": { button: 3, field: 1 },
+  "components/time-off/person-terms-panel.tsx": { button: 7, field: 5, switch: 1 },
   "app/w/[ws]/settings/teams/[teamId]/page.tsx": { link: 2, button: 3 },
   "app/w/[ws]/settings/teams/page.tsx": { link: 1 },
   "components/access/copy-access-menu.tsx": { button: 3 },
