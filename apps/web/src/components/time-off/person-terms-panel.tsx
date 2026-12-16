@@ -7,6 +7,7 @@ import { Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { TimeOffCountry } from '@storyos/schemas';
 import { apiErrorMessage } from '@/lib/api';
+import { formatDayLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,9 +23,8 @@ const YEAR = new Date().getFullYear();
 const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const signed = (n: number) => `${n >= 0 ? '+' : '−'}${num(Math.abs(n))}`;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** `2026-06-05` → `5 Jun` (Dara's mock): a calendar day, so no time zone can move it. */
-const dayLabel = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+/** `2026-06-05` → "Jun 5" in the viewer's own order (the shared day label): a calendar day, so UTC keeps it from moving. */
+const dayLabel = (iso: string) => formatDayLabel(new Date(`${iso}T00:00:00Z`), 'monthDay', { utc: true });
 
 export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: string; name: string }) {
   const first = name.split(' ')[0]!;
