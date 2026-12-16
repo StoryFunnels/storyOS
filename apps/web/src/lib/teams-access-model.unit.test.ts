@@ -69,11 +69,11 @@ describe('copyAccessFrom', () => {
 });
 
 describe('nestRows', () => {
-  it('puts each space first with its databases under it, by name', () => {
+  it('puts each space first with its databases under it, in the order the server listed them (never re-sorted)', () => {
     expect(nestRows(rows).map((g) => [g.space.id, g.databases.map((d) => d.id)])).toEqual([
-      ['admin-only', []],
+      ['studio', ['jobs', 'clients']],
       ['general', []],
-      ['studio', ['clients', 'jobs']],
+      ['admin-only', []],
     ]);
   });
 });

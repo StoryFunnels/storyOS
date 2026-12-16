@@ -171,9 +171,37 @@ export const teamsApi = {
     }
     return wait(true);
   },
-  async saveInvite(id: string, draft: Omit<InviteDraft, 'id' | 'sentLabel' | 'email'>) {
-    const cur = store.invites[id];
-    if (cur) store.invites[id] = { ...cur, ...draft };
+  /** Upsert: a real invite has no entry here until its first edit (the API of ticket #1425 will own invites' teams and exceptions). */
+  async saveInvite(id: string, email: string, draft: Omit<InviteDraft, 'id' | 'sentLabel' | 'email'>) {
+    store.invites[id] = { id, email, sentLabel: store.invites[id]?.sentLabel ?? '', ...draft };
+    return wait(true);
+  },
+  invite: (id: string) => wait(store.invites[id] ?? null),
+  /** The Share dialog's state for ONE space: who has it through a team, and which people hold an exception. Keyed by any space id (a real one has no entries until someone shares it). */
+  shareState: (spaceId: string) => {
+    const key = k('space', spaceId);
+    return wait({
+      teams: store.teams.flatMap((t) => (store.teamLevels[t.id]?.[key] ? [{ team: t, level: store.teamLevels[t.id]![key]! }] : [])),
+      people: store.people.flatMap((p) =>
+        key in (store.exceptions[p.id] ?? {})
+          ? [{ person: p, level: store.exceptions[p.id]![key] ?? null, teamHasAccess: p.teamIds.some((t) => store.teamLevels[t]?.[key]) }]
+          : [],
+      ),
+      allTeams: store.teams,
+      allPeople: store.people.filter((p) => p.role !== 'admin'),
+      myTeamIds: ['studio'],
+    });
+  },
+  async setSpaceTeamLevel(spaceId: string, teamId: string, level: GrantRole | null) {
+    const lv = (store.teamLevels[teamId] ??= {});
+    if (level === null) delete lv[k('space', spaceId)];
+    else lv[k('space', spaceId)] = level;
+    return wait(true);
+  },
+  async setSpaceException(spaceId: string, userId: string, level: GrantRole | null | 'remove') {
+    const ex = (store.exceptions[userId] ??= {});
+    if (level === 'remove') delete ex[k('space', spaceId)];
+    else ex[k('space', spaceId)] = level;
     return wait(true);
   },
   async setTeamMembers(teamId: string, memberIds: string[]) {
@@ -191,8 +219,8 @@ export const usePeople = (ws: string) => useQuery({ queryKey: KEY(ws, 'people'),
 export const useSpaces = (ws: string) => useQuery({ queryKey: KEY(ws, 'spaces'), queryFn: teamsApi.spaces });
 export const usePersonRows = (ws: string, id: string) => useQuery({ queryKey: KEY(ws, 'person', id), queryFn: () => teamsApi.personRows(id) });
 export const useTeamRows = (ws: string, id: string) => useQuery({ queryKey: KEY(ws, 'team', id), queryFn: () => teamsApi.teamRows(id) });
-export const useInvite = (ws: string, id: string) =>
-  useQuery({ queryKey: KEY(ws, 'invite', id), queryFn: async () => ({ invite: (await teamsApi.invites()).find((i) => i.id === id) ?? null, rows: await teamsApi.inviteRows(id) }) });
+export const useInviteDraft = (ws: string, id: string) => useQuery({ queryKey: KEY(ws, 'invite', id), queryFn: () => teamsApi.invite(id) });
+export const useShareState = (ws: string, spaceId: string) => useQuery({ queryKey: KEY(ws, 'share', spaceId), queryFn: () => teamsApi.shareState(spaceId) });
 export const useMatrix = (ws: string) => useQuery({ queryKey: KEY(ws, 'matrix'), queryFn: teamsApi.matrix });
 
 /** Every write refreshes every teams-access read: one list of reads is cheaper than a wrong "fresh" one. */

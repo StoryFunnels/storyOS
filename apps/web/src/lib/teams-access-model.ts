@@ -109,11 +109,10 @@ export function copyAccessFrom(rows: readonly AccessRow[], from: readonly Access
   return draft;
 }
 
-/** The rows in display order: each space, then its databases under it. Order within a level is by name. */
+/** The rows in display order: each space, then its databases under it, in the order the server listed them (the mock draws the
+ *  sidebar's order, not alphabetical; a screen must not re-sort it). */
 export function nestRows(rows: readonly AccessRow[]): { space: AccessRow; databases: AccessRow[] }[] {
-  const byName = (a: AccessRow, b: AccessRow) => a.name.localeCompare(b.name);
   return rows
     .filter((r) => r.kind === 'space')
-    .sort(byName)
-    .map((space) => ({ space, databases: rows.filter((r) => r.kind === 'database' && r.spaceId === space.id).sort(byName) }));
+    .map((space) => ({ space, databases: rows.filter((r) => r.kind === 'database' && r.spaceId === space.id) }));
 }
