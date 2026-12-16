@@ -38,8 +38,8 @@ export function InviteAccessDialog({ ws, invite, open, onOpenChange, onRevoke }:
 function Body({ ws, invite, onRevoke }: { ws: string; invite: { id: string; email: string; role?: string; created_at?: string }; onRevoke: () => void }) {
   const saved = useInviteDraft(ws, invite.id);
   const teams = useTeams(ws);
-  const teamRows = useQueries({ queries: (teams.data ?? []).map((t) => ({ queryKey: ['teams-access', ws, 'team', t.id], queryFn: () => teamsApi.teamRows(t.id) })) });
-  const save = useTeamsMutation(ws, (v: Parameters<typeof teamsApi.saveInvite>[2]) => teamsApi.saveInvite(invite.id, invite.email, v));
+  const teamRows = useQueries({ queries: (teams.data ?? []).map((t) => ({ queryKey: ['teams-access', ws, 'team', t.id], queryFn: () => teamsApi(ws).teamRows(t.id) })) });
+  const save = useTeamsMutation(ws, (v: Parameters<ReturnType<typeof teamsApi>["saveInvite"]>[2]) => teamsApi(ws).saveInvite(invite.id, invite.email, v));
   const [role, setRole] = useState<Role | null>(null);
   const [teamIds, setTeamIds] = useState<string[] | null>(null);
   const [exceptions, setExceptions] = useState<Record<string, GrantRole | null> | null>(null);

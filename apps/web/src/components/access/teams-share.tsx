@@ -20,8 +20,8 @@ import { levelWord } from '@/lib/teams-access-model';
  */
 export function TeamsShareBody({ ws, spaceId, spaceName }: { ws: string; spaceId: string; spaceName: string }) {
   const state = useShareState(ws, spaceId);
-  const setTeam = useTeamsMutation(ws, (v: { teamId: string; level: GrantRole | null }) => teamsApi.setSpaceTeamLevel(spaceId, v.teamId, v.level));
-  const setPerson = useTeamsMutation(ws, (v: { userId: string; level: GrantRole | null | 'remove' }) => teamsApi.setSpaceException(spaceId, v.userId, v.level));
+  const setTeam = useTeamsMutation(ws, (v: { teamId: string; level: GrantRole | null }) => teamsApi(ws).setSpaceTeamLevel(spaceId, v.teamId, v.level));
+  const setPerson = useTeamsMutation(ws, (v: { userId: string; level: GrantRole | null | 'remove' }) => teamsApi(ws).setSpaceException(spaceId, v.userId, v.level));
   if (state.isPending) return <p role="status" className="text-body text-muted">Loading…</p>;
   if (state.isError) return <p role="alert" className="text-body text-error">Could not load who has access. Try again in a moment.</p>;
   const { teams, people, allTeams, allPeople, myTeamIds } = state.data;

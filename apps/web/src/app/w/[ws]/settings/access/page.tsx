@@ -30,10 +30,10 @@ export default function AccessMatrixPage() {
   const teamIds = matrix.data?.teams.map((t) => t.id) ?? [];
   const people = (matrix.data?.exceptionPeople ?? []);
   const personIds = mode === 'people' ? [] : people.map((p) => p.id);
-  const teamQs = useQueries({ queries: teamIds.map((id) => ({ queryKey: ['teams-access', ws, 'team', id], queryFn: () => teamsApi.teamRows(id) })) });
-  const personQs = useQueries({ queries: personIds.map((id) => ({ queryKey: ['teams-access', ws, 'person', id], queryFn: () => teamsApi.personRows(id) })) });
+  const teamQs = useQueries({ queries: teamIds.map((id) => ({ queryKey: ['teams-access', ws, 'team', id], queryFn: () => teamsApi(ws).teamRows(id) })) });
+  const personQs = useQueries({ queries: personIds.map((id) => ({ queryKey: ['teams-access', ws, 'person', id], queryFn: () => teamsApi(ws).personRows(id) })) });
   const save = useTeamsMutation(ws, async (all: { col: Column; changes: ReturnType<typeof pendingChanges> }[]) => {
-    for (const { col, changes } of all) await (col.kind === 'team' ? teamsApi.saveTeam(col.id, changes) : teamsApi.savePerson(col.id, changes));
+    for (const { col, changes } of all) await (col.kind === 'team' ? teamsApi(ws).saveTeam(col.id, changes) : teamsApi(ws).savePerson(col.id, changes));
   });
 
   if (matrix.isPending || teamQs.some((q) => q.isPending) || personQs.some((q) => q.isPending)) return <p className="text-body text-muted">Loading…</p>;

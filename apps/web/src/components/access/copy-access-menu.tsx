@@ -23,11 +23,11 @@ export function CopyAccessMenu({ ws, excludePersonId, excludeTeamId, onPick }: {
       <PopoverContent align="end" className="w-60 p-1">
         <p className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">Teams</p>
         {(teams.data ?? []).filter((t) => t.id !== excludeTeamId).map((t) => (
-          <button key={t.id} type="button" onClick={() => void choose(() => teamsApi.teamRows(t.id))} className="w-full rounded-[var(--radius-control)] px-2 py-1.5 text-left text-label text-ink hover:bg-hover">{t.name}</button>
+          <button key={t.id} type="button" onClick={() => void choose(() => teamsApi(ws).teamRows(t.id))} className="w-full rounded-[var(--radius-control)] px-2 py-1.5 text-left text-label text-ink hover:bg-hover">{t.name}</button>
         ))}
         <p className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-faint">People</p>
         {(people.data ?? []).filter((p) => p.id !== excludePersonId && p.role !== 'admin').map((p) => (
-          <button key={p.id} type="button" onClick={() => void choose(() => teamsApi.personRows(p.id))} className="w-full rounded-[var(--radius-control)] px-2 py-1.5 text-left text-label text-ink hover:bg-hover">{p.name}</button>
+          <button key={p.id} type="button" onClick={() => void choose(() => teamsApi(ws).personRows(p.id))} className="w-full rounded-[var(--radius-control)] px-2 py-1.5 text-left text-label text-ink hover:bg-hover">{p.name}</button>
         ))}
       </PopoverContent>
     </Popover>

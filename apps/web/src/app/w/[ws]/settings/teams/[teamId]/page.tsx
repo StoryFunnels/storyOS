@@ -26,8 +26,8 @@ export default function TeamPage() {
   const rows = useTeamRows(ws, teamId);
   const [draft, setDraft] = useState<AccessDraft>(new Map());
   const [adding, setAdding] = useState(false);
-  const save = useTeamsMutation(ws, (changes: ReturnType<typeof pendingChanges>) => teamsApi.saveTeam(teamId, changes));
-  const members = useTeamsMutation(ws, (ids: string[]) => teamsApi.setTeamMembers(teamId, ids));
+  const save = useTeamsMutation(ws, (changes: ReturnType<typeof pendingChanges>) => teamsApi(ws).saveTeam(teamId, changes));
+  const members = useTeamsMutation(ws, (ids: string[]) => teamsApi(ws).setTeamMembers(teamId, ids));
 
   const blocked = entityGateView(combineEntityStates(entityState(teams), entityState(people), entityState(rows)), () => {
     void teams.refetch();

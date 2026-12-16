@@ -23,7 +23,7 @@ export default function PersonAccessPage() {
   const teams = useTeams(ws);
   const rows = usePersonRows(ws, userId);
   const [draft, setDraft] = useState<AccessDraft>(new Map());
-  const save = useTeamsMutation(ws, (changes: ReturnType<typeof pendingChanges>) => teamsApi.savePerson(userId, changes));
+  const save = useTeamsMutation(ws, (changes: ReturnType<typeof pendingChanges>) => teamsApi(ws).savePerson(userId, changes));
 
   const person = people.data?.find((p) => p.id === userId);
   const blocked = entityGateView(combineEntityStates(entityState(people), entityState(rows), entityState(teams)), () => {
