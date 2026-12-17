@@ -51,7 +51,8 @@ export type Entry = Vacation | SwapDay;
 export interface Person {
   id: PersonId;
   name: string;
-  carriedOver: number;
+  /** Absent for a teammate (ticket #1455: a member never reads another person's balance): never defaulted to 0, only my own row is read. */
+  carriedOver?: number;
   /** Ticket #1457: their public holidays in the loaded window (dates and names only; an admin-added day reads "Day off" to teammates). */
   holidays: { date: Iso; name: string }[];
   /** Present only on my own row (and every row for an admin): working days of vacation before today / from today on. */

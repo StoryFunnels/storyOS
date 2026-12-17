@@ -112,6 +112,8 @@ export function RequestsPage() {
                   <div className="min-w-0 flex-1">
                     <p className="text-body font-semibold text-ink">{r.name}</p>
                     <p className="text-label text-ink-secondary">{words(r)} · {KIND[r.kind].toLowerCase()}{size(r) && ` · ${size(r)}`}</p>
+                    {/* Ticket #1459: what the days are drawn from. The requester's balance is visible here and nowhere else to a member approver; absent = not shown, never a 0. */}
+                    {r.days_left !== undefined && <p data-testid="requester-days-left" className="text-label tabular-nums text-ink-secondary">{num(r.days_left)} {r.days_left === 1 ? 'day' : 'days'} left before this request</p>}
                     {r.request_note && <p data-testid="request-note" className="mt-1 text-body text-ink">“{r.request_note}”</p>}
                     <p className="text-label text-muted">{also.length ? `Also off then: ${also.slice(0, 3).join(', ')}${also.length > 3 ? ` and ${also.length - 3} more` : ''}` : 'Also off then: no one'}{r.as === 'admin' && ' · you decide as an admin'}</p>
                   </div>
