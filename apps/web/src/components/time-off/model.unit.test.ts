@@ -112,9 +112,9 @@ describe('vacationUse', () => {
   it('is 24 plus what was carried over, minus the working days of my vacations this year; weekends and swaps are free', () => {
     // 1–5 Mar 2027 is Mon–Fri; 6–7 Mar the weekend.
     const entries = [...newVacation(ME, '2027-03-01', '2027-03-07'), ...newSwap(ME, ['2027-03-10'], ['2027-03-13'])];
-    expect(vacationUse(entries, ME, 0, '2027-01-01')).toEqual({ used: 0, planned: 5, left: 24, free: 19 });
-    expect(vacationUse(entries, ME, 0, '2027-12-31')).toEqual({ used: 5, planned: 0, left: 19, free: 19 });
-    expect(vacationUse(entries, MATE, 0, '2027-12-31')).toEqual({ used: 0, planned: 0, left: 24, free: 24 });
+    expect(vacationUse(entries, ME, 0, '2027-01-01')).toEqual({ used: 0, planned: 5, requested: 0, left: 24, free: 19 });
+    expect(vacationUse(entries, ME, 0, '2027-12-31')).toEqual({ used: 5, planned: 0, requested: 0, left: 19, free: 19 });
+    expect(vacationUse(entries, MATE, 0, '2027-12-31')).toEqual({ used: 0, planned: 0, requested: 0, left: 24, free: 24 });
   });
 
   it('a day marked after the fact counts the same: one used day leaves 23, three leave 21', () => {
@@ -125,13 +125,13 @@ describe('vacationUse', () => {
       ...newVacation(ME, '2026-07-13', '2026-07-14'),
       ...newVacation(MATE, '2026-11-04', '2026-11-04'),
     ];
-    expect(vacationUse(entries, ME, 0, today)).toEqual({ used: 3, planned: 0, left: 21, free: 21 });
-    expect(vacationUse(entries, MATE, 0, today)).toEqual({ used: 1, planned: 0, left: 23, free: 23 });
+    expect(vacationUse(entries, ME, 0, today)).toEqual({ used: 3, planned: 0, requested: 0, left: 21, free: 21 });
+    expect(vacationUse(entries, MATE, 0, today)).toEqual({ used: 1, planned: 0, requested: 0, left: 23, free: 23 });
   });
 
   it('what was carried over adds to the year: 23 brought into 2027 with no new days is 47; last year’s days do not count again', () => {
     const entries = [...newVacation(MATE, '2026-11-04', '2026-11-04')];
-    expect(vacationUse(entries, MATE, 23, '2027-01-04')).toEqual({ used: 0, planned: 0, left: 47, free: 47 });
+    expect(vacationUse(entries, MATE, 23, '2027-01-04')).toEqual({ used: 0, planned: 0, requested: 0, left: 47, free: 47 });
     // Overdrawn last year: the year starts short.
     expect(vacationUse([], MATE, -3, '2027-01-04')).toMatchObject({ left: 21, free: 21 });
   });
@@ -174,5 +174,39 @@ describe('per-person terms (ticket #1433, on #1432)', () => {
   it('a half-day vacation and a named leave round-trip with their half and type', () => {
     expect(toBookingInput(newVacation(ME, '2027-03-08', '2027-03-08', 'g', { half: 'am' }))).toEqual({ kind: 'vacation', start: '2027-03-08', end: '2027-03-08', half_day: 'am' });
     expect(toBookingInput(newVacation(ME, '2027-03-08', '2027-03-09', 'g', { leave: 'custom', leaveTypeId: 'type-1' }))).toEqual({ kind: 'custom', start: '2027-03-08', end: '2027-03-09', leave_type_id: 'type-1' });
+  });
+});
+
+// Ticket #1436/#1444 — approvals: a pending request is asked for, not taken.
+describe('pending and declined bookings', () => {
+  const pending: TimeOffBooking = { id: 'b-pend', user_id: ME, kind: 'vacation', start: '2027-03-01', end: '2027-03-03', status: 'pending', approver: { user_id: 'u-boss', name: 'Dana Okafor' } } as TimeOffBooking;
+  const declined: TimeOffBooking = { id: 'b-no', user_id: ME, kind: 'vacation', start: '2027-04-05', end: '2027-04-05', status: 'declined', approver: null } as TimeOffBooking;
+  const approved: TimeOffBooking = { id: 'b-ok', user_id: ME, kind: 'vacation', start: '2027-02-01', end: '2027-02-02' } as TimeOffBooking;
+
+  it('a pending vacation is requested: it is neither used nor planned, and it does not lower what is left', () => {
+    const e = fromBookings([approved, pending]);
+    expect(vacationUse(e, ME, 0, '2027-01-01')).toEqual({ used: 0, planned: 2, requested: 3, left: 24, free: 19 });
+  });
+
+  it('a pending request in the past is still not used until it is approved', () => {
+    expect(vacationUse(fromBookings([pending]), ME, 0, '2027-12-31')).toMatchObject({ used: 0, requested: 3, left: 24 });
+  });
+
+  it('keeps who the request waits for, and marks only the pending one', () => {
+    const e = fromBookings([approved, pending]);
+    expect(e.find((x) => x.group === 'b-pend')).toMatchObject({ status: 'pending', approver: { id: 'u-boss', name: 'Dana Okafor' } });
+    expect(e.find((x) => x.group === 'b-ok')).not.toHaveProperty('status');
+  });
+
+  it('a declined request is not on the calendar', () => {
+    expect(fromBookings([declined, approved]).map((x) => x.group)).toEqual(['b-ok']);
+  });
+
+  it('the status is never sent back: a pending booking saves as the same plain vacation input', () => {
+    expect(toBookingInput(group(fromBookings([pending]), 'b-pend'))).toEqual({ kind: 'vacation', start: '2027-03-01', end: '2027-03-03' });
+  });
+
+  it('with approvals off nothing carries a status, so the calendar reads exactly as before', () => {
+    expect(fromBookings(server).some((e) => 'status' in e)).toBe(false);
   });
 });
