@@ -648,8 +648,25 @@ export class GdprService {
       anonymisedEmail: anonymisedEmailFor(userId),
       tombstone: true,
     });
-    await this.timeOffProjection.settle(workspaceId, true); // ticket #1421: the event above queued it; a failure is not a success
+    try {
+      await this.timeOffProjection.settle(workspaceId, true); // ticket #1421: the event above queued it; a failure is not a success
+    } finally {
+      await this.sweepMembersRowHistory(workspaceId, userId);
+    }
     return result;
+  }
+
+  /**
+   * Ticket #1450 — erase the Members row's history AGAIN, after the Time off projection has settled. The first erase runs as soon as
+   * the membership event is handled; a Time off run that was already in flight (it read the person's booking before the erasure
+   * deleted it) can still create its record afterwards, and creating it writes a `relation.linked` event on the person's Members row
+   * whose payload carries the record's title, "<their name> · <kind>". The projection's own cleanup deletes the Time off record with
+   * its history but never that event, which lives on the OTHER end of the link, so the name survived the erasure. Nothing can write
+   * to the row once the projection has settled, so this pass is the last word. Idempotent: the row is overwritten and its history
+   * deleted, exactly as the first pass did.
+   */
+  private async sweepMembersRowHistory(workspaceId: string, userId: string): Promise<void> {
+    await this.membersDb.erasePii(workspaceId, userId, anonymisedEmailFor(userId), true);
   }
 
   /**
@@ -710,8 +727,12 @@ export class GdprService {
     result['members_rows_erased'] = await this.membersDb.eraseEverywhere(userId, anonymisedEmail);
     // Ticket #1421 — no membership events here (#1080 above), so the Time off projection is run directly in every workspace the
     // person left: their bookings are gone, and so must be their rows in each Time off database.
-    for (const m of mine) this.timeOffProjection.dispatch(m.workspaceId);
-    for (const m of mine) await this.timeOffProjection.settle(m.workspaceId, true);
+    try {
+      for (const m of mine) this.timeOffProjection.dispatch(m.workspaceId);
+      for (const m of mine) await this.timeOffProjection.settle(m.workspaceId, true);
+    } finally {
+      await this.membersDb.eraseEverywhere(userId, anonymisedEmail);
+    }
     return { anonymized: true, user_id: userId, scope: 'global', identity_erased: true, workspaces_left: mine.length, removed: result };
   }
 
