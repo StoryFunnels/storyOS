@@ -166,8 +166,8 @@ export class TimeOffService {
 
   /**
    * Who sees what (ticket #1455, rules in leave-visibility.ts): the BALANCE fields (`carried_over`, `days_left`, `used`, `booked`,
-   * `requested`) are the caller's own and, for an admin, everyone's; a teammate of a member has none of them. A teammate's sick, unpaid,
-   * named leave and swap read as `away`. The holidays are the one thing about a teammate's terms a member reads, and only their dates and
+   * `requested`) are the caller's own and, for an admin, everyone's; a teammate of a member has none of them. A teammate's leave KIND
+   * (sick, unpaid, named leave, swap) is open to every member (ticket #1460). The holidays are the one thing about a teammate's terms a member reads, and only their dates and
    * names (ticket #1452).
    */
   async calendar(workspaceId: string, viewer: { userId: string; role: string }, q: TimeOffQuery): Promise<TimeOffCalendar> {
