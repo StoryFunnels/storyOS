@@ -77,6 +77,14 @@ export function Balance({
         />
         <span
           className="transition-[width] duration-150"
+          data-testid="requested-segment"
+          style={{
+            width: pct(u.requested),
+            background: `repeating-linear-gradient(135deg, color-mix(in srgb, ${VAC} 55%, transparent) 0 2px, transparent 2px 5px)`,
+          }}
+        />
+        <span
+          className="transition-[width] duration-150"
           style={{
             width: pct(Math.min(selected, u.free)),
             background: `repeating-linear-gradient(135deg, ${VAC} 0 3px, color-mix(in srgb, ${VAC} 30%, var(--bg-card)) 3px 6px)`,
@@ -84,7 +92,7 @@ export function Balance({
         />
       </div>
       <p className="text-label tabular-nums text-muted">
-        {u.used} taken · {u.planned} planned{selected > 0 && ` · ${selected} selected`}
+        {u.used} taken · {u.planned} planned{u.requested > 0 && ` · ${u.requested} requested`}{selected > 0 && ` · ${selected} selected`}
         {later > 0 && ` · ${later} more in ${YEAR + 1}`}
       </p>
       {carried !== 0 && (
@@ -101,7 +109,7 @@ export function Balance({
             {terms.allowance_days} a year
             {extraDays.length > 0 && <> + {extraDays.reduce((n, e) => n + e.days, 0)} extra ({extraDays.map((e) => e.note || `${e.days > 0 ? '+' : ''}${e.days}`).join(', ')})</>}
             {carried !== 0 && <> {carried > 0 ? '+' : '−'} {Math.abs(carried)} carried</>}
-            {' '}− {u.used + u.planned} taken or booked = {allowance - u.used - u.planned}.
+            {' '}− {u.used + u.planned} taken or booked = {allowance - u.used - u.planned}.{u.requested > 0 && <> {u.requested} more {u.requested === 1 ? 'is' : 'are'} requested and waiting.</>}
           </p>
           {holidaysOnWorkDays > 0 && (
             <p>

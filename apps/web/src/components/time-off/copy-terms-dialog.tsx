@@ -15,11 +15,12 @@ import { COPY_PARTS, COUNTRY_NAME, copyPatch, weekdaysWord, type CopyPart } from
 import { useQuery } from '@tanstack/react-query';
 
 const YEAR = new Date().getFullYear();
-const PART_LABEL: Record<CopyPart, string> = { holidays: 'Public holidays', allowance: 'Annual allowance', weekdays: 'Working days', carryOver: 'Carry over' };
+const PART_LABEL: Record<CopyPart, string> = { holidays: 'Public holidays', allowance: 'Annual allowance', weekdays: 'Working days', carryOver: 'Carry over', approver: 'Approver' };
 const partValue = (p: CopyPart, t: TimeOffTerms): string =>
   p === 'holidays' ? `${t.country ? COUNTRY_NAME[t.country] : 'No list'}${t.added_holidays.length ? ` + ${t.added_holidays.length} added` : ''}${t.removed_holidays.length ? `, ${t.removed_holidays.length} removed` : ''}`
   : p === 'allowance' ? `${t.allowance_days} days`
   : p === 'weekdays' ? weekdaysWord(t.working_weekdays)
+  : p === 'approver' ? (t.approver_id ? 'Set' : 'None')
   : t.carry_over ? 'Yes' : 'No';
 
 export function CopyTermsDialog({ ws, userId, name }: { ws: string; userId: string; name: string }) {

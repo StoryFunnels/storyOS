@@ -35,6 +35,7 @@ export function Bar({
   children,
   title,
   end,
+  pending,
 }: {
   color: string;
   outline?: boolean;
@@ -44,15 +45,19 @@ export function Bar({
   children?: ReactNode;
   title?: string;
   end?: ReactNode;
+  /** Asked for, not approved yet (ticket #1436): hatched in its colour, outlined, ink text. The same tell on every surface. */
+  pending?: boolean;
 }) {
   return (
     <span
       title={title}
       className={cn(
         'flex h-6 min-w-0 items-center overflow-hidden rounded-full px-2.5 text-label font-semibold transition-[opacity,box-shadow] duration-150 ease-out',
-        outline || soft ? 'text-ink' : 'text-[var(--bg-card)]',
+        outline || soft || pending ? 'text-ink' : 'text-[var(--bg-card)]',
+        pending && 'border border-dashed',
         className,
       )}
+      data-pending={pending ? '' : undefined}
       style={{
         // A day worked: the same colour, soft — the pair's letter says which day off it pays for.
         ...(outline
@@ -60,6 +65,13 @@ export function Bar({
           : soft
             ? { backgroundColor: `color-mix(in srgb, ${color} 24%, var(--bg-card))` }
             : solid(color)),
+        ...(pending
+          ? {
+              borderColor: color,
+              backgroundColor: `color-mix(in srgb, ${color} 14%, var(--bg-card))`,
+              backgroundImage: `repeating-linear-gradient(135deg, color-mix(in srgb, ${color} 38%, transparent) 0 3px, transparent 3px 7px)`,
+            }
+          : null),
         ...style,
       }}
     >

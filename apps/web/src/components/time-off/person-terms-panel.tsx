@@ -16,6 +16,8 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { SettingsBox, SettingsRow } from '@/components/settings/settings-chrome';
 import { SaveBar } from '@/components/access/save-bar';
+import { usePeople } from '@/lib/teams-api';
+import { useWorkspace } from '@/lib/queries';
 import { useHolidayPresets, usePersonBalance, usePersonTerms, useTermsMutations, useWorkspaceTerms } from '@/lib/time-off-terms-api';
 import { COUNTRY_FLAG, COUNTRY_NAME, changeCount, draftOf, termsPatch, weekdaysWord, type TermsDraft } from '@/lib/time-off-terms-model';
 
@@ -35,6 +37,9 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
   const balance = usePersonBalance(ws, userId, YEAR);
   const { save, addExtra, removeExtra } = useTermsMutations(ws, userId);
   const [edit, setEdit] = useState<TermsDraft | null>(null);
+  // The approver row only means something while approvals are on (ticket #1436); the others can pick from every active person but this one.
+  const approvalsOn = (useWorkspace(ws).data?.settings as Record<string, unknown> | undefined)?.['time_off_approvals'] === true;
+  const people = usePeople(ws);
 
   const server = terms.data?.terms;
   const draft = edit ?? (server ? draftOf(server) : null);
@@ -59,6 +64,9 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
   const carried = balance.data?.carried_over ?? 0;
   const left = balance.data?.days_left ?? server.allowance_days + carried + extraTotal;
   const taken = server.allowance_days + carried + extraTotal - left;
+  // Ticket #1457: the server splits the year's vacation into used (before today) and booked (from today). Absent = not this viewer's to see.
+  const split = balance.data?.used !== undefined && balance.data?.booked !== undefined ? { used: balance.data.used, booked: balance.data.booked } : null;
+  const minus = (n: number) => (n === 0 ? '0' : `−${num(n)}`);
   const wsCountry = workspace.data?.terms.country;
 
   const onSave = () =>
@@ -73,15 +81,22 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
   return (
     <>
       <SettingsBox title={`${YEAR} balance`} aside="Holidays are not counted">
-        <dl className="grid grid-cols-2 sm:grid-cols-5">
+        <dl className={cn('grid grid-cols-2', split ? 'sm:grid-cols-6' : 'sm:grid-cols-5')}>
           <Cell label="Allowance" value={num(server.allowance_days)} />
           <Cell label={`Carried over from ${YEAR - 1}`} value={signed(carried)} />
           <Cell label="Extra days" value={signed(extraTotal)} />
-          <Cell label="Taken & booked" value={taken === 0 ? '0' : `−${num(taken)}`} />
+          {split ? (
+            <>
+              <Cell label="Used" value={minus(split.used)} />
+              <Cell label="Booked" value={minus(split.booked)} />
+            </>
+          ) : (
+            <Cell label="Taken & booked" value={minus(taken)} />
+          )}
           <Cell label="Left" value={num(left)} tone={left < 0 ? 'warn' : 'good'} />
         </dl>
         <p className="border-t border-border-default px-3.5 py-2.5 text-label text-muted" data-testid="balance-explained">
-          {num(server.allowance_days)} + {num(carried)} carried{extraTotal ? ` + ${num(extraTotal)} extra${extraYear[0]?.note ? ` (${extraYear.map((e) => e.note).filter(Boolean).join(', ')})` : ''}` : ''} − {num(taken)} taken = {num(left)} days.
+          {num(server.allowance_days)} + {num(carried)} carried{extraTotal ? ` + ${num(extraTotal)} extra${extraYear[0]?.note ? ` (${extraYear.map((e) => e.note).filter(Boolean).join(', ')})` : ''}` : ''} {split ? <>− {num(split.used)} − {num(split.booked)}</> : <>− {num(taken)} taken</>} = {num(left)} days.
           {draft.country ? ` ${countedHolidays} public ${countedHolidays === 1 ? 'holiday' : 'holidays'} (${COUNTRY_NAME[draft.country]}) fall on working days and are not counted.` : ' No holiday list is set, so every working day counts.'}
         </p>
       </SettingsBox>
@@ -163,6 +178,14 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
             })}
           </span>
         </SettingsRow>
+        {approvalsOn && (
+          <SettingsRow title="Approver" description="Decides this person's time off. Nobody picked: it counts as soon as it is added.">
+            <Select aria-label="Approver" size="sm" value={draft.approver ?? ''} onChange={(e) => set({ approver: e.target.value || null })}>
+              <option value="">Nobody (auto-approved)</option>
+              {(people.data ?? []).filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </SettingsRow>
+        )}
         <SettingsRow title="Carry over" description="Days left on 31 Dec move to next year." inlineControls>
           <Switch aria-label="Carry over" checked={draft.carryOver} onCheckedChange={(v) => set({ carryOver: v })} />
         </SettingsRow>

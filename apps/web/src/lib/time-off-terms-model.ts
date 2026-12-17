@@ -7,6 +7,8 @@ export interface TermsDraft {
   allowance: number;
   weekdays: number[];
   carryOver: boolean;
+  /** Ticket #1436: who decides this person's bookings when approvals are on (null = nobody: auto-approved). */
+  approver: string | null;
   added: { date: string; name?: string }[];
   removed: string[];
 }
@@ -16,6 +18,7 @@ export const draftOf = (t: TimeOffTerms): TermsDraft => ({
   allowance: t.allowance_days,
   weekdays: [...t.working_weekdays].sort((a, b) => a - b),
   carryOver: t.carry_over,
+  approver: t.approver_id ?? null,
   added: t.added_holidays.map((h) => ({ ...h })),
   removed: [...t.removed_holidays],
 });
@@ -31,6 +34,7 @@ export function termsPatch(server: TimeOffTerms, d: TermsDraft): TimeOffTermsPat
   if (d.allowance !== base.allowance) patch.allowance_days = d.allowance;
   if (!sameList([...d.weekdays].sort((a, b) => a - b), base.weekdays)) patch.working_weekdays = [...d.weekdays].sort((a, b) => a - b);
   if (d.carryOver !== base.carryOver) patch.carry_over = d.carryOver;
+  if (d.approver !== base.approver) patch.approver_id = d.approver;
   if (!sameList(keyed(d.added), keyed(base.added))) patch.added_holidays = d.added;
   if (!sameList([...d.removed].sort(), [...base.removed].sort())) patch.removed_holidays = d.removed;
   return patch;
@@ -44,6 +48,7 @@ export function changeCount(server: TimeOffTerms, d: TermsDraft): number {
   if (d.allowance !== base.allowance) n++;
   if (!sameList([...d.weekdays].sort((a, b) => a - b), base.weekdays)) n++;
   if (d.carryOver !== base.carryOver) n++;
+  if (d.approver !== base.approver) n++;
   const kb = new Set(keyed(base.added)), kd = new Set(keyed(d.added));
   n += [...kd].filter((k) => !kb.has(k)).length + [...kb].filter((k) => !kd.has(k)).length;
   const rb = new Set(base.removed), rd = new Set(d.removed);
@@ -65,8 +70,8 @@ export const COUNTRY_NAME: Record<TimeOffCountry, string> = { UA: 'Ukraine', US:
 export const COUNTRY_FLAG: Record<TimeOffCountry, string> = { UA: '🇺🇦', US: '🇺🇸', PH: '🇵🇭' };
 
 /** Which parts of one person's terms "Copy settings" carries over (Dara's mock; extra days are personal and off by default). */
-export type CopyPart = 'holidays' | 'allowance' | 'weekdays' | 'carryOver';
-export const COPY_PARTS: CopyPart[] = ['holidays', 'allowance', 'weekdays', 'carryOver'];
+export type CopyPart = 'holidays' | 'allowance' | 'weekdays' | 'carryOver' | 'approver';
+export const COPY_PARTS: CopyPart[] = ['holidays', 'allowance', 'weekdays', 'carryOver', 'approver'];
 
 /** The target's PATCH for copying `parts` of `from`'s terms: holidays carry the country and both day lists. */
 export function copyPatch(from: TimeOffTerms, parts: CopyPart[]): TimeOffTermsPatch {
@@ -79,5 +84,6 @@ export function copyPatch(from: TimeOffTerms, parts: CopyPart[]): TimeOffTermsPa
   if (parts.includes('allowance')) p.allowance_days = from.allowance_days;
   if (parts.includes('weekdays')) p.working_weekdays = from.working_weekdays;
   if (parts.includes('carryOver')) p.carry_over = from.carry_over;
+  if (parts.includes('approver')) p.approver_id = from.approver_id ?? null;
   return p;
 }
