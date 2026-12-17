@@ -92,6 +92,17 @@ describe('managing my own feed', () => {
     expect(await turnOn(mate)).toBe(url);
   });
 
+  it('is a signed-in session only: a personal API token (a script, a connected AI) is refused, so the secret URL is never handed to one', async () => {
+    const minted = await as(mate, 'POST', '/me/tokens', { name: 'feed-refusal', workspace_id: ws, scope: 'write' });
+    expect(minted.statusCode, minted.body).toBe(201);
+    const apiToken = { token: minted.json().token as string };
+    for (const [method, path] of [['GET', '/feed'], ['POST', '/feed'], ['POST', '/feed/rotate'], ['DELETE', '/feed']] as const) {
+      const res = await as(apiToken, method, `${T()}${path}`);
+      expect(res.statusCode, `${method} ${path}`).toBe(403);
+      expect(res.body).not.toContain('time-off-feed/');
+    }
+  });
+
   it('a guest gets no feed (403) and an outsider none (404): the routes, with no :user to ask for another person', async () => {
     for (const method of ['GET', 'POST']) expect((await as(guest, method, `${T()}/feed`)).statusCode, method).toBe(403);
     expect((await as(guest, 'POST', `${T()}/feed/rotate`)).statusCode).toBe(403);

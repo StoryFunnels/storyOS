@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 import { codedException } from '../common/coded-exception';
 import { AuthGuard } from '../auth/auth.guard';
+import { SessionOnly } from '../auth/token-scope.guard';
 import { MinRole, WorkspaceAccessGuard } from '../workspaces/workspace-access.guard';
 import type { WorkspaceRequest } from '../workspaces/workspace-access.guard';
 import { TimeOffFeedService } from './time-off-feed.service';
@@ -17,6 +18,7 @@ import { TimeOffService } from './time-off.service';
 @ApiBearerAuth()
 @UseGuards(AuthGuard, WorkspaceAccessGuard)
 @MinRole('member')
+@SessionOnly() // the answer is a bearer secret: a person's own signed-in session only, never an API token, a connected AI or a Runner run credential
 @Controller('workspaces/:ws/time-off/feed')
 export class TimeOffFeedController {
   constructor(
