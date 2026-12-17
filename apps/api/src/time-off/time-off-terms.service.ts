@@ -141,6 +141,7 @@ export class TimeOffTermsService {
     const before = stored.get(userId);
     const next = applyPatch(before ?? NO_TERMS, patch);
     this.assertNoClash(next);
+    await this.assertApprover(workspaceId, userId, patch.approver_id);
 
     const changes = this.diff(before, next);
     if (Object.keys(changes).length) {
@@ -148,17 +149,32 @@ export class TimeOffTermsService {
         if (isDefaultTerms(next)) {
           await tx.delete(timeOffTerms).where(and(eq(timeOffTerms.workspaceId, workspaceId), eq(timeOffTerms.userId, userId)));
         } else {
-          const values = this.columns(next);
+          const values = { ...this.columns(next), approverId: next.approverId };
           await tx
             .insert(timeOffTerms)
             .values({ workspaceId, userId, ...values })
             .onConflictDoUpdate({ target: [timeOffTerms.workspaceId, timeOffTerms.userId], set: { ...values, updatedAt: new Date() } });
+        }
+        // Ticket #1436: requests still waiting follow the person's NEW approver (null = any admin decides).
+        if (changes['approver_id']) {
+          await tx
+            .update(timeOffBookings)
+            .set({ approverId: next.approverId })
+            .where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId), eq(timeOffBookings.status, 'pending')));
         }
         await recordTermsChanged(tx, { workspaceId, object: { kind: 'person', id: userId, name: person.name }, extra: { changes } });
       });
       this.projection.dispatch(workspaceId);
     }
     return this.view(userId, person.name, isDefaultTerms(next) ? undefined : next, workspace, extra);
+  }
+
+  /** Ticket #1436: an approver is an active admin or member of the workspace, and never the person themself. */
+  private async assertApprover(workspaceId: string, userId: string, approver: string | null | undefined) {
+    if (!approver) return;
+    if (approver === userId) throw codedException(422, 'time_off_approver_invalid', 'Nobody approves their own time off', { approver_id: approver });
+    if (!(await this.timeOff.people(workspaceId)).some((p) => p.userId === approver))
+      throw codedException(422, 'time_off_approver_invalid', 'The approver must be an active admin or member of this workspace', { approver_id: approver });
   }
 
   private columns(next: StoredTerms) {
@@ -195,6 +211,7 @@ export class TimeOffTermsService {
 
   /** Same body and rules as a person's PATCH. A change moves everyone who has not set that term themselves. */
   async patchWorkspace(workspaceId: string, patch: TimeOffTermsPatch): Promise<TimeOffWorkspaceTerms> {
+    if (patch.approver_id !== undefined) throw codedException(422, 'time_off_approver_per_person', 'An approver is set per person, not as a workspace default');
     const before = await this.timeOff.workspaceTermsOf(workspaceId);
     const next = applyPatch(before ?? NO_TERMS, patch);
     this.assertNoClash(next);
@@ -274,6 +291,7 @@ export class TimeOffTermsService {
       ['allowance_days', x.allowanceDays, b.allowanceDays],
       ['working_weekdays', x.workingWeekdays, b.workingWeekdays],
       ['carry_over', x.carryOver, b.carryOver],
+      ['approver_id', x.approverId, b.approverId],
       ['added_holidays', x.addedHolidays ?? [], b.addedHolidays ?? []],
       ['removed_holidays', x.removedHolidays ?? [], b.removedHolidays ?? []],
     ];

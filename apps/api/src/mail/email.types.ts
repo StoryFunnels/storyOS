@@ -15,6 +15,20 @@ export type EmailInput =
       text: string;
       unsubscribeUrl: string;
     }
+  | {
+      /** Ticket #1436 - Time off approvals: a request waits for you, a request was decided, or a request has waited 3 working days. */
+      kind: 'time-off-request';
+      to: string;
+      stage: 'requested' | 'approved' | 'declined' | 'reminder';
+      /** Who the days are for (the requester), and the days in words ("13 Jan - 15 Jan"). */
+      personName: string;
+      days: string;
+      /** Who decided (approved/declined only). */
+      deciderName?: string;
+      note?: string;
+      workspaceName: string;
+      url: string;
+    }
   | { kind: 'invite'; to: string; role: string; acceptUrl: string; workspaceName: string }
   | {
       kind: 'mention';
