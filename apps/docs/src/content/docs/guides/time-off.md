@@ -37,7 +37,14 @@ Open **Time off** in the rail. The calendar is one long strip of weeks: scroll t
 
 1. Click a day, then click another day to select the days in between.
 2. The card beside the selection counts the **working days** in it (Monday to Friday).
-3. Press **Mark as vacation**, or **Day off** to make a swap (below).
+3. Pick the **Type** in the card: **Vacation**, **Sick**, **Unpaid**, or a leave type an admin has named.
+   On a single day you can also choose **Full day**, **Morning** or **Afternoon**.
+4. Press **Mark as vacation** (the button names the type you picked), or **Day off** to make a swap (below).
+
+For a vacation the card says how many days it **counts** out of your allowance. Sick, Unpaid and named
+leave never count. Holidays on your calendar are drawn hatched on their days, with the name on hover, and are
+not counted. The panel beside the calendar has a **Your terms** box: allowance, extra days, carried over,
+taken and booked, holidays not counted and your working week. A member sees their own, read only.
 
 Your marks are listed beside the calendar. Open one to **Change dates** or **Remove** it. After a
 save you can press **Undo**. You can mark days that are already past, so days you took before the calendar
@@ -85,6 +92,12 @@ that is not zero.
 Deals differ between people and between countries, so an **admin** can set each person's **terms**,
 their own included. Nobody else can: a member can read their own terms but not change them, and a
 guest has no Time off at all.
+
+**Where:** an admin opens **Settings → Members**, picks the person and opens their **Time off** tab (next to
+**Access**). It shows the balance as the server counts it and the settings below: **Public holidays**, **Annual
+allowance**, **Extra days**, **Working days** and **Carry over**. **Save** sends everything changed in one go. To
+give someone the same deal as a colleague, **Copy settings from…** lets you choose a person and which parts to
+copy; extra days are never copied.
 
 | Term | What it does | Default |
 |---|---|---|
