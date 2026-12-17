@@ -6,13 +6,15 @@ import { ownAt, said } from './month-grid';
 import {
   YEAR,
   eachDay,
-  isWeekend,
   newSwap,
   newVacation,
+  countedDays,
+  countsOn,
   vacationUse,
-  workingDays,
+  type Counting,
   type Entry,
   type Iso,
+  type Leave,
 } from './model';
 import { useTimeOff } from './time-off-data';
 
@@ -33,12 +35,16 @@ export function useDraft(entries: Entry[], commit: Commit) {
   const [swap, setSwap] = useState(false);
   const [works, setWorks] = useState<Iso[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
-  const { me, people } = useTimeOff();
+  /** What the range is (ticket #1433): a vacation unless the person picks sick, unpaid or a named type; a single day can be a half. */
+  const [leave, setLeave] = useState<Leave>('vacation');
+  const [leaveTypeId, setLeaveTypeId] = useState<string | undefined>();
+  const [half, setHalf] = useState<'am' | 'pm' | undefined>();
+  const { me, people, counting, allowance } = useTimeOff();
   const base = editing ? entries.filter((e) => e.group !== editing) : entries;
   const mine = base.filter((e) => e.person === me);
   /** The working days in the range that I am not already away: the days a swap takes off. */
-  const offs = from && to ? eachDay(from, to).filter((d) => !isWeekend(d) && !ownAt(mine, d)) : [];
-  const free = vacationUse(base, me, people.find((p) => p.id === me)?.carriedOver ?? 0).free;
+  const offs = from && to ? eachDay(from, to).filter((d) => countsOn(counting, d) && !ownAt(mine, d)) : [];
+  const free = vacationUse(base, me, people.find((p) => p.id === me)?.carriedOver ?? 0, undefined, counting, allowance).free;
 
   const reset = useCallback(() => {
     setFrom(null);
@@ -47,6 +53,9 @@ export function useDraft(entries: Entry[], commit: Commit) {
     setSwap(false);
     setWorks([]);
     setEditing(null);
+    setLeave('vacation');
+    setLeaveTypeId(undefined);
+    setHalf(undefined);
   }, []);
   /** The range between two days, in either order (an end being moved is `b`, the end that stays is `a`). */
   const setRange = (a: Iso, b: Iso) => {
@@ -65,7 +74,16 @@ export function useDraft(entries: Entry[], commit: Commit) {
     reset();
   };
   // A change keeps the booking's id (`editing`), so it is saved as one change, not a removal and a new booking.
-  const markVacation = () => from && to && save(newVacation(me, from, to, editing ?? undefined));
+  const markVacation = () =>
+    from &&
+    to &&
+    save(
+      newVacation(me, from, to, editing ?? undefined, {
+        ...(leave !== 'vacation' ? { leave } : {}),
+        ...(leave === 'custom' && leaveTypeId ? { leaveTypeId } : {}),
+        ...(half && from === to ? { half } : {}),
+      }),
+    );
   /** A day worked instead: not a day off of this swap, not a day already marked. The last one needed saves the swap. */
   const pickWork = (d: Iso) => {
     if (offs.includes(d) || ownAt(mine, d)) return;
@@ -86,6 +104,9 @@ export function useDraft(entries: Entry[], commit: Commit) {
           ? [offDays[0]!, offDays.at(-1)!]
           : [e.day, e.day];
     setEditing(e.group);
+    setLeave(e.kind === 'vacation' ? (e.leave ?? 'vacation') : 'vacation');
+    setLeaveTypeId(e.kind === 'vacation' ? e.leaveTypeId : undefined);
+    setHalf(e.kind === 'vacation' ? e.half : undefined);
     setRange(a, b);
     setWaiting(null);
     setSwap(e.kind !== 'vacation' && offDays.length > 0);
@@ -103,6 +124,14 @@ export function useDraft(entries: Entry[], commit: Commit) {
     works,
     offs,
     free,
+    leave,
+    leaveTypeId,
+    half,
+    setLeave: (l: Leave, typeId?: string) => {
+      setLeave(l);
+      setLeaveTypeId(l === 'custom' ? typeId : undefined);
+    },
+    setHalf,
     editing,
     base,
     start,
@@ -117,11 +146,14 @@ export function useDraft(entries: Entry[], commit: Commit) {
 }
 export type Draft = ReturnType<typeof useDraft>;
 
-/** Working days in [from, to]: all of them, and the ones in this year (what this year's days pay for). */
-export function countDays(from: Iso, to: Iso) {
-  const all = workingDays(from, to);
-  const thisYear = eachDay(from, to).filter(
-    (d) => !isWeekend(d) && d.startsWith(String(YEAR)),
-  ).length;
-  return { all, thisYear };
+/**
+ * What the range takes from my days, by my own rule (working weekdays, no holiday of mine): all of it, and the part in this
+ * year (what this year's days pay for). A sick or unpaid range takes nothing, a half day 0.5. `days` = the days it covers.
+ */
+export function countDays(from: Iso, to: Iso, counting: Counting, leave: Leave = 'vacation', half?: 'am' | 'pm') {
+  const days = eachDay(from, to).filter((d) => countsOn(counting, d));
+  const factor = half && from === to ? 0.5 : 1;
+  const taken = countedDays(counting, from, to, leave, half);
+  const thisYear = leave === 'vacation' ? days.filter((d) => d.startsWith(String(YEAR))).length * factor : 0;
+  return { all: days.length, taken, thisYear };
 }

@@ -66,7 +66,8 @@ describe('ticket #1407 - create_workspace', () => {
     const { calls, call } = setup({ workspaces: [] });
     const out = JSON.parse((await call('create_workspace', { name: 'Pinewood Studio' })).content[0]!.text);
     expect(calls.filter((c) => c.method === 'POST')).toEqual([{ method: 'POST', path: '/api/v1/workspaces', body: { name: 'Pinewood Studio' } }]);
-    expect(out.workspace).toEqual({ id: 'ws-new', name: 'Pinewood Studio' });
+    // ticket #1442: the workspace is echoed through the allowlisted view, which always answers the Time off switch (off, for a new one).
+    expect(out.workspace).toEqual({ id: 'ws-new', name: 'Pinewood Studio', settings: { time_off: false } });
     expect(out.next).toMatch(/apply_template/);
   });
 

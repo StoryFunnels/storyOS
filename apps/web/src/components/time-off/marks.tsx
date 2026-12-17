@@ -1,7 +1,7 @@
 // Time off (ticket #1404) — the bars a mark is drawn with, and their colours.
 import type { CSSProperties, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import type { Kind, Person, PersonId } from './model';
+import type { Kind, Leave, Person, PersonId } from './model';
 
 /** One colour per kind on my own calendar; the label is written on the mark itself, so there is no legend. */
 const TONE: Record<Kind, string> = {
@@ -12,6 +12,9 @@ const TONE: Record<Kind, string> = {
 const TEAM = ['var(--c7)', 'var(--c6)', 'var(--c3)', 'var(--c4)', 'var(--c8)', 'var(--c1)'];
 
 export const toneColor = (kind: Kind) => TONE[kind];
+/** Sick, unpaid and named leave each their own tone on my calendar (never my vacation's c2 or swap's c5). */
+const LEAVE_TONE: Record<Leave, string> = { vacation: 'var(--c2)', sick: 'var(--c4)', unpaid: 'var(--c8)', custom: 'var(--c6)' };
+export const leaveColor = (leave: Leave) => LEAVE_TONE[leave];
 /** A teammate's colour: by their place among the others on the calendar (names sorted), so it stays put between visits. */
 export function personColor(people: Person[], me: PersonId, person: PersonId): string {
   const i = people.filter((p) => p.id !== me).findIndex((p) => p.id === person);

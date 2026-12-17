@@ -32,7 +32,7 @@ full descriptions, so it does not need a lead plus a second call.
 | Tool | What it does |
 |---|---|
 | `get_started` | Orientation, a workspace map, and an index of reference sections. Pass `section` to read one (FILTERS, ICONS, TOOL NOTES for a tool). |
-| `list_workspaces` | Workspaces the token can access. |
+| `list_workspaces` | Workspaces the token can access: id, name, slug, description, role and whether Time off is on. No integration state or other settings. |
 | `list_databases` | Databases in a workspace. |
 | `describe_database` | A database's schema — exact `api_name`s, types, options, relation targets: what a write is keyed by. |
 | `search` | Full-text record search — turn a name into a real id. |
@@ -106,7 +106,7 @@ personal view is only reachable from here today.
 
 | Tool | What it does |
 |---|---|
-| `get_workspace` | One workspace by name, slug or id, with its full metadata and settings. |
+| `get_workspace` | One workspace by name, slug or id: description, role and whether Time off is on. Integration state (Linear, GitHub, Slack) is not returned here; it stays behind the tools that own it. |
 | `list_members` / `list_invites` | Who is in the workspace and their role (check **before** writing a `user` field — a non-member is rejected); invitations not yet accepted. Read-only. |
 | `list_teams` / `get_effective_access` | Admin only. The teams with their members and what each is shared with; one person's level on every space and database and where it comes from (a team, an exception, an open space), or the matrix by team. |
 | `list_relations` / `get_relation` | The whole relation graph in one call (read before structural work); one relation's sides, cardinality, auto-link rules and the comparable fields `set_auto_link` accepts. |

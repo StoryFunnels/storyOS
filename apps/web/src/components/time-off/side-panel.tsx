@@ -2,20 +2,22 @@
 'use client';
 
 import { X } from 'lucide-react';
-import { TIME_OFF_DEFAULT_DAYS } from '@storyos/schemas';
 import { cn } from '@/lib/utils';
+import { COUNTRY_NAME, weekdaysWord } from '@/lib/time-off-terms-model';
 import type { Commit } from './draft';
 import { SwapTag, bookingLabel, said, swapTags, swapWords } from './month-grid';
-import { toneColor } from './marks';
+import { leaveColor, toneColor } from './marks';
 import {
   TODAY,
   YEAR,
   fmtMonth,
+  leaveOf,
   span,
   vacationUse,
   without,
   type Entry,
   type Iso,
+  type Vacation,
 } from './model';
 import { useTimeOff } from './time-off-data';
 
@@ -32,10 +34,11 @@ export function Balance({
   selected: number;
   later?: number;
 }) {
-  const { me, people } = useTimeOff();
+  const { me, people, counting, allowance: own, terms, extraDays, holidayNames, isDefault } = useTimeOff();
   const carried = people.find((p) => p.id === me)?.carriedOver ?? 0;
-  const allowance = TIME_OFF_DEFAULT_DAYS + carried;
-  const u = vacationUse(entries, me, carried);
+  const allowance = own + carried;
+  const u = vacationUse(entries, me, carried, undefined, counting, own);
+  const holidaysOnWorkDays = Object.keys(holidayNames).filter((d) => counting.weekdays.includes((new Date(`${d}T00:00:00Z`).getUTCDay() || 7)) && d.startsWith(String(YEAR))).length;
   const left = u.free - selected;
   const pct = (n: number) => `${allowance > 0 ? (Math.max(0, n) / allowance) * 100 : 0}%`;
   return (
@@ -89,6 +92,24 @@ export function Balance({
           {carried > 0 ? '+' : '−'}
           {Math.abs(carried)} carried over from {YEAR - 1}
         </p>
+      )}
+      {/* The balance explains itself (ticket #1433): where its days come from, and what is not counted. Nothing is added until an admin sets something. */}
+      {terms && !isDefault && (
+        <div data-testid="my-terms" className="flex flex-col gap-1 rounded-[var(--radius-control)] bg-hover px-2.5 py-2 text-label text-ink-secondary">
+          <p className="font-semibold text-ink">Your terms</p>
+          <p className="tabular-nums">
+            {terms.allowance_days} a year
+            {extraDays.length > 0 && <> + {extraDays.reduce((n, e) => n + e.days, 0)} extra ({extraDays.map((e) => e.note || `${e.days > 0 ? '+' : ''}${e.days}`).join(', ')})</>}
+            {carried !== 0 && <> {carried > 0 ? '+' : '−'} {Math.abs(carried)} carried</>}
+            {' '}− {u.used + u.planned} taken or booked = {allowance - u.used - u.planned}.
+          </p>
+          {holidaysOnWorkDays > 0 && (
+            <p>
+              {holidaysOnWorkDays} public holidays{terms.country ? ` (${COUNTRY_NAME[terms.country]})` : ''} fall on your working days and are not counted.
+            </p>
+          )}
+          <p>You work {weekdaysWord(terms.working_weekdays)}. An admin sets these; ask one to change them.</p>
+        </div>
       )}
     </section>
   );
@@ -156,7 +177,7 @@ export function MyList({
           onClick={() => onShow(first)}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
-          <DateTile day={first} tone={toneColor(vac ? 'vacation' : 'swap')} />
+          <DateTile day={first} tone={vac ? leaveColor(leaveOf(g.find((e): e is Vacation => e.kind === 'vacation')!)) : toneColor('swap')} />
           <span className="min-w-0 flex-1">
             {vac ? (
               <>
@@ -196,7 +217,7 @@ export function MyList({
     <>
       <section aria-label="Vacations" className="flex flex-col gap-2">
         <h2 className="text-label font-semibold uppercase tracking-[0.04em] text-muted">
-          Vacations
+          {vacations.some(({ g }) => g.some((e) => e.kind === 'vacation' && leaveOf(e) !== 'vacation')) ? 'Vacations & leave' : 'Vacations'}
         </h2>
         {vacations.length ? (
           <ul className="flex flex-col gap-2">{vacations.map(row)}</ul>

@@ -11,8 +11,11 @@ import { useTheme } from '@/lib/theme';
 import { CalendarView, SHOWN_DAYS } from './calendar-view';
 import { SOFT_ICON } from './month-grid';
 import { YEAR, fromBookings } from './model';
+import { useLeaveTypes, usePersonTermsYears } from '@/lib/time-off-terms-api';
 import {
   TimeOffContext,
+  type TimeOffContextValue,
+  DEFAULT_TERMS_CONTEXT,
   TimeOffUnavailable,
   peopleOf,
   useCommit,
@@ -76,7 +79,25 @@ export function TimeOffPage() {
 function Loaded({ ws, data }: { ws: string; data: TimeOffCalendar }) {
   const entries = useMemo(() => fromBookings(data.bookings), [data.bookings]);
   const people = useMemo(() => peopleOf(data), [data]);
-  const ctx = useMemo(() => ({ me: data.me, people }), [data.me, people]);
+  const years = [YEAR - 1, YEAR, YEAR + 1];
+  const mine = usePersonTermsYears(ws, data.me, years);
+  const types = useLeaveTypes(ws);
+  const mineKey = mine.map((q) => q.dataUpdatedAt).join(',');
+  const ctx = useMemo<TimeOffContextValue>(() => {
+    const ok = mine.map((q) => q.data).filter((d): d is NonNullable<typeof d> => Boolean(d));
+    const own = ok.find((_, i) => years[i] === YEAR) ?? ok[0];
+    if (!own) return { me: data.me, people, ...DEFAULT_TERMS_CONTEXT, leaveTypes: types.data?.custom ?? [] };
+    const t = own.terms;
+    const holidays = new Set(ok.flatMap((d) => (d.holidays ?? []).map((h) => h.date)));
+    const holidayNames = Object.fromEntries(ok.flatMap((d) => (d.holidays ?? []).map((h) => [h.date, h.name] as const)));
+    const extra = own.extra_days.filter((e) => e.year === YEAR);
+    return {
+      me: data.me, people,
+      counting: { weekdays: t.working_weekdays, holidays },
+      allowance: t.allowance_days + extra.reduce((n, e) => n + e.days, 0),
+      terms: t, extraDays: extra, leaveTypes: types.data?.custom ?? [], holidayNames, isDefault: own.is_default,
+    };
+  }, [data.me, people, mineKey, types.data]);
   const commit = useCommit(ws, data.me, entries);
   return (
     <TimeOffContext.Provider value={ctx}>
