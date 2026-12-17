@@ -343,8 +343,12 @@ export class RecordsService implements OnModuleInit {
 
   /** Live field definitions + valid option ids, in validator shape. */
   async fieldDefs(databaseId: string, reader: Db = this.db): Promise<FieldDef[]> {
+    // Ticket #1449 — a TOTAL order (position, then id for equal positions), because `project()` emits a record's `values` keys in
+    // the order of these defs. Without an ORDER BY Postgres answers by the (database_id, api_name) index (alphabetical) or by heap
+    // order depending on table statistics, so the same record's keys came back in two orders across an auto-ANALYZE.
     const fieldRows = await reader.query.fields.findMany({
       where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)),
+      orderBy: [asc(fields.position), asc(fields.id)],
     });
     const selectFieldIds = fieldRows
       .filter((f) => f.type === 'select' || f.type === 'multi_select' || f.type === 'workflow')
