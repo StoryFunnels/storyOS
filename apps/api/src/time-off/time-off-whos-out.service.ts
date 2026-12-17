@@ -37,11 +37,11 @@ export function localMoment(now: Date, timeZone: string): { date: string; hour: 
 
 export interface OutToday {
   name: string;
-  /** What is said: "vacation", "away", "sick", a named leave, optionally with "am"/"pm" and "back 9 Jan". */
+  /** What is said: "vacation", "sick", a named leave, optionally with "am"/"pm" and "back 9 Jan". */
   detail: string;
 }
 
-/** `Out today: Anton (vacation, back 9 Jan), Illia (away)`. */
+/** `Out today: Anton (vacation, back 9 Jan), Illia (sick, back 10 Jan)`. */
 export function whosOutText(out: OutToday[]): string {
   return `Out today: ${out.map((o) => `${o.name} (${o.detail})`).join(', ')}`;
 }
@@ -65,8 +65,7 @@ function nextWorkingDay(after: string, weekdays: number[]): string {
  * claimed and nothing is sent, so someone marked away later that morning is still announced by the next sweep, once.
  *
  * What it says is what a PLAIN MEMBER would read on the calendar (the message goes to everyone): the viewer is a member who is nobody's
- * teammate, so leave-visibility.ts shows a vacation as a vacation and every other kind as "away" unless the admin allowed types. Only
- * approved bookings. Delivered to the Slack connection when there is one; when it is missing or the post fails, as an Inbox notification
+ * teammate. Ticket #1460: every member sees the REAL kind of a booking (sick as sick), so the message says it. Only approved bookings. Delivered to the Slack connection when there is one; when it is missing or the post fails, as an Inbox notification
  * to every person on the calendar, once.
  */
 @Injectable()
@@ -124,11 +123,11 @@ export class TimeOffWhosOutService implements OnModuleInit, OnModuleDestroy {
     const names = new Map(cal.people.map((p) => [p.user_id, p.name]));
     const byPerson = new Map<string, string>();
     for (const b of approved as TimeOffBooking[]) {
-      if (b.kind === 'swap') continue; // a real swap only reaches a member's eyes as `away` days below, or with types allowed
+      if (b.kind === 'swap') continue; // a swap is told by its day off, below
       if (b.start > date || b.end < date) continue;
       const word = b.kind === 'custom' ? (b.leave_type_id ? typeName.get(b.leave_type_id) : undefined) ?? 'leave' : b.kind;
       const half = b.half_day ? [b.half_day] : [];
-      const back = b.kind !== 'away' && !b.half_day ? [`back ${shortDate(nextWorkingDay(b.end, weekdays))}`] : [];
+      const back = !b.half_day ? [`back ${shortDate(nextWorkingDay(b.end, weekdays))}`] : [];
       if (!byPerson.has(b.user_id)) byPerson.set(b.user_id, [word, ...half, ...back].join(', '));
     }
     for (const b of approved as TimeOffBooking[]) {

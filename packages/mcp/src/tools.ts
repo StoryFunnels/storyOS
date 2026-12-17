@@ -6219,7 +6219,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       // Ticket #1436: the approvals switch and the sick-leave exemption, the same kind of setup an admin asks an AI for.
       if (time_off_approvals !== undefined) body.time_off_approvals = time_off_approvals;
       if (time_off_sick_exempt !== undefined) body.time_off_sick_exempt = time_off_sick_exempt;
-      // Ticket #1435: the who's-out message and its zone. NOT `time_off_show_leave_types`: the server refuses it from any non-human source (it lifts sick-leave privacy), so a tool for it could only 403.
+      // Ticket #1435: the who's-out message and its zone.
       if (time_off_whos_out !== undefined) body.time_off_whos_out = time_off_whos_out;
       if (time_off_timezone !== undefined) body.time_off_timezone = time_off_timezone;
       if (approve_pending_count !== undefined) body.approve_pending_count = approve_pending_count;

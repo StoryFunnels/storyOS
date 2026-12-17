@@ -86,8 +86,6 @@ export const updateWorkspaceSchema = atLeastOneField(z.object({
   time_off_sick_exempt: z.boolean().optional(),
   /** Ticket #1435 - "Say who is out each morning": one message per working day, only when someone is away. Off by default. */
   time_off_whos_out: z.boolean().optional(),
-  /** Ticket #1435 - "Show leave types to everyone": off by default, so a teammate's sick / unpaid / named leave reads as "away" in the feed and the message. */
-  time_off_show_leave_types: z.boolean().optional(),
   /** Ticket #1435 - the zone that decides "this morning" for the who's-out message (default UTC). null clears it. */
   time_off_timezone: timeOffTimezoneSchema.nullable().optional(),
   /**

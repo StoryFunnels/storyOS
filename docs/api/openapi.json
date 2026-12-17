@@ -15242,9 +15242,6 @@
           "time_off_whos_out": {
             "type": "boolean"
           },
-          "time_off_show_leave_types": {
-            "type": "boolean"
-          },
           "time_off_timezone": {
             "type": "string",
             "minLength": 1,

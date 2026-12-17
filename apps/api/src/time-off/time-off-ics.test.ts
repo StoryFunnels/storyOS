@@ -28,7 +28,7 @@ describe('ticket #1435 - the iCal writer', () => {
 describe("ticket #1435 - the who's-out helpers", () => {
   it('says the day and the line the ticket shows', () => {
     expect(shortDate('2027-01-09')).toBe('9 Jan');
-    expect(whosOutText([{ name: 'Anton', detail: 'vacation, back 9 Jan' }, { name: 'Illia', detail: 'away' }])).toBe('Out today: Anton (vacation, back 9 Jan), Illia (away)');
+    expect(whosOutText([{ name: 'Anton', detail: 'vacation, back 9 Jan' }, { name: 'Illia', detail: 'sick, back 10 Jan' }])).toBe('Out today: Anton (vacation, back 9 Jan), Illia (sick, back 10 Jan)');
   });
   it('reads the local day and hour in a zone, and falls back to UTC for a zone it does not know', () => {
     const t = new Date('2027-06-15T23:30:00Z');

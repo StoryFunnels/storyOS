@@ -6165,7 +6165,6 @@ export interface components {
             time_off_approvals?: boolean;
             time_off_sick_exempt?: boolean;
             time_off_whos_out?: boolean;
-            time_off_show_leave_types?: boolean;
             time_off_timezone?: string | null;
             approve_pending_count?: number;
             description?: string | null;

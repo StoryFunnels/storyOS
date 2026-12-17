@@ -140,15 +140,14 @@ export class WorkspacesService {
       /** Ticket #1436 - "Bookings need approval" (off by default) and the sick-leave exemption (on by default). */
       time_off_approvals?: boolean;
       time_off_sick_exempt?: boolean;
-      /** Ticket #1435 - the who's-out message switch, the leave-types switch and the zone (null clears it). */
+      /** Ticket #1435 - the who's-out message switch and the zone (null clears it). */
       time_off_whos_out?: boolean;
-      time_off_show_leave_types?: boolean;
       time_off_timezone?: string | null;
       /** Ticket #1436 - the number of waiting requests the caller expects turning approvals off to approve. */
       approve_pending_count?: number;
     },
   ) {
-    const { private_attachments, agents_may_publish_skills, default_agent_model, description, branding, time_off, time_off_approvals, time_off_sick_exempt, time_off_whos_out, time_off_show_leave_types, time_off_timezone, approve_pending_count, ...rest } = patch;
+    const { private_attachments, agents_may_publish_skills, default_agent_model, description, branding, time_off, time_off_approvals, time_off_sick_exempt, time_off_whos_out, time_off_timezone, approve_pending_count, ...rest } = patch;
     // Ticket #1436 - refuse BEFORE anything is written: turning approvals off approves what is waiting, and only with the count in hand.
     if (time_off_approvals === false) {
       const [cur] = await this.db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, id));
@@ -169,7 +168,7 @@ export class WorkspacesService {
     // Same read-modify-write as the integration settings blobs (slack/github/linear
     // services): `settings` is a shared jsonb bag, so a flag write must merge over
     // the current value rather than clobber it.
-    if (private_attachments !== undefined || agents_may_publish_skills !== undefined || default_agent_model !== undefined || branding !== undefined || time_off !== undefined || time_off_approvals !== undefined || time_off_sick_exempt !== undefined || time_off_whos_out !== undefined || time_off_show_leave_types !== undefined || time_off_timezone !== undefined) {
+    if (private_attachments !== undefined || agents_may_publish_skills !== undefined || default_agent_model !== undefined || branding !== undefined || time_off !== undefined || time_off_approvals !== undefined || time_off_sick_exempt !== undefined || time_off_whos_out !== undefined || time_off_timezone !== undefined) {
       const current = await this.db.query.workspaces.findFirst({ where: eq(workspaces.id, id) });
       const currentSettings = (current?.settings as Record<string, unknown>) ?? {};
       const kept = { ...currentSettings };
@@ -184,7 +183,6 @@ export class WorkspacesService {
         ...(time_off_approvals !== undefined ? { time_off_approvals } : {}),
         ...(time_off_sick_exempt !== undefined ? { time_off_sick_exempt } : {}),
         ...(time_off_whos_out !== undefined ? { time_off_whos_out } : {}),
-        ...(time_off_show_leave_types !== undefined ? { time_off_show_leave_types } : {}),
         ...(time_off_timezone ? { time_off_timezone } : {}),
         // #539 — a SUB-merge, not a replace: patching just `accent_color`
         // must not clear an already-set `logo_url`, the same "field omitted =

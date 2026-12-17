@@ -143,11 +143,6 @@ export class WorkspaceController {
     if (body.default_agent_model !== undefined && (req.auth?.source ?? 'human') !== 'human') {
       throw new ForbiddenException('The default model for agents is decided by a person: it cannot be changed through an API token or a connected AI, even one acting for an admin. Change it in Agent rules.');
     }
-    // Ticket #1435 - "show leave types to everyone" lifts the privacy of sick leave for the whole workspace: a decision by a person, like
-    // the switches above (refused when the key is PRESENT, either value). The other two time off switches are ordinary admin settings.
-    if (body.time_off_show_leave_types !== undefined && (req.auth?.source ?? 'human') !== 'human') {
-      throw new ForbiddenException('Whether teammates see each other\'s leave types is decided by a person: it cannot be changed through an API token or a connected AI, even one acting for an admin. Change it in Time off settings.');
-    }
     return this.workspaces.update(req.membership.workspaceId, body);
   }
 

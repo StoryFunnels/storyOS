@@ -7,7 +7,7 @@ import { call, joinAs } from './helpers/members';
 import type { Person } from './helpers/members';
 import { DB } from '../src/db/db.module';
 import type { Db } from '../src/db/client';
-import { activityEvents, memberships, notifications, userPreferences } from '../src/db/schema';
+import { activityEvents, memberships, notifications, userPreferences, workspaces } from '../src/db/schema';
 import { mintFeedToken } from '../src/time-off/time-off-feed-token';
 import { TimeOffWhosOutService } from '../src/time-off/time-off-whos-out.service';
 import { TimeOffModule } from '../src/time-off/time-off.module';
@@ -131,11 +131,14 @@ describe('what the feed contains', () => {
     expect(res.body).toContain(`DTSTART;VALUE=DATE:${d(10)}\r\nDTEND;VALUE=DATE:${d(13)}\r\nSUMMARY:Feed Omar - Vacation`);
   });
 
-  it('a plain member reads a teammate\'s sick, unpaid and named leave as "Away" and a vacation as a vacation, and never a note or a balance', async () => {
+  it('a plain member reads a teammate\'s REAL kind (sick as sick, a named leave by its name), and never a note, a balance, an approver or an allowance', async () => {
     const body = await ics(await turnOn(mate));
     expect(body).toContain('SUMMARY:Feed Omar - Vacation');
-    expect(body.match(/SUMMARY:Feed Omar - Away/g)).toHaveLength(3);
-    for (const secret of ['Sick', 'sick', 'Unpaid', 'unpaid', 'Medical', 'days_left', 'allowance', 'approver']) expect(body, secret).not.toContain(secret);
+    expect(body).toContain('SUMMARY:Feed Omar - Sick');
+    expect(body).toContain('SUMMARY:Feed Omar - Unpaid leave');
+    expect(body).toContain('SUMMARY:Feed Omar - Medical appointment');
+    expect(body).not.toContain('Away');
+    for (const secret of ['days_left', 'allowance', 'approver', 'requested', 'Doctor note']) expect(body, secret).not.toContain(secret);
     expect(body).toContain('SUMMARY:Feed Mate - Vacation (am)');
   });
 
@@ -154,17 +157,15 @@ describe('what the feed contains', () => {
     expect(await ics(await turnOn(admin))).not.toContain('Mate private day');
   });
 
-  it('the admin\'s "show leave types" switch lifts the kinds for everyone, and only a person may flip it', async () => {
-    const mateUrl = await turnOn(mate);
-    expect((await as(admin, 'PATCH', `/workspaces/${ws}`, { time_off_show_leave_types: true })).statusCode).toBe(200);
-    const body = await ics(mateUrl);
-    expect(body).toContain('SUMMARY:Feed Omar - Sick');
-    // The in-app calendar agrees: one switch, every surface.
+  it('there is no "show leave types" setting any more: the key is not accepted, and the calendar and the feed say the same thing', async () => {
+    const res = await as(admin, 'PATCH', `/workspaces/${ws}`, { time_off_show_leave_types: true });
+    expect(res.statusCode).toBe(422); // the strict schema refuses the retired key
+    const [row] = await db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, ws));
+    expect(Object.keys(row!.settings as object)).not.toContain('time_off_show_leave_types');
     const cal = (await as(mate, 'GET', `${T()}?year=${day(0).slice(0, 4)}&from=${day(0)}&to=${day(60)}`)).json() as { bookings: Array<{ kind: string }> };
     expect(cal.bookings.some((b) => b.kind === 'sick')).toBe(true);
-    expect((await as(mate, 'PATCH', `/workspaces/${ws}`, { time_off_show_leave_types: false })).statusCode).toBe(403);
-    expect((await as(admin, 'PATCH', `/workspaces/${ws}`, { time_off_show_leave_types: false })).statusCode).toBe(200);
-    expect(await ics(mateUrl)).not.toContain('Feed Omar - Sick');
+    expect(cal.bookings.some((b) => b.kind === 'away')).toBe(false);
+    expect(await ics(await turnOn(mate))).toContain('Feed Omar - Sick');
   });
 
   it('holds approved bookings only: a request that waits, and one that was declined, are not in anyone\'s calendar app', async () => {
@@ -316,11 +317,11 @@ describe("the who's-out message", () => {
     expect(await sent()).toHaveLength(0);
   });
 
-  it('says who is out, once, to every person on the calendar and nobody else: a vacation with its return day, sick as "away"', async () => {
+  it('says who is out, once, to every person on the calendar and nobody else: a vacation and a sick day, each with its return day', async () => {
     expect((await flags({ time_off_whos_out: true })).statusCode).toBe(200);
     expect(await service.sweep(at('2027-06-15T09:00:00Z'), ws)).toBe(1);
     const rows = await sent();
-    const text = 'Out today: Feed Mate (away), Feed Omar (vacation, back 21 Jun)';
+    const text = 'Out today: Feed Mate (sick, back 16 Jun), Feed Omar (vacation, back 21 Jun)';
     expect(rows.map((r) => r.snippet)).toEqual(Array(rows.length).fill(text));
     const onCalendar = await recipients();
     expect(new Set(rows.map((r) => r.userId))).toEqual(new Set(onCalendar));
@@ -351,12 +352,12 @@ describe("the who's-out message", () => {
     expect((await flags({ time_off_timezone: null })).statusCode).toBe(200);
   });
 
-  it('shows the real kinds when the admin allowed types', async () => {
+  it('says the real kind of each person, with no "away" and no setting to hide it', async () => {
     await book(mate, { kind: 'sick', start: '2027-06-23', end: '2027-06-23' });
-    expect((await flags({ time_off_show_leave_types: true })).statusCode).toBe(200);
     expect(await service.sweep(at('2027-06-23T09:00:00Z'), ws)).toBe(1);
-    expect(await sent('Out today: Feed Mate (sick, back 24 Jun)')).not.toHaveLength(0);
-    expect((await flags({ time_off_show_leave_types: false })).statusCode).toBe(200);
+    const rows = await sent('Out today: Feed Mate (sick, back 24 Jun)');
+    expect(rows).not.toHaveLength(0);
+    expect(rows.every((r) => !/away/i.test(r.snippet ?? ''))).toBe(true);
   });
 
   it('announces approved bookings only', async () => {
