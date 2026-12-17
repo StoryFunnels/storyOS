@@ -1,12 +1,22 @@
 import { Module } from '@nestjs/common';
+import { DatabasesModule } from '../databases/databases.module';
+import { FieldsModule } from '../fields/fields.module';
+import { MembersDbModule } from '../members/members-db.module';
+import { RecordsModule } from '../records/records.module';
+import { RelationsModule } from '../relations/relations.module';
+import { ViewsModule } from '../views/views.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { TimeOffController } from './time-off.controller';
+import { TimeOffDbService } from './time-off-db.service';
+import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
 import { TimeOffService } from './time-off.service';
 
 /** Time off (ticket #1403): the team calendar, off until the workspace's admin turns it on (`workspaces.settings.time_off`). */
 @Module({
-  imports: [WorkspacesModule],
+  imports: [WorkspacesModule, DatabasesModule, FieldsModule, RecordsModule, RelationsModule, ViewsModule, MembersDbModule],
   controllers: [TimeOffController],
-  providers: [TimeOffService],
+  providers: [TimeOffService, TimeOffDbService, TimeOffProjectionSubscriber],
+  // Ticket #1421 — the global erasure (GdprService) runs the projection for every workspace the person leaves.
+  exports: [TimeOffProjectionSubscriber],
 })
 export class TimeOffModule {}

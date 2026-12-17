@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CONVERTED_FROM_HOVER, MEMBERS_COPY, ROLE_DESCRIPTIONS } from './members-copy';
+import { CONVERTED_FROM_HOVER, MEMBERS_COPY, ROLE_DESCRIPTIONS, showsRoleMenu } from './members-copy';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 const members = readFileSync(join(SRC, 'app/w/[ws]/settings/members/page.tsx'), 'utf8');
@@ -47,5 +47,19 @@ describe('no explanation on these pages is hover-only (#1186 AC3)', () => {
   it('no native select anywhere on the page: the member rows use the role menu, the invite dialog the shared MenuSelect (parity rows Members 4, 5, 12)', () => {
     expect(members).not.toMatch(/<select|<Select\b/);
     expect(members).toContain('<MenuSelect');
+  });
+});
+
+describe('who gets the role menu (ticket #1409)', () => {
+  it('gives an admin the menu on everyone but themselves', () => {
+    expect(showsRoleMenu(true, 'other', 'me')).toBe(true);
+    expect(showsRoleMenu(true, 'me', 'me')).toBe(false);
+  });
+  it('gives a non-admin no menu on any row, their own included', () => {
+    expect(showsRoleMenu(false, 'other', 'me')).toBe(false);
+    expect(showsRoleMenu(false, 'me', 'me')).toBe(false);
+  });
+  it('offers nobody the menu until the session is known', () => {
+    expect(showsRoleMenu(true, 'other', undefined)).toBe(false);
   });
 });

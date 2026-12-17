@@ -50,6 +50,7 @@ import { databaseColor } from '@/lib/entity-color';
 import { StateGlyph } from '@/components/views/state-glyph';
 import { collectionQueryView } from './collection-query';
 import { EmptyState } from '@/components/ui/empty-state';
+import { isReadOnlySystemDatabase } from '@/lib/system-databases';
 
 const COLLECTION_CAP = 50;
 
@@ -449,8 +450,9 @@ export function CollectionSection({ field, schemaEditable, onToggleZone, readOnl
             )}
           </div>
           ) : null}
-          {/* Add lives OUTSIDE the overflow-hidden card so its picker never clips. */}
-          {!readOnly && (
+          {/* Add lives OUTSIDE the overflow-hidden card so its picker never clips. Ticket #1421: not offered when the target is a
+              read-only system database (Time off on a Members record), where linking is the server's alone and would only fail. */}
+          {!readOnly && !isReadOnlySystemDatabase(targetDb.data) && (
             <div
               className={cn(
                 'relative flex items-center gap-3 px-1',

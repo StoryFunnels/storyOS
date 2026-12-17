@@ -88,6 +88,17 @@ const getRule = async (f: Fx, id: string) => (await asAdmin('GET', ruleUrl(f, id
 const rowOf = async (id: string) => (await db.select().from(automations).where(eq(automations.id, id)))[0]!;
 const runsOf = (ruleId: string) => db.select().from(automationRuns).where(eq(automationRuns.automationId, ruleId)).orderBy(desc(automationRuns.createdAt));
 
+/**
+ * Ticket #1383: the activity events about ONE rule. Never count `activity_events` workspace-wide: the workspace is shared by every test
+ * in this file (and earlier tests' async writes can land between a "before" and an "after" read), which made 'REFUSED take-over' fail
+ * in a full shard with 91 events where it had counted 90. An event about this rule carries the rule's id as its payload object.
+ */
+async function eventsAbout(ruleId: string) {
+  return (await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, wsId))).filter(
+    (e) => (e.payload as { object?: { id?: string } } | null)?.object?.id === ruleId,
+  );
+}
+
 async function degrade(person: Person, how: 'viewer' | 'revoked' | 'left') {
   if (how === 'viewer') await db.update(accessGrants).set({ role: 'viewer' }).where(and(eq(accessGrants.userId, person.id), eq(accessGrants.workspaceId, wsId)));
   else if (how === 'revoked') await db.delete(accessGrants).where(and(eq(accessGrants.userId, person.id), eq(accessGrants.workspaceId, wsId)));
@@ -110,8 +121,12 @@ async function fire(f: Fx, ruleId: string, recordId: string) {
 }
 const newOrder = async (f: Fx) => (await asAdmin('POST', `/workspaces/${wsId}/databases/${f.orders}/records`, { values: { name: 'Order' } })).json().id as string;
 const statusOf = async (f: Fx, id: string) => ((await asAdmin('GET', `/workspaces/${wsId}/databases/${f.orders}/records/${id}`)).json().values as Record<string, unknown>)[f.statusApi];
-const ownerNotices = async () =>
-  (await db.select().from(notifications).where(eq(notifications.workspaceId, wsId))).filter((n) => n.type.startsWith('automation_')).length;
+// Ticket #1383: scoped to THIS test's people and database (the owner is minted per test; the fixture's database is unique per test). A
+// workspace-wide count also counted `automation_*` notices other tests' rules wrote asynchronously, so it could drift between reads.
+const ownerNotices = async (ownerId: string, f: Fx) =>
+  (await db.select().from(notifications).where(eq(notifications.workspaceId, wsId))).filter(
+    (n) => n.type.startsWith('automation_') && (n.userId === ownerId || n.databaseId === f.orders),
+  ).length;
 
 describe('the flag reads the owner CURRENT access, not the latest run (ticket #1361)', () => {
   it('a demoted owner flags the rule BEFORE it has fired once, on an enabled rule and on a disabled one', async () => {
@@ -246,11 +261,11 @@ describe('take over: the route (ticket #1361)', () => {
   it('taking over a rule you already own changes nothing and records nothing', async () => {
     const f = await fixture();
     const rule = await newRule(admin as unknown as Person, f, setStatus(f));
-    const before = (await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, wsId))).filter((e) => e.type === 'automation.taken_over').length;
+    const before = (await eventsAbout(rule.id)).filter((e) => e.type === 'automation.taken_over').length;
     const res = await takeOver(admin.token, f, rule.id);
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toMatchObject({ createdBy: adminId });
-    const after = (await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, wsId))).filter((e) => e.type === 'automation.taken_over').length;
+    const after = (await eventsAbout(rule.id)).filter((e) => e.type === 'automation.taken_over').length;
     expect(after).toBe(before);
   });
 
@@ -379,18 +394,16 @@ describe('take over: the record it leaves (ticket #1361)', () => {
     const owner = await member(f, 'Audited Ava');
     const rule = await newRule(owner, f, setStatus(f));
     await degrade(owner, 'viewer');
-    const noticesBefore = await ownerNotices();
+    const noticesBefore = await ownerNotices(owner.id, f);
     const res = await takeOver(admin.token, f, rule.id);
     expect(res.statusCode, res.body).toBe(200);
-    const events = (await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, wsId))).filter(
-      (e) => e.type === 'automation.taken_over' && (e.payload as { object?: { id?: string } }).object?.id === rule.id,
-    );
+    const events = (await eventsAbout(rule.id)).filter((e) => e.type === 'automation.taken_over');
     expect(events).toHaveLength(1);
     const ev = events[0]!;
     expect(ev.actorId).toBe(adminId);
     expect(ev.recordId).toBeNull();
     expect(ev.payload).toMatchObject({ object: { kind: 'automation', id: rule.id }, from: owner.id, to: adminId, database_id: f.orders });
-    expect(await ownerNotices(), 'a take-over notifies nobody').toBe(noticesBefore);
+    expect(await ownerNotices(owner.id, f), 'a take-over notifies nobody').toBe(noticesBefore);
 
     // ...and the workspace audit log returns it, by the rule's id (the rule's history).
     const log = await asAdmin('GET', `/workspaces/${wsId}/audit-log?entity=${rule.id}`);
@@ -404,9 +417,9 @@ describe('take over: the record it leaves (ticket #1361)', () => {
     const owner = await member(f, 'Untouched Una');
     const editor = await member(f, 'Weak Wil', 'editor');
     const rule = await newRule(owner, f, setStatus(f));
-    const before = (await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, wsId))).length;
+    const before = (await eventsAbout(rule.id)).length;
     expect((await takeOver(editor.token, f, rule.id)).statusCode).toBe(403);
-    expect((await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, wsId))).length).toBe(before);
+    expect((await eventsAbout(rule.id)).length).toBe(before);
     expect((await rowOf(rule.id)).createdBy).toBe(owner.id);
   });
 });

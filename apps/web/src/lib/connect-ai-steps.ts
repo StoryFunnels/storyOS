@@ -11,7 +11,7 @@
  * waits until a person has tested it and the tested version can be noted.
  */
 
-export type ConnectClient = 'claude' | 'chatgpt' | 'other';
+export type ConnectClient = 'claude' | 'chatgpt' | 'grok' | 'other';
 
 /** A run of a step's text; `bold` marks the UI label the person will see on screen. */
 export interface Run {
@@ -38,6 +38,13 @@ export const TRY_ASKING: readonly string[] = [
   'Show me what’s overdue this week',
   'Create a task for the kickoff meeting and assign it to me',
 ];
+
+/**
+ * Ticket #1414 — the rule above, as a switch. Grok's guide is written from xAI's connector page and other servers' reports, and
+ * nobody has followed it against grok.com yet, so it exists but is NOT offered. Flip this only after Ievgen has run it on grok.com
+ * with a real account and the ticket carries his screenshots (AC3); the labels below are the part most likely to need correcting.
+ */
+export const GROK_GUIDE_TESTED = false;
 
 const t = (text: string): Run => ({ text });
 const b = (text: string): Run => ({ text, bold: true });
@@ -135,6 +142,45 @@ export const CONNECT_CLIENTS: Record<
       },
     ],
   },
+  grok: {
+    label: 'Grok',
+    plans: 'Grok on grok.com, including Grok Business and Enterprise',
+    reference: 'https://docs.x.ai/grok/connectors',
+    steps: (ws) => [
+      {
+        runs: [
+          t('In Grok, open '),
+          b('grok.com/connectors'),
+          t(' and click '),
+          b('New Connector'),
+          t(', then '),
+          b('Custom'),
+          t('. '),
+          m('On Grok Business and Enterprise, an admin adds it first at console.x.ai → Grok Business → Connectors.'),
+        ],
+      },
+      { runs: [t('In the name field, type:')], block: 'name' },
+      { runs: [t('In the server URL field, paste this address:')], block: 'addr' },
+      {
+        runs: [
+          t('If it asks how to sign in, choose '),
+          b('OAuth'),
+          t(' and continue.'),
+        ],
+      },
+      {
+        runs: [
+          t('Grok opens StoryOS — sign in, then click '),
+          b('Allow'),
+          t(': it reaches all your workspaces, including '),
+          b(ws),
+          t(', unless you choose '),
+          b('One workspace'),
+          t('. Then switch StoryOS on in a new chat.'),
+        ],
+      },
+    ],
+  },
   other: {
     label: 'Other',
     plans: 'Any app or command-line tool that can connect to a remote MCP server over HTTPS',
@@ -183,6 +229,11 @@ export const CONNECT_CLIENTS: Record<
     ],
   },
 };
+
+/** The clients a person is offered, in chip order: every guide except one nobody has run yet (#1414). */
+export const OFFERED_CLIENTS: ConnectClient[] = (Object.keys(CONNECT_CLIENTS) as ConnectClient[]).filter(
+  (c) => c !== 'grok' || GROK_GUIDE_TESTED,
+);
 
 /** The step's text as plain words (for tests and for aria), runs joined. */
 export const stepText = (s: ConnectStep) => s.runs.map((r) => r.text).join('');

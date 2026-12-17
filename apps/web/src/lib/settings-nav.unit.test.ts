@@ -27,7 +27,7 @@ describe('the five groups, per role (ticket #1185)', () => {
   it('an ADMIN on cloud gets all five groups, in the order of the design', () => {
     expect(shape('admin')).toEqual([
       ['You', ['Profile', 'Preferences', 'Notifications', 'Referrals']],
-      ['Workspace', ['General', 'Members', 'Plan & billing', 'Packs']],
+      ['Workspace', ['General', 'Members', 'Teams', 'Access', 'Plan & billing', 'Packs']],
       ['AI', ['Connect your AI', 'Runners', 'Agent rules']],
       ['Connections', ['Integrations', 'API tokens', 'Webhooks']],
       ['Data & security', ['Export', 'Trash', 'Audit log']],
@@ -74,7 +74,7 @@ describe('self-managed deployments: cloud-only entries are hidden, not dead (tic
     const l = labels('admin', selfManaged);
     expect(l).not.toContain('Plan & billing');
     expect(l).not.toContain('Referrals');
-    expect(l).toEqual(['Profile', 'Preferences', 'Notifications', 'General', 'Members', 'Packs', 'Connect your AI', 'Runners', 'Agent rules', 'Integrations', 'API tokens', 'Webhooks', 'Export', 'Trash', 'Audit log']);
+    expect(l).toEqual(['Profile', 'Preferences', 'Notifications', 'General', 'Members', 'Teams', 'Access', 'Packs', 'Connect your AI', 'Runners', 'Agent rules', 'Integrations', 'API tokens', 'Webhooks', 'Export', 'Trash', 'Audit log']);
   });
   it('Referrals follows its own cloud signal, billing follows its own: neither depends on the other', () => {
     expect(labels('admin', { billing: true, referrals: false })).toContain('Plan & billing');

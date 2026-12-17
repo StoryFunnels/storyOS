@@ -21,6 +21,7 @@ import { useAiConnected } from '@/lib/sidebar-ai';
 import {
   CONNECTOR_NAME,
   CONNECT_CLIENTS,
+  OFFERED_CLIENTS,
   TRY_ASKING,
   type ConnectClient,
   type ConnectStep,
@@ -31,7 +32,7 @@ const CLAUDE_OAUTH_CLIENT_ID = 'nLwKFQBfhAnwhztfvCnlrNXyJmwHdJdI';
 
 type CheckState = 'idle' | 'checking' | 'ready' | 'failed';
 
-const CLIENT_IDS = Object.keys(CONNECT_CLIENTS) as ConnectClient[];
+const CLIENT_IDS = OFFERED_CLIENTS;
 
 function Step({ step, client }: { step: ConnectStep; client: ConnectClient }) {
   return (

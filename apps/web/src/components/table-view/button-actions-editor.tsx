@@ -22,6 +22,8 @@ import { CATEGORY_CHOICES } from '@/components/views/category-filter';
 import type { Field } from './use-table-data';
 import { databaseColor } from '@/lib/entity-color';
 import { RunAgentEditor, type RunAgentAction } from '@/components/automations/run-agent-editor';
+import { AttachPdfEditor } from '@/components/automations/attach-pdf-editor';
+import { defaultAttachPdf, type AttachPdfAction } from '@/lib/attach-pdf';
 
 /**
  * #274 — an optional per-action condition (#245's backend): this action runs only
@@ -70,6 +72,8 @@ export type ButtonAction = ({ condition?: ActionCondition } & (
   | PostSocialAction
   // Ticket #1056: run an agent from a rule or a button — on a schedule, that is an agent working while nobody is signed in.
   | RunAgentAction
+  // Ticket #1349 / #877: make a PDF of this record (or the one it links to) and attach it to a Files field.
+  | AttachPdfAction
   | {
       type: 'http_request';
       method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -106,6 +110,7 @@ export const ACTION_TYPE_GROUPS: Array<{ label: string; options: Array<{ value: 
       { value: 'send_email', label: 'Send an email' },
       { value: 'post_social', label: 'Post to LinkedIn, X or YouTube' },
       { value: 'run_agent', label: 'Run an agent' },
+      { value: 'attach_pdf', label: 'Attach a PDF' },
     ],
   },
   {
@@ -157,6 +162,7 @@ export function defaultActionFor(
   }
   if (type === 'post_social') return defaultPostSocial(ctx.socialConnection);
   if (type === 'run_agent') return { type: 'run_agent', agent: '' };
+  if (type === 'attach_pdf') return defaultAttachPdf();
   if (type === 'http_request') return { type: 'http_request', method: 'GET', url: '' };
   return { type: 'add_comment', body_template: '' };
 }
@@ -188,7 +194,7 @@ export function ButtonActionsEditor({
    * (buttons have no test endpoint). */
   ruleId?: string;
   /** Ticket #1056: the parent rule's trigger and whether it has a filter, so "Run an agent" on a schedule can say how many runs it makes. Absent for a button. */
-  trigger?: { type: string; hasFilter: boolean };
+  trigger?: { type: string; hasFilter: boolean; anyField?: boolean };
 }) {
   const databases = useDatabases(ws);
   const mailConnections = useMailConnections(ws);
@@ -296,6 +302,15 @@ export function ButtonActionsEditor({
             condition={action.condition}
             onChange={(condition) => patch(i, { ...action, condition })}
           />
+          )}
+
+          {action.type === 'attach_pdf' && (
+            <AttachPdfEditor
+              fields={dbFields}
+              action={action}
+              onChange={(next) => patch(i, next)}
+              anyFieldTrigger={trigger?.anyField}
+            />
           )}
 
           {action.type === 'run_agent' && (

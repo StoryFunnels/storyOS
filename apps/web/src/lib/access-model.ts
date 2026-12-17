@@ -312,3 +312,10 @@ export function nameList(names: readonly string[], max = 4): string {
   if (parts.length === 1) return parts[0]!;
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
+
+/**
+ * Ticket #1427 — `GET /grants` answers PEOPLE's grants and TEAMS' grants in one list (ticket #1425); a team's has no `user_id`.
+ * Every reader that names a person from a grant keeps only these, so a team grant can never be looked up as a user (it crashed
+ * the space page: `nameOf(null)`). Team grants are read from the team endpoints, never inferred from this list.
+ */
+export const isPersonGrant = <G extends { user_id?: string | null }>(g: G): g is G & { user_id: string } => Boolean(g.user_id);

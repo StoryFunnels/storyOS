@@ -279,9 +279,11 @@ rely on it to keep one client's data from another's, test with a real restricted
 or from the `⋯` menu of a space or database in the sidebar (admins only). On something everyone can
 open it shows who has access and lets you add a guest; on something restricted it lists the people
 added, each with a role dropdown and a remove button. **Record-scoped grants have no UI yet** —
-creating or revoking one is still a direct REST API call. No MCP tool creates or removes a grant at any scope; that stays a human decision made
-directly against the API, not something an agent does on its own. The MCP `list_grants` tool can
-still read existing grants, record scope included.
+creating or revoking one is still a direct REST API call. No MCP tool creates or removes a personal grant at any scope; that stays a human decision made
+directly against the API, not something an agent does on its own. The one exception is a team: an
+admin-scoped token can create a team, change its members and share a space or database with it
+(`create_team`, `update_team`, `share_with_team`). The MCP `list_grants` tool can read existing
+personal grants, record scope included, and `get_effective_access` explains what a person can reach.
 
 ## Personal access tokens
 

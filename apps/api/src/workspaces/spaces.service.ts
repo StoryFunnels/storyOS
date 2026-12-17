@@ -1,13 +1,14 @@
 import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { recordStructuralEvent } from '../activity/structural-events';
+import { recordStructuralEvent, recordTeamGrantSet } from '../activity/structural-events';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { normalizeIconInput } from '@storyos/schemas/icons';
 import { normalizeDescription } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { databases, spaceDocuments, spaces, type ChangeSource, views } from '../db/schema';
+import { accessGrants, databases, memberships, spaceDocuments, spaces, type ChangeSource, views } from '../db/schema';
 import { notDeleted } from '../db/soft-delete';
 import { AccessService } from '../access/access.service';
+import { forgetForRequest } from '../access/request-memo';
 import { restoreDatabaseCascade, slugify, softDeleteDatabaseCascade } from '../databases/databases.service';
 import { ActionGatesService, DELETE_RECORDS_ACTION_CLASS } from '../action-gates/action-gates.service';
 import type { Membership } from './workspace-access.guard';
@@ -51,6 +52,12 @@ export class SpacesService {
     workspaceId: string,
     /** `restricted` (ticket #1367): born closed, never created open and flipped, so there is no window in which a member could see it. */
     input: { name: string; icon?: string; color?: string; description?: string; restricted?: boolean },
+    /**
+     * Ticket #1425 — who is creating it. When they are in one or more TEAMS the space is born RESTRICTED and shared with those teams at
+     * editor, and the creator keeps creator access by a grant of their own (a decided rule, ADR-0019: a new space is the creator's
+     * teams' until someone uses "Share wider"). Omitted by the system paths that have no person behind them: no change for those.
+     */
+    creator?: { userId: string },
   ) {
     const existing = await this.db.query.spaces.findMany({
       where: eq(spaces.workspaceId, workspaceId),
@@ -61,22 +68,43 @@ export class SpacesService {
     // one-time backfill (#251) uses, for every caller (HTTP API, templates,
     // integrations), not just requests that go through createSpaceSchema.
     const icon = normalizeIconInput(input.icon, input.name);
-    const [space] = await this.db
-      .insert(spaces)
-      .values({
-        workspaceId,
-        name: input.name,
-        slug,
-        icon,
-        color: input.color,
-        // #400 — same choke-point reasoning as `icon` above: packs and templates
-        // build spaces by calling this service, bypassing createSpaceSchema.
-        description: normalizeDescription(input.description) ?? null,
-        position,
-        ...(input.restricted ? { restricted: true } : {}),
-      })
-      .returning();
-    return space!;
+    const teamIds = creator ? await this.access.teamIdsOf(workspaceId, creator.userId) : [];
+    const created = await this.db.transaction(async (tx) => {
+      const [space] = await tx
+        .insert(spaces)
+        .values({
+          workspaceId,
+          name: input.name,
+          slug,
+          icon,
+          color: input.color,
+          // #400 — same choke-point reasoning as `icon` above: packs and templates
+          // build spaces by calling this service, bypassing createSpaceSchema.
+          description: normalizeDescription(input.description) ?? null,
+          position,
+          ...(input.restricted || teamIds.length > 0 ? { restricted: true } : {}),
+        })
+        .returning();
+      if (teamIds.length > 0 && creator) {
+        const teamRows = await tx.query.teams.findMany({ where: (t, { inArray }) => inArray(t.id, teamIds), columns: { id: true, name: true } });
+        await tx.insert(accessGrants).values(teamRows.map((t) => ({ workspaceId, teamId: t.id, spaceId: space!.id, role: 'editor' as const, createdBy: creator.userId })));
+        // The creator keeps creator access even if they later leave the team: a member's baseline is gone once the space is restricted.
+        // An admin already holds everything, so a grant for them would only be noise in the Share dialog.
+        const who = await tx.query.memberships.findFirst({ where: and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, creator.userId)), columns: { role: true } });
+        if (who && who.role !== 'admin') {
+          await tx.insert(accessGrants).values({ workspaceId, userId: creator.userId, spaceId: space!.id, role: 'creator', createdBy: creator.userId });
+        }
+        for (const t of teamRows) {
+          await recordTeamGrantSet(tx, { workspaceId, object: { kind: 'team', id: t.id, name: t.name }, extra: { target: { kind: 'space', id: space!.id, name: space!.name }, role: 'editor', reason: 'new_space' } });
+        }
+      }
+      return space!;
+    });
+    if (teamIds.length > 0) {
+      this.access.forgetClosed();
+      forgetForRequest('grants:');
+    }
+    return created;
   }
 
   /**

@@ -1039,6 +1039,7 @@ export class AutomationActionsService implements OnModuleInit {
    */
   async renderForTest(databaseId: string, action: AutomationAction, ctx: ActionContext): Promise<AutomationAction> {
     if (action.type !== 'http_request') return action;
+    await this.narrowToActor(ctx); // ticket #1429: the test request shows what the real one would carry for this person
     const live = await this.db.query.fields.findMany({
       where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)),
     });
@@ -1108,6 +1109,39 @@ export class AutomationActionsService implements OnModuleInit {
   }
 
   /**
+   * Ticket #1429 — replace the record(s) the templates read with what the ACTOR could read, once per run, before any condition or token
+   * touches them.
+   *
+   * The callers (a rule run, a button press, an agent applying a staged action) hand over `recordsService.get(...)` with no reader, which
+   * is the system projection: every relation chip carries the related record's TITLE, and every lookup its value, whether or not the
+   * person the run acts as can open that database. A `{Group}` token then copied a title out of a space the reader cannot open into a
+   * comment, a notification, an email, a webhook or a created record. Here the same records are read again as the actor
+   * (`RecordsService.getForReader`, the read routes' own projection), so an unreadable chip is absent and renders as an empty relation
+   * does: indistinguishable from "nothing linked", which is the point (a different marker would tell the reader something is there).
+   *
+   * The actor is read from `memberships` NOW, like the access guard does, so an owner demoted or removed since the rule was saved is
+   * narrowed to what they can read today. An admin reads everything, so their records are left as handed over (no second read). A rule
+   * with no active owner narrows to nothing across a relation; the guard refuses its first action anyway, this only keeps the fallback
+   * closed. Never throws on an unreadable value: it is withheld, the run goes on.
+   *
+   * `{linked.…}` (record_linked): a linked record the actor cannot open is dropped. Only the readable PREFIX is kept, because the first
+   * entry is "the" linked record and promoting a later one in its place would answer a token about a different record.
+   */
+  private async narrowToActor(ctx: ActionContext): Promise<void> {
+    const reader = await this.accessGuard.readerOf(ctx.workspaceId, ctx.actorId);
+    if (reader?.role === 'admin') return;
+    if (ctx.record) ctx.record = await this.recordsService.getForReader(ctx.databaseId, ctx.record.id, reader);
+    if (ctx.linkedRecords?.length) {
+      const kept: ProjectedRecord[] = [];
+      for (const linked of ctx.linkedRecords) {
+        if (!ctx.linkedDatabaseId || !(await this.recordsService.canReadRecord(reader, ctx.linkedDatabaseId, linked.id))) break;
+        kept.push(await this.recordsService.getForReader(ctx.linkedDatabaseId, linked.id, reader));
+      }
+      ctx.linkedRecords = kept;
+    }
+  }
+
+  /**
    * Executes actions in order. Any failure throws — callers wrap a press in
    * one logical transaction by re-validating first; individual service calls
    * are already transactional, and a mid-list validation error aborts before
@@ -1129,6 +1163,11 @@ export class AutomationActionsService implements OnModuleInit {
       });
       ctx.linkedDisplayToApi = new Map(linkedFields.map((f) => [f.displayName, f.apiName]));
     }
+
+    // ticket #1429: before ANY condition or template reads the record. `handedOver` is the record as the caller gave it; only
+    // attach_pdf wants it back (below).
+    const handedOver = ctx.record;
+    await this.narrowToActor(ctx);
 
     const effects: ActionEffect[] = [];
     for (const [actionIndex, action] of actions.entries()) {
@@ -1551,7 +1590,10 @@ export class AutomationActionsService implements OnModuleInit {
         const template = withDateToken(action.filename_template ?? DEFAULT_FILENAME_TEMPLATE);
         const effect = await this.attachPdf.run(
           action,
-          { workspaceId: ctx.workspaceId, databaseId: ctx.databaseId, record: ctx.record!, actorId: ctx.actorId, source: ctx.source ?? 'automation', depth: ctx.depth ?? 0 },
+          // The record as handed over, not the narrowed one: attach_pdf takes only the LINK IDS from it and asks the access question
+          // itself, per record, with a message of its own ("cannot read" must stay a different failure from "nothing linked", #877).
+          // It renders no related title from it, and the filename above went through the narrowed record.
+          { workspaceId: ctx.workspaceId, databaseId: ctx.databaseId, record: handedOver ?? ctx.record!, actorId: ctx.actorId, source: ctx.source ?? 'automation', depth: ctx.depth ?? 0 },
           this.interpolate(template, ctx, displayToApi),
         );
         effects.push(effect);

@@ -25,7 +25,8 @@ it shows or who owns it, and deleting a database still takes its views with it w
 
 The sidebar is two parts. A narrow fixed **rail** on the far left holds StoryOS's own places —
 the workspace switcher, **Home**, **Inbox**, **My Work**, **Runs** and **Settings** — as icons with
-tooltips. It never grows, however much you build. Beside it, a resizable **panel** holds *this
+tooltips. It never grows, however much you build. The one item that comes and goes is
+[**Time off**](/guides/time-off/), shown to admins and members while an admin has it on. Beside it, a resizable **panel** holds *this
 workspace's* contents: a combined search-or-ask-Tyron box, your **Favorites**, an **AI** section
 (**Skills**, **Agents**, **Automation runs**, **Business Packs**, and **Connect your AI** until an AI is
 connected), then **Spaces**, with their groups, databases and views. The panel opens at a width that

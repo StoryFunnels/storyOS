@@ -81,6 +81,7 @@ const ACTION_LABELS: Record<string, string> = {
   send_email: 'Send an email',
   http_request: 'Call an API (HTTP request)',
   post_social: 'Post to LinkedIn, X or YouTube',
+  attach_pdf: 'Attach a PDF',
 };
 
 const OP_LABELS: Record<string, string> = {

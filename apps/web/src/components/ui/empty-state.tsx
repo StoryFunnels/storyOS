@@ -13,13 +13,16 @@ import { cn } from '@/lib/utils';
  *               none passes nothing and the box is simply the heading and the action.
  *  - `filtered` a filter or Find hides everything. The compact card from the design reference: filter glyph, the reason, a line
  *               saying nothing is deleted, one button. It sits at the top of the view like a row, it does not take the screen.
+ *  - `card`     (ticket #1408) a Settings page with nothing on it: the prototype's guard card. Left-aligned, the full width of the page
+ *               column, a solid border, a glyph, a bold lead sentence (`title`) and the rest of the sentence (`body`), and the one action
+ *               under them when there is one. It is the shape of every other Settings card, not a centred box.
  *  - `list`     a secondary list pane that is empty (inbox, archived, trash, linked records, personal, my work). One muted line.
  *
  * Sizes are the design reference's, measured in a browser (ticket #1291): filtered = 12px gap, 14px/16px padding, 1px dashed border,
  * 6px radius, 13px/650 reason, 12px sub-line, 16px glyph, 27px button; big = 10px gap, 28/16/24px padding, 14px/700 heading, 13px
  * body; list = 12px line, 9px/11px padding. `empty-state.unit.test.ts` pins them.
  */
-export type EmptyStateVariant = 'big' | 'filtered' | 'list';
+export type EmptyStateVariant = 'big' | 'filtered' | 'list' | 'card';
 
 export type EmptyStateAction = {
   label: string;
@@ -76,6 +79,33 @@ export function EmptyState({ variant, title, body, description, action, quill, f
     return (
       <div role="status" data-empty-state="list" className={cn('px-[11px] py-[9px] text-label text-muted', className)} {...rest}>
         {title}
+      </div>
+    );
+  }
+
+  if (variant === 'card') {
+    return (
+      <div
+        role="status"
+        data-empty-state="card"
+        className={cn(
+          'flex items-start gap-2.5 rounded-[var(--radius-card)] border border-border-strong bg-card p-4 text-body text-ink-secondary',
+          className,
+        )}
+        {...rest}
+      >
+        {icon && (
+          <span className="mt-0.5 shrink-0 text-muted" aria-hidden>
+            {icon}
+          </span>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
+          <span>
+            <b className="font-bold text-ink">{title}</b>
+            {body && <> {body}</>}
+          </span>
+          {action && <ActionButton action={action} />}
+        </div>
       </div>
     );
   }

@@ -20,6 +20,9 @@ change either; for anyone else the fields are read-only.
 The **Client portal branding** (logo and accent colour) is under **Advanced** on the same page, with
 its own Save.
 
+The **Time off** switch on the same page turns on the team calendar of who is away, for admins and
+members. See [Time off](/guides/time-off/).
+
 ## Delete a workspace
 
 There is no delete button, and no API call for it. This is deliberate. To delete a workspace, contact support.

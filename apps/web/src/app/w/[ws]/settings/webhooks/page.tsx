@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp, Plus, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useDateFormat } from '@/lib/preferences';
@@ -127,13 +127,13 @@ export default function WebhooksSettingsPage() {
 
       <SettingsPageBody>
         {hooks.length === 0 ? (
-          <SettingsBox>
-            <EmptyState
-              variant="list"
-              data-testid="webhooks-empty"
-              title={`No webhooks yet. To call another system from one database, a button or automation with a \u201CSend webhook\u201D step is usually simpler.`}
-            />
-          </SettingsBox>
+          <EmptyState
+            variant="card"
+            data-testid="webhooks-empty"
+            icon={<Zap className="h-[15px] w-[15px]" />}
+            title="No webhooks yet."
+            body={`To call another system from one database, a button or automation with a \u201CSend webhook\u201D step is usually simpler.`}
+          />
         ) : (
           <SettingsBox title="Your webhooks" aside={hooks.length}>
             {hooks.map((hook) => (
@@ -327,7 +327,10 @@ function CreateWebhookDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button>Add webhook</Button>
+        <Button>
+          <Plus className="h-[13px] w-[13px]" aria-hidden />
+          Add webhook
+        </Button>
       </DialogTrigger>
       <DialogContent title={secret ? 'Copy your signing secret' : 'New webhook'}>
         {secret ? (

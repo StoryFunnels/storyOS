@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "test": "vitest run",
+    "linear:schema:refresh": "node scripts/refresh-linear-schema.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "billing:seed": "nest build && node dist/billing/seed-stripe.js",
@@ -65,6 +66,7 @@
     "@types/twitter-text": "^3.1.10",
     "adm-zip": "^0.6.0",
     "drizzle-kit": "^0.31.10",
+    "graphql": "^16.15.0",
     "pino-pretty": "^13.1.3",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10"

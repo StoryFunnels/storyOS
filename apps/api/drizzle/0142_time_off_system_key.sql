@@ -1,0 +1,2 @@
+ALTER TABLE "databases" DROP CONSTRAINT "databases_system_key_valid";--> statement-breakpoint
+ALTER TABLE "databases" ADD CONSTRAINT "databases_system_key_valid" CHECK ("databases"."system_key" IS NULL OR ("databases"."is_system" AND "databases"."system_key" IN ('agents', 'agent_triggers', 'agent_runs', 'members', 'time_off')));

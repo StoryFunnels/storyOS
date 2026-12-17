@@ -28,6 +28,7 @@ import { MentionScope, MentionSuggestionMenus, mentionSchema } from './mentions'
 import { blockLines, describeScalarChange, resolveBlockChanges } from './activity-format';
 import { useDatabase, useMembers } from '@/components/table-view/use-table-data';
 import { EmptyState } from '@/components/ui/empty-state';
+import { LIVE_POLL_MS, commentsQueryOptions } from './live-record-panels';
 
 type Segment =
   | { type: 'text'; text: string }
@@ -337,16 +338,10 @@ export function CommentsPanel({
   const key = ['comments', ws, db, rec];
   const memberNames = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
 
+  // Ticket #1380: the shared comments query, re-read every few seconds, so a comment an agent or the API posts appears here by itself.
   const comments = useQuery({
-    queryKey: key,
-    queryFn: async () => {
-      const { data, error } = await api.GET(
-        '/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/comments',
-        { params: { path: { ws, db, rec } } },
-      );
-      if (error) throw error;
-      return (data as unknown as { data: Comment[] }).data;
-    },
+    ...commentsQueryOptions(ws, db, rec),
+    queryFn: async () => (await commentsQueryOptions(ws, db, rec).queryFn()) as unknown as Comment[],
   });
 
   // #269 — a notification links to /r/{rec}?comment={id}; once the thread loads,
@@ -505,6 +500,8 @@ export function ActivityPanel({ ws, db, rec }: { ws: string; db: string; rec: st
       if (error) throw error;
       return (data as unknown as { data: ActivityEntry[] }).data;
     },
+    // Ticket #1380: a change or comment someone else makes shows in this list without a reload.
+    refetchInterval: LIVE_POLL_MS,
   });
 
   // #806 — resolve by FIELD TYPE. The change carries the field's display name; the

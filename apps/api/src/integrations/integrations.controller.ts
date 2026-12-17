@@ -647,9 +647,16 @@ export class LinearIntegrationsController {
    * `storyos` runs a final full read of the team, then the inbound sync never writes its records again; `linear` hands them back.
    */
   @Put('teams/:key/ownership')
-  @ApiOperation({ summary: 'Cutover: set who owns a Linear team\'s records (linear = mirrored, storyos = cut over). Admin only; logged in the audit log.' })
-  setOwnership(@Req() req: WorkspaceRequest, @Param('key') key: string, @Body() body: LinearOwnershipDto) {
-    return this.linear.setOwnership(req.membership, req.user.id, key, body);
+  @ApiOperation({
+    summary:
+      "Cutover: set who owns a Linear team's records (linear = mirrored, storyos = cut over). Admin only; logged in the audit log. `storyos` answers 202 at once and the final read of the team goes on in the background: follow it with `GET .../linear/ownership` (`cutover.state`: running, then done with the team's owner `storyos` and `cut_over_at`, or failed with `cutover.error` and the owner still `linear`). 409 while a sync or another cutover is running. `linear` (hand it back) answers 200 with the result.",
+  })
+  @ApiAcceptedResponse({ description: 'owner storyos: the final read holds the run lock and is going on in the background (`cutover.state` running).' })
+  async setOwnership(@Req() req: WorkspaceRequest, @Param('key') key: string, @Body() body: LinearOwnershipDto, @Res({ passthrough: true }) reply: FastifyReply) {
+    const result = await this.linear.setOwnership(req.membership, req.user.id, key, body);
+    // Ticket #1424 - 202 only for the job that was ACCEPTED; a no-op (`unchanged`) and a hand-back are finished, and stay 200.
+    if ('accepted' in result) reply.code(202);
+    return result;
   }
 
   /**

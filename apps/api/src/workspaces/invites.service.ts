@@ -98,7 +98,7 @@ export class InvitesService implements OnModuleInit, OnModuleDestroy {
   async create(
     workspaceId: string,
     invitedBy: string,
-    input: { email: string; role: MembershipRole; grants?: GrantInput[] },
+    input: { email: string; role: MembershipRole; grants?: GrantInput[]; teams?: string[] },
   ) {
     // #945 — a member invite carries its grants (they matter once something is restricted); an admin needs none, and a
     // record-scoped grant is a guest-only shape (ADR-0018 §7). Refused here, never silently dropped at accept.
@@ -108,6 +108,11 @@ export class InvitesService implements OnModuleInit, OnModuleDestroy {
         throw new UnprocessableEntityException('A member cannot be shared a single record; share its database, or invite them as a guest');
       }
     }
+    this.assertGrantShapes(input.grants);
+    // Ticket #1425 — a "No access" exception is checked now (restricted target, explicit flag), never first discovered at accept.
+    const noAccess = (input.grants ?? []).filter((g) => g.role === 'none');
+    if (noAccess.length) await this.access.assertGrantScopes(workspaceId, noAccess);
+    await this.access.assertTeams(workspaceId, input.teams ?? []); // ticket #1425: a team of another workspace is a 422, never stored
     // MN-190: block at the moment the admin acts, not the invitee's accept —
     // Free has no seat-overage price, so this is the only real ceiling.
     if (invitedRoleIsBillable(input.role)) {
@@ -129,6 +134,7 @@ export class InvitesService implements OnModuleInit, OnModuleDestroy {
     const values = {
       role: input.role,
       grants: input.role === 'admin' ? null : input.grants,
+      teams: input.teams?.length ? [...new Set(input.teams)] : null,
       tokenHash: sha256(token),
       expiresAt: new Date(Date.now() + INVITE_TTL_MS),
       invitedBy,
@@ -234,14 +240,79 @@ export class InvitesService implements OnModuleInit, OnModuleDestroy {
       await this.db.query.invites.findMany({
         where: and(eq(invites.workspaceId, workspaceId), isNull(invites.acceptedAt), isNull(invites.revokedAt)),
       })
-    ).map(({ id, email, role, grants, expiresAt, createdAt }) => ({
+    ).map(({ id, email, role, grants, teams, expiresAt, createdAt }) => ({
       id,
       email,
       role,
       grants,
+      teams: Array.isArray(teams) ? (teams as string[]) : [],
       expires_at: expiresAt,
       created_at: createdAt,
     }));
+  }
+
+  /** An exception that overrides teams is about a space or a database: a record grant has no team grants to override. */
+  private assertGrantShapes(grants: GrantInput[] | undefined): void {
+    if (grants?.some((g) => g.overrides_teams && g.record_id)) {
+      throw new UnprocessableEntityException('An exception that overrides teams applies to a space or a database, not a single record');
+    }
+  }
+
+  /**
+   * Ticket #1425 — edit a PENDING invite: its teams and its grants (the exceptions ride in the grants, `overrides_teams`). Each list that is
+   * sent REPLACES the stored one, so what the invite will apply on accept is exactly the last edit. An accepted, revoked or unknown
+   * invite is a 404 (an accepted one has already been applied: its access is edited on the person, not here).
+   */
+  async update(workspaceId: string, inviteId: string, patch: { role?: MembershipRole; teams?: string[]; grants?: GrantInput[] }) {
+    const invite = await this.db.query.invites.findFirst({
+      where: and(eq(invites.id, inviteId), eq(invites.workspaceId, workspaceId), isNull(invites.acceptedAt), isNull(invites.revokedAt)),
+    });
+    if (!invite) throw new NotFoundException('Invite not found');
+    const role = patch.role ?? invite.role;
+    const storedGrants = Array.isArray(invite.grants) ? (invite.grants as GrantInput[]) : [];
+    const storedTeams = Array.isArray(invite.teams) ? (invite.teams as string[]) : [];
+    // An admin sees everything: what an admin invite carries is nothing. Changing TO admin clears the lists (the caller is an admin: the
+    // route is admin only, so the invite never ends up holding more than the person editing it could give), and sending any with it is refused.
+    if (role === 'admin' && (patch.grants?.length || patch.teams?.length)) {
+      throw new UnprocessableEntityException('An admin already sees everything; invite without grants or teams');
+    }
+    const nextGrants = role === 'admin' ? [] : (patch.grants ?? storedGrants);
+    const nextTeams = role === 'admin' ? [] : (patch.teams ?? storedTeams);
+    if (nextGrants.length) {
+      if (role === 'member' && nextGrants.some((g) => g.record_id)) {
+        throw new UnprocessableEntityException('A member cannot be shared a single record; share its database, or invite them as a guest');
+      }
+      this.assertGrantShapes(nextGrants);
+      await this.access.assertGrantScopes(workspaceId, nextGrants);
+    }
+    if (patch.teams) await this.access.assertTeams(workspaceId, patch.teams);
+    if (role === 'guest' && nextGrants.length === 0 && nextTeams.length === 0) {
+      throw new UnprocessableEntityException('A guest needs at least one grant or team');
+    }
+    // Guest -> member/admin takes a seat: the same ceiling `create` applies, at the moment the admin acts.
+    if (role !== invite.role && invitedRoleIsBillable(role) && !invitedRoleIsBillable(invite.role)) {
+      if (!(await this.entitlements.can(workspaceId, 'add_seat'))) {
+        throw new HttpException('Free plan is limited to 2 members — upgrade to Pro to invite more.', HttpStatus.PAYMENT_REQUIRED);
+      }
+    }
+    const [updated] = await this.db
+      .update(invites)
+      .set({
+        role,
+        grants: nextGrants.length ? nextGrants : null,
+        teams: nextTeams.length ? [...new Set(nextTeams)] : null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(invites.id, invite.id), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
+      .returning();
+    if (!updated) throw new NotFoundException('Invite not found'); // accepted or revoked between the read and the write: it was not edited
+    return {
+      id: updated.id,
+      email: updated.email,
+      role: updated.role,
+      grants: updated.grants ?? [],
+      teams: Array.isArray(updated.teams) ? (updated.teams as string[]) : [],
+    };
   }
 
   /**
@@ -374,6 +445,8 @@ export class InvitesService implements OnModuleInit, OnModuleDestroy {
         invite.invitedBy ?? user.id,
       );
     }
+    // Ticket #1425 — and the teams the invite named. A team deleted since is skipped (never a failed accept).
+    if (Array.isArray(invite.teams)) await this.access.joinTeams(invite.workspaceId, user.id, invite.teams as string[]);
 
     // MN-190: push the (possibly new) seat overage onto Stripe now that the
     // membership is real. Failure here must never block the accept itself —

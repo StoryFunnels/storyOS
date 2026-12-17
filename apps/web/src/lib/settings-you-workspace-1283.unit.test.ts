@@ -69,15 +69,25 @@ describe('item 2: two or three short options are the segmented control, as in th
   const menuLabels = [...src.matchAll(/<MenuSelect\s+label="([^"]+)"/g)].map((m) => m[1]);
   const segLabels = [...src.matchAll(/<Segmented\s+label="([^"]+)"/g)].map((m) => m[1]);
 
-  it('Theme and Time format are segmented controls', () => {
-    expect(segLabels).toEqual(['Theme', 'Time format']);
+  it('every preference is a segmented control, so all the choices are visible at rest (ticket #1411 reverses the #1283 menus)', () => {
+    expect(segLabels).toEqual(['Theme', 'Date format', 'Time format', 'Week starts on']);
   });
 
-  it('what must be KEPT as a menu: Date format and Week starts on, which have four options each', () => {
-    expect(menuLabels).toEqual(['Date format', 'Week starts on']);
+  it('the page itself draws no menu: the default workspace is its own component, a menu because its list varies', () => {
+    expect(menuLabels).toEqual([]);
+    expect(src).toContain('<DefaultWorkspaceSelect />');
+  });
+
+  it('what must be KEPT: every date and week value is still offered, Saturday and System default included, and the options wrap on a phone', () => {
     const week = src.slice(src.indexOf('const WEEK_OPTIONS'), src.indexOf('\n];', src.indexOf('const WEEK_OPTIONS')));
     expect(week).toContain("'saturday'"); // the design leaves Saturday out; the product keeps it
     expect(week).toContain("'system'");
+    const date = src.slice(src.indexOf('const dateOptions'), src.indexOf('\n];', src.indexOf('const dateOptions')));
+    for (const v of ["'system'", "'MDY'", "'DMY'", "'YMD'"]) expect(date).toContain(v);
+    expect(src).toMatch(/dateOptions\(new Date\(\)\)\.map\(\(o\) => \(\{ \.\.\.o, disabled: prefs\.isLoading \}\)\)/);
+    expect(src).toMatch(/WEEK_OPTIONS\.map\(\(o\) => \(\{ \.\.\.o, disabled: prefs\.isLoading \}\)\)/);
+    expect(src).toContain("const WRAPPING_SEGMENTED = 'max-w-full flex-wrap'");
+    expect(src.match(/className=\{WRAPPING_SEGMENTED\}/g)).toHaveLength(2);
   });
 
   it('every time-format value is still offered, and the control is disabled while preferences load, as the menu was', () => {

@@ -10,11 +10,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { MembershipEventsService } from '../events/membership-events.service';
+import { TimeOffProjectionSubscriber } from '../time-off/time-off-projection.subscriber';
 import { MembersDbService } from '../members/members-db.service';
 import { anonymisedEmailFor } from './erased-identity';
 import {
   account,
   accessGrants,
+  teamMembers,
+  teams,
   activityEvents,
   apiTokens,
   attachments,
@@ -68,6 +71,8 @@ export class GdprService {
     private readonly membershipEvents: MembershipEventsService,
     /** #494 — reads the subject's own Members row for the export payload. */
     private readonly membersDb: MembersDbService,
+    /** Ticket #1421 — the Time off database in General drops an erased person's rows, with their history, before an erasure returns. */
+    private readonly timeOffProjection: TimeOffProjectionSubscriber,
   ) {}
 
   /** Resolve a workspace membership id to its user id (404 if not a member). */
@@ -430,6 +435,8 @@ export class GdprService {
     await tx.delete(memberships).where(eq(memberships.id, membershipId));
     await clearDefaultWorkspace(tx, userId, workspaceId); // ticket #1400: their default can no longer be this workspace
     const grants = (await tx.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.userId, userId))).returning()).length;
+    // Ticket #1425 — their membership of this workspace's teams goes with them (a team is not personal data of the team, the person's place in it is theirs).
+    await tx.delete(teamMembers).where(and(eq(teamMembers.userId, userId), inArray(teamMembers.teamId, tx.select({ id: teams.id }).from(teams).where(eq(teams.workspaceId, workspaceId)))));
     // #841 — skill shares naming this person, scoped to THIS workspace's skills.
     const skillSharesRemoved = (
       await tx
@@ -587,6 +594,7 @@ export class GdprService {
       anonymisedEmail: anonymisedEmailFor(userId),
       tombstone: true,
     });
+    await this.timeOffProjection.settle(workspaceId, true); // ticket #1421: the event above queued it; a failure is not a success
     return result;
   }
 
@@ -646,6 +654,10 @@ export class GdprService {
      * workspace long ago still has a tombstoned row holding their real email there), and nothing is written to any workspace's log.
      */
     result['members_rows_erased'] = await this.membersDb.eraseEverywhere(userId, anonymisedEmail);
+    // Ticket #1421 — no membership events here (#1080 above), so the Time off projection is run directly in every workspace the
+    // person left: their bookings are gone, and so must be their rows in each Time off database.
+    for (const m of mine) this.timeOffProjection.dispatch(m.workspaceId);
+    for (const m of mine) await this.timeOffProjection.settle(m.workspaceId, true);
     return { anonymized: true, user_id: userId, scope: 'global', identity_erased: true, workspaces_left: mine.length, removed: result };
   }
 

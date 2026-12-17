@@ -177,6 +177,28 @@ export async function recordLinearOwnershipEvent(
 }
 
 /**
+ * Ticket #1424 - a cutover whose final read did not complete. Same shape as `recordLinearOwnershipEvent`, but the owner did NOT change
+ * (`from` is the owner it still has): an audit log that only ever showed the switches that worked could not answer "why is this team
+ * still on Linear". The payload carries the reason (a count or a rate limit), never a record, a title or a credential.
+ */
+export async function recordLinearOwnershipFailure(
+  db: Db | Tx,
+  event: { workspaceId: string; teamKey: string; to: 'linear' | 'storyos'; spaceId?: string | null; error: string },
+): Promise<void> {
+  const actor = currentActor();
+  await db.insert(activityEvents).values({
+    workspaceId: event.workspaceId,
+    recordId: null,
+    actorId: actor?.userId ?? null,
+    type: 'linear_ownership.failed',
+    payload: { object: { kind: 'linear_team', id: event.teamKey, name: `Linear team ${event.teamKey}` }, from: 'linear', to: event.to, space_id: event.spaceId ?? null, error: event.error },
+    source: actor?.source ?? null,
+    agentId: actor?.agentId ?? null,
+    agentName: actor?.agentName ?? null,
+  });
+}
+
+/**
  * Ticket #1390 - status write-back to Linear switched on or off for one team. Same table and attribution as `recordLinearOwnershipEvent`:
  * actor = the admin, the team key as the object. Names a team and a direction, never a record or a credential.
  */
@@ -196,3 +218,44 @@ export async function recordLinearStatusWriteBackEvent(
     agentName: actor?.agentName ?? null,
   });
 }
+
+/**
+ * Ticket #1425 - TEAMS and who holds what on a space or database. Same table, same query, same attribution as the events above (actor = the
+ * admin who made the change, `source` as the call came). Every code is spelled out as a `type: '...'` literal so the web's audit-events test
+ * (which derives the vocabulary from these literals) holds a sentence for each:
+ *   team.created / team.changed (renamed, members added or removed) / team.deleted
+ *   team.grant_set / team.grant_removed   - a space or database shared with a team at a level, or taken away
+ *   access.exception_set / access.exception_removed - a personal grant that overrides a person's team grants (the explicit exception)
+ *
+ * The payload names the team (id, name) and, for a grant or exception, WHAT it is on (`target`: kind, id, name), the `role`, and for an
+ * exception the `user_id`. Names of spaces and databases are fine here: the audit log is admin-only and an admin sees every name.
+ */
+export interface AccessAuditEvent {
+  workspaceId: string;
+  type: 'team.created' | 'team.changed' | 'team.deleted' | 'team.grant_set' | 'team.grant_removed' | 'access.exception_set' | 'access.exception_removed';
+  /** The team (id, name) for a team event; for an exception, the space or database it is on. */
+  object: { kind: 'team' | 'space' | 'database'; id: string; name: string };
+  extra?: Record<string, unknown>;
+}
+
+async function writeAccessEvent(db: Db | Tx, event: AccessAuditEvent): Promise<void> {
+  const actor = currentActor();
+  await db.insert(activityEvents).values({
+    workspaceId: event.workspaceId,
+    recordId: null,
+    actorId: actor?.userId ?? null,
+    type: event.type,
+    payload: { object: event.object, ...(event.extra ?? {}) },
+    source: actor?.source ?? null,
+    agentId: actor?.agentId ?? null,
+    agentName: actor?.agentName ?? null,
+  });
+}
+
+export const recordTeamCreated = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'team.created' });
+export const recordTeamChanged = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'team.changed' });
+export const recordTeamDeleted = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'team.deleted' });
+export const recordTeamGrantSet = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'team.grant_set' });
+export const recordTeamGrantRemoved = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'team.grant_removed' });
+export const recordExceptionSet = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'access.exception_set' });
+export const recordExceptionRemoved = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'access.exception_removed' });

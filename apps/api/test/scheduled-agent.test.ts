@@ -61,12 +61,16 @@ async function dueRule(actions: unknown[]) {
 }
 
 /**
- * Run the job queue dry, the way schedule-wakes.test.ts and schedule-intervals.test.ts do. ONE JobRunnerService.tick() claims at most 10
- * jobs, oldest first, from a database that other files in the shard share — so a single tick answers "did our job run?" only when
- * nothing older is queued, which is a property of the shard, not of the code under test.
+ * Ticket #1383: drain until THIS test's own outcome is visible, not for a fixed 8 ticks (80 jobs). The queue is oldest-first and shared
+ * with every older due rule in the shard (a reused database keeps adding them), so a fixed count answers "did our job run?" only when the
+ * crowd is small, which failed 1 run in 4 under load: our run absent, the decoys' runs present. Bounded, so a real defect still fails
+ * (with the same assertion message) instead of hanging.
  */
-async function drainJobs() {
-  for (let i = 0; i < 8; i++) await app.get(JobRunnerService).tick();
+async function drainUntil(done: () => Promise<boolean>) {
+  for (let i = 0; i < 200; i++) {
+    await app.get(JobRunnerService).tick();
+    if (await done()) return;
+  }
 }
 
 describe('#1056 a scheduled rule runs an agent with nobody signed in', () => {
@@ -88,10 +92,11 @@ describe('#1056 a scheduled rule runs an agent with nobody signed in', () => {
 
     await app.get(AutomationsService).tick(); // the scheduler's own entry point — no request, no session
     await app.get(AutomationsService).settle(rec.json().id);
-    await drainJobs();
+    const listRuns = async () => (await as('GET', `/workspaces/${ws}/databases/${runsDb}/records`)).json().data as Array<{ title: string; values: Record<string, string> }>;
+    await drainUntil(async () => (await listRuns()).some((r) => r.title === 'Night owl — Automation'));
 
     const runFields = await fieldsOf(runsDb);
-    const runs = (await as('GET', `/workspaces/${ws}/databases/${runsDb}/records`)).json().data as Array<{ title: string; values: Record<string, string> }>;
+    const runs = await listRuns();
     const run = runs.find((r) => r.title === 'Night owl — Automation');
     expect(run, JSON.stringify(runs.map((r) => r.title))).toBeTruthy();
     expect(label(runFields.get('trigger'))(run!.values['trigger']!)).toBe('Automation');
@@ -104,20 +109,25 @@ describe('#1056 a scheduled rule runs an agent with nobody signed in', () => {
   });
 
   it('an approval-gated Run an agent step still stops and waits for a person: nothing runs until it is approved', async () => {
-    const before = ((await as('GET', `/workspaces/${ws}/databases/${runsDb}/records`)).json().data as unknown[]).length;
+    // Ticket #1383: count only the runs of the agent the GATED rule runs. The decoys of the test above are still draining on a busy shard,
+    // so a whole-database count also counted their runs (12 where 1 was allowed).
+    const nightOwlRuns = async () =>
+      ((await as('GET', `/workspaces/${ws}/databases/${runsDb}/records`)).json().data as Array<{ title: string }>).filter((r) => r.title === 'Night owl — Automation').length;
+    const pendingRunAgent = async () => {
+      const approvals = (await as('GET', `/workspaces/${ws}/approvals`)).json();
+      return ((approvals.data ?? approvals) as Array<{ status: string; preview_text?: string }>).filter((a) => a.status === 'pending' && (a.preview_text ?? '').includes('Run agent'));
+    };
+    const before = await nightOwlRuns();
     const rec = await as('POST', `/workspaces/${ws}/databases/${contentDb}/records`, { values: { name: 'Gated target' } });
     await dueRule([{ type: 'run_agent', agent: agentId, target: 'trigger_record', require_approval: true }]);
 
     await app.get(AutomationsService).tick();
     await app.get(AutomationsService).settle(rec.json().id);
-    await drainJobs();
+    await drainUntil(async () => (await pendingRunAgent()).length > 0);
 
-    const approvals = (await as('GET', `/workspaces/${ws}/approvals`)).json();
-    const pending = ((approvals.data ?? approvals) as Array<{ status: string; preview_text?: string }>).filter((a) => a.status === 'pending');
-    expect(pending.some((a) => (a.preview_text ?? '').includes('Run agent'))).toBe(true);
-    const after = ((await as('GET', `/workspaces/${ws}/databases/${runsDb}/records`)).json().data as unknown[]).length;
+    expect((await pendingRunAgent()).length > 0).toBe(true);
     // the earlier test's rule may run again for the new record; the GATED rule must not have added a run of its own
-    expect(after - before).toBeLessThanOrEqual(1);
+    expect((await nightOwlRuns()) - before).toBeLessThanOrEqual(1);
   });
 });
 

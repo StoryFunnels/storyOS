@@ -442,17 +442,23 @@ describe('heartbeat, offline, and the one notification', () => {
     const r = await pairActive(owner);
     const agent = await createAgent(owner, 'Night shift');
     expect((await as(owner.token, 'PUT', `/workspaces/${ws}/runner-assignments/${agent}`, { runner_id: r.id })).statusCode).toBe(200);
-    const count = async () => Number((await pool.query("select coalesce(sum(count),0)::int n from notifications where type = 'runner_offline' and user_id = $1", [owner.id])).rows[0].n);
-    const rows = async () => (await pool.query("select count(*)::int n from notifications where type = 'runner_offline' and user_id = $1", [owner.id])).rows[0].n;
-    const before = await rows();
+    // Ticket #1383: scoped to THIS test's runner. `sweep()` claims EVERY stale Runner in the database, and files run side by side in a shard,
+    // so its global `offlineAnnounced` also counts other files' Runners, and sweeping at a clock ahead of the real one (the old `now + i * 5 s`)
+    // pushed a Runner paired ~100 s ago across the 120 s line under load: "expected 2 to be 0". The unique agent name 'Night shift' puts this
+    // test's notices in the snippet, and the Runner's own `offline_notified_at` is the per-Runner proof the episode was claimed once.
+    const mine = "type = 'runner_offline' and user_id = $1 and snippet like '%Night shift%'";
+    const count = async () => Number((await pool.query(`select coalesce(sum(count),0)::int n from notifications where ${mine}`, [owner.id])).rows[0].n);
+    const rows = async () => (await pool.query(`select count(*)::int n from notifications where ${mine}`, [owner.id])).rows[0].n;
 
     const now = new Date();
     await pool.query('update runners set last_seen_at = $2 where id = $1', [r.id, new Date(now.getTime() - RUNNER_OFFLINE_AFTER_MS - 5_000)]);
-    const first = await sweeper.sweep(now);
-    expect(first.offlineAnnounced).toBe(1);
-    for (let i = 1; i <= 5; i++) expect((await sweeper.sweep(new Date(now.getTime() + i * 5_000))).offlineAnnounced).toBe(0);
-    expect((await rows()) - before).toBe(1);
-    const n = (await pool.query("select * from notifications where type = 'runner_offline' and user_id = $1 order by created_at desc limit 1", [owner.id])).rows[0];
+    await sweeper.sweep(now);
+    const claimedAt = (await row(r.id)).offline_notified_at;
+    expect(claimedAt).not.toBeNull();
+    for (let i = 1; i <= 5; i++) await sweeper.sweep(new Date(now.getTime() + i * 1_000));
+    expect(await rows()).toBe(1);
+    expect((await row(r.id)).offline_notified_at).toEqual(claimedAt);
+    const n = (await pool.query(`select * from notifications where ${mine} order by created_at desc limit 1`, [owner.id])).rows[0];
     expect(n.snippet).toContain("Marek's MacBook");
     expect(n.snippet).toContain('Night shift');
     expect(n.record_id).toBeNull();
@@ -463,7 +469,8 @@ describe('heartbeat, offline, and the one notification', () => {
     // Age the first notification past the 60 s burst-collapse so the second one is its own row.
     await pool.query("update notifications set created_at = now() - interval '5 minutes' where type = 'runner_offline' and user_id = $1", [owner.id]);
     await pool.query('update runners set last_seen_at = $2 where id = $1', [r.id, new Date(Date.now() - RUNNER_OFFLINE_AFTER_MS - 5_000)]);
-    expect((await sweeper.sweep(new Date())).offlineAnnounced).toBe(1);
+    await sweeper.sweep(new Date());
+    expect((await row(r.id)).offline_notified_at).not.toBeNull();
     expect(await count()).toBeGreaterThanOrEqual(2);
   });
 

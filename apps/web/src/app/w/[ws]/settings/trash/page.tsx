@@ -2,12 +2,13 @@
 
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useWorkspace } from '@/lib/queries';
 import { canOpenAdminSettings } from '@/lib/settings-nav';
 import { TrashSection } from '@/components/entity/trash-list';
-import { SettingsBox, SettingsPageBody, SettingsPageHeader, SettingsRefusal } from '@/components/settings/settings-chrome';
+import { SettingsPageBody, SettingsPageHeader, SettingsRefusal } from '@/components/settings/settings-chrome';
 import { EmptyState } from '@/components/ui/empty-state';
 
 interface TrashedSpace {
@@ -121,9 +122,12 @@ export default function WorkspaceTrashPage() {
       <SettingsPageHeader title="Trash" lead="Deleted spaces and databases, kept for 30 days" />
       <SettingsPageBody>
         {nothingAtAll ? (
-          <SettingsBox>
-            <EmptyState variant="list" title="Nothing in the trash. Deleted spaces and databases stay restorable for 30 days." />
-          </SettingsBox>
+          <EmptyState
+            variant="card"
+            icon={<Trash2 className="h-[15px] w-[15px]" />}
+            title="Nothing in the trash."
+            body="Deleted spaces and databases stay restorable for 30 days."
+          />
         ) : (
           <>
             <TrashSection

@@ -4,13 +4,14 @@ import posthog from 'posthog-js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import { isGrantRole } from '@/lib/access-model';
+import { isGrantRole, isPersonGrant } from '@/lib/access-model';
 import type { Grant, GrantRole, Person, WorkspaceRole } from '@/lib/access-model';
 
 /** #924 — the Manage access dialog's reads and writes, over the API that already exists (ADR-0018 phases 0–3, #943–#946). */
 interface GrantRow {
   id: string;
-  user_id: string;
+  /** Null on a team grant (ticket #1425): this list is the PEOPLE's grants only. */
+  user_id: string | null;
   space_id: string | null;
   database_id: string | null;
   record_id?: string | null;
@@ -50,7 +51,7 @@ export function useAccessPeopleAndGrants(ws: string) {
   }));
   // Record-scoped grants are not part of this dialog (a member's is refused by the API, ADR-0018 §7).
   const rows: Grant[] = (grants.data ?? []).flatMap((g) =>
-    g.record_id || !isGrantRole(g.role)
+    g.record_id || !isPersonGrant(g) || !isGrantRole(g.role)
       ? []
       : [{ id: g.id, userId: g.user_id, role: g.role as GrantRole, spaceId: g.space_id, databaseId: g.database_id }],
   );

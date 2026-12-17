@@ -21,6 +21,7 @@ import { resolveDatabaseColor } from '../common/database-color';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { databases, fields, memberships, records, relations, selectOptions, user, views } from '../db/schema';
+import { isReadOnlySystemDatabase } from '../common/system-databases';
 import { PortalActivityService } from '../portal/portal-activity.service';
 import { PortalRecipientsService } from '../portal/portal-recipients.service';
 import { RecordsService } from '../records/records.service';
@@ -354,6 +355,13 @@ export class FormsService {
     const def = await this.getDefinition(token);
     const field = def.fields.find((f) => f.field_id === fieldId && f.type === 'relation' && f.relation);
     if (!field?.relation) throw new NotFoundException('Form field not found');
+    // Ticket #1421 — a public form never searches or adds into a read-only system database (the Members "Time off" field): its
+    // titles are people's days away, and only its own writer adds to it.
+    const target = await this.db.query.databases.findFirst({
+      where: eq(databases.id, field.relation.target_database_id),
+      columns: { isSystem: true, systemKey: true },
+    });
+    if (!target || isReadOnlySystemDatabase(target)) throw new NotFoundException('Form field not found');
     return field.relation;
   }
 

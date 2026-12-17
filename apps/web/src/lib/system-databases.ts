@@ -73,3 +73,15 @@ export function isSystemOnlySpace(
 export function isMembersDatabase(db: DatabaseLike | null | undefined): boolean {
   return Boolean(db?.isSystem) && db!.name.trim().toLowerCase() === 'members';
 }
+
+/**
+ * Ticket #1421 — a system database no person writes, its links included: today Time off, the projection of the team calendar.
+ * MIRRORS the server's `READ_ONLY_SYSTEM_KEYS` (apps/api/src/common/system-databases.ts), which refuses the write whatever this
+ * says; this only keeps the UI from offering a button that can only fail. Keyed on the system key the API sends with every database
+ * (the row is spread), never the name, so a person's own database called "Time off" stays an ordinary one.
+ */
+const READ_ONLY_SYSTEM_KEYS = new Set(['time_off']);
+
+export function isReadOnlySystemDatabase(db: (DatabaseLike & { systemKey?: string | null }) | null | undefined): boolean {
+  return Boolean(db?.isSystem) && READ_ONLY_SYSTEM_KEYS.has(db?.systemKey ?? '');
+}

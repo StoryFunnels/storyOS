@@ -14,6 +14,7 @@ The API contract is code-generated — this folder holds the committed spec and 
 | `guides/querying.md` — filter AST, cursors, expand, batch create | MN-012 |
 | `guides/build-an-mcp-server.md` — schema introspection → generic tools over any workspace | MN-028 |
 | `guides/mcp-tools.md` — the first-party MCP server: fast paths, batch writes, scopes | #394 |
+| `guides/mcp-tool-annotations.md` — every tool's title, read-only, destructive, idempotent and open-world hints (generated) | #1413 |
 
 ## The MCP story
 

@@ -142,7 +142,8 @@ describe('1. every live route and every MCP tool is classified', () => {
     const SRC = join(__dirname, '..', 'src');
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [join(dir, e.name)] : []));
-    const live = walk(SRC).filter((f) => /\b(domainEvents|membershipEvents)\.subscribe\(|setInterval\(/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(SRC.length + 1));
+    // Ticket #1421 adds the third bus, WorkspaceEventsService: a subscriber to it is a consumer like the other two.
+    const live = walk(SRC).filter((f) => /\b(domainEvents|membershipEvents|workspaceEvents)\.subscribe\(|setInterval\(/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(SRC.length + 1));
     it('sanity: the scan finds the known consumers', () => {
       expect(live).toEqual(expect.arrayContaining(['calendar-sync/calendar-sync.service.ts', 'integrations/linear-write-back.service.ts', 'records/ai-field.subscriber.ts']));
     });

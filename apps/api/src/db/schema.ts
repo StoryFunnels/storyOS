@@ -55,6 +55,8 @@ export const accessRole = pgEnum('access_role', [
   'contributor',
   'editor',
   'creator',
+  /** Ticket #1425 — appended last (additive): an explicit "No access" personal exception. Never on a team grant or a record. */
+  'none',
 ]);
 
 export const fieldType = pgEnum('field_type', [
@@ -246,6 +248,38 @@ export const memberships = pgTable(
   (t) => [uniqueIndex('memberships_workspace_user_uq').on(t.workspaceId, t.userId)],
 );
 
+/**
+ * Ticket #1425 — TEAMS. A workspace-scoped group of people that a space or database can be shared with (ADR-0019). A team is not
+ * a role and not a person: it has no access of its own; it only carries `access_grants` rows whose subject is the team.
+ * Names are unique per workspace, case-insensitively, so two "Group" teams cannot be told apart in a Share dialog.
+ */
+export const teams = pgTable(
+  'teams',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdBy: text('created_by'),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('teams_workspace_name_uq').on(t.workspaceId, sql`lower(${t.name})`)],
+);
+
+/** Ticket #1425 — a person in a team. A person can be in several teams. `user_id` is plain text like `memberships.user_id` (no FK to the auth table). */
+export const teamMembers = pgTable(
+  'team_members',
+  {
+    teamId: uuid('team_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.userId] }), index('team_members_user_idx').on(t.userId)],
+);
+
 export const accessGrants = pgTable(
   'access_grants',
   {
@@ -253,7 +287,19 @@ export const accessGrants = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    userId: text('user_id').notNull(),
+    /**
+     * Ticket #1425 — the SUBJECT is a person (`userId`) XOR a team (`teamId`), enforced by `access_grants_subject_xor`. Every grant that
+     * existed before teams has a user and no team, so nothing about them changed.
+     */
+    userId: text('user_id'),
+    /** Ticket #1425 — a TEAM grant: space or database scope only (`access_grants_team_scope`), never a record. Cascades with the team. */
+    teamId: uuid('team_id').references(() => teams.id, { onDelete: 'cascade' }),
+    /**
+     * Ticket #1425 — an EXPLICIT EXCEPTION: this personal grant wins over the person's team grants on the same scope, even when it is
+     * lower. Only a personal grant can be one (`access_grants_exception_personal`). false is the plain "add this person" grant, which
+     * only ever adds (the max rule).
+     */
+    overridesTeams: boolean('overrides_teams').notNull().default(false),
     /**
      * Exactly one of spaceId/databaseId/recordId — enforced by a CHECK, not just
      * the service (MN-125, widened by #472). Highest grant wins across all three:
@@ -279,6 +325,14 @@ export const accessGrants = pgTable(
   },
   (t) => [
     index('access_grants_user_idx').on(t.workspaceId, t.userId),
+    index('access_grants_team_idx').on(t.workspaceId, t.teamId),
+    /** Ticket #1425 — the team counterparts of the three partial uniques below: one grant per (team, scope), so a revoke removes it. */
+    uniqueIndex('access_grants_team_space_uq')
+      .on(t.teamId, t.spaceId)
+      .where(sql`${t.teamId} IS NOT NULL AND ${t.spaceId} IS NOT NULL`),
+    uniqueIndex('access_grants_team_database_uq')
+      .on(t.teamId, t.databaseId)
+      .where(sql`${t.teamId} IS NOT NULL AND ${t.databaseId} IS NOT NULL`),
     /**
      * MN-125: the upsert was a read-then-write with nothing backing it, so two
      * concurrent grants on the same scope produced duplicate rows. Reads took a
@@ -309,6 +363,12 @@ export const accessGrants = pgTable(
       'access_grants_scope_xor',
       sql`(CASE WHEN ${t.spaceId} IS NULL THEN 0 ELSE 1 END) + (CASE WHEN ${t.databaseId} IS NULL THEN 0 ELSE 1 END) + (CASE WHEN ${t.recordId} IS NULL THEN 0 ELSE 1 END) = 1`,
     ),
+    /** Ticket #1425 — the subject is exactly one of a person or a team (the `access_grants_scope_xor` precedent, two-way form). */
+    check('access_grants_subject_xor', sql`(${t.userId} IS NULL) <> (${t.teamId} IS NULL)`),
+    /** Ticket #1425 — a team is shared a space or a database, never one record. */
+    check('access_grants_team_scope', sql`${t.teamId} IS NULL OR ${t.recordId} IS NULL`),
+    /** Ticket #1425 — only a personal grant can be an exception that overrides teams. */
+    check('access_grants_exception_personal', sql`NOT ${t.overridesTeams} OR ${t.teamId} IS NULL`),
   ],
 );
 
@@ -387,7 +447,7 @@ export const databases = pgTable(
      */
     isSystem: boolean('is_system').notNull().default(false),
     /**
-     * #1063 — WHICH system database this is (`agents` | `agent_triggers` | `agent_runs` | `members`), null for every user database.
+     * #1063 — WHICH system database this is (`agents` | `agent_triggers` | `agent_runs` | `members` | `time_off`), null for every user database.
      * The flag above says "a service owns this"; the key is how the service finds it, so the display name is free text again and a
      * relabel cannot break the agent runtime. Set only by the provisioning service, never over HTTP. See common/system-databases.ts.
      */
@@ -417,7 +477,7 @@ export const databases = pgTable(
     check('databases_identifier_prefix_valid', sql`${t.identifierPrefix} IS NULL OR ${t.identifierPrefix} ~ '^[A-Z][A-Z0-9]{1,9}$'`),
     // #1063 — at most one database per key in a workspace; user databases (null key) are unconstrained.
     uniqueIndex('databases_workspace_system_key_uq').on(t.workspaceId, t.systemKey).where(sql`${t.systemKey} IS NOT NULL`),
-    check('databases_system_key_valid', sql`${t.systemKey} IS NULL OR (${t.isSystem} AND ${t.systemKey} IN ('agents', 'agent_triggers', 'agent_runs', 'members'))`),
+    check('databases_system_key_valid', sql`${t.systemKey} IS NULL OR (${t.isSystem} AND ${t.systemKey} IN ('agents', 'agent_triggers', 'agent_runs', 'members', 'time_off'))`),
   ],
 );
 
@@ -1580,6 +1640,8 @@ export const invites = pgTable('invites', {
   role: membershipRole('role').notNull(),
   /** For guests: [{space_id|database_id, role}] — becomes access_grants on accept. */
   grants: jsonb('grants'),
+  /** Ticket #1425 — team ids the person joins on accept (members and guests). Editable while pending. null/[] = none. */
+  teams: jsonb('teams'),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   acceptedAt: timestamp('accepted_at', { withTimezone: true }),

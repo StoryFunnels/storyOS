@@ -58,6 +58,7 @@ Each write returns the resulting record; each `422` is surfaced verbatim.
 | `enqueue_bulk_record_job` / `get_bulk_record_job` | For selections above one call's limit (up to 50,000): a durable, resumable background update/delete job, then poll its progress. See [bulk operations](/api/conventions/#bulk-operations). |
 | `link_records` | Link a record to targets through a relation field. |
 | `add_comment` | Post a comment. |
+| `time_off` | The team calendar ([Time off](/guides/time-off/)): `list` who is away (by default the next four weeks) with everyone's days left as the server counts them; `mark`, `change` or `remove` your own days. An admin turns Time off on or off with `update_workspace` `time_off: true` / `false`. |
 | `run_button` | Press a button field, running its automation actions. |
 | `duplicate_record` | Copy a record within the **same** database (unlike `copy_records`, a different one) — values, links, description, and its comment thread + attachments, all copied onto the new record. Owned one-to-many collections are NOT copied (a duplicated project doesn't clone its tasks). |
 | `copy_records` | Copy one or more records into a **different** database (unlike `duplicate_record`, same database). Fields auto-match by name; one with a value and no destination match **blocks** the copy. Call with `dry_run: true` (the default) to see the mapping and any blocking fields, resolve a row with `skip` (drop it) or `override` (send it to a specific destination field instead of the auto-match — or resolve an ambiguous relation by naming which candidate to use), then call again with `dry_run: false`. `override` is MCP/API-only — the web dialog's mapping is still read-only. |
@@ -107,6 +108,7 @@ personal view is only reachable from here today.
 |---|---|
 | `get_workspace` | One workspace by name, slug or id, with its full metadata and settings. |
 | `list_members` / `list_invites` | Who is in the workspace and their role (check **before** writing a `user` field — a non-member is rejected); invitations not yet accepted. Read-only. |
+| `list_teams` / `get_effective_access` | Admin only. The teams with their members and what each is shared with; one person's level on every space and database and where it comes from (a team, an exception, an open space), or the matrix by team. |
 | `list_relations` / `get_relation` | The whole relation graph in one call (read before structural work); one relation's sides, cardinality, auto-link rules and the comparable fields `set_auto_link` accepts. |
 | `list_linked_records` | The full link set of one relation field on a record, as records you can act on. (Not `get_links`, which builds web URLs.) |
 | `list_records` | Records in the hand-arranged (drag) order a person sees — the one thing `query_records` can't express. |

@@ -77,6 +77,7 @@ import { SidebarViewRow, type SidebarView } from '@/components/sidebar-view-row'
 import { SidebarRowMenu } from '@/components/sidebar-row-menu';
 import { PersonalSection } from '@/components/personal-section';
 import { SidebarAiSection } from '@/components/sidebar-ai-section';
+import { TimeOffOffer } from '@/components/time-off/time-off-offer';
 import { SettingsSidebarMenu } from '@/components/settings/settings-sidebar-menu';
 import { sidebarBody } from '@/lib/settings-menu';
 import { isSettingsPath } from '@/lib/settings-nav';
@@ -399,6 +400,8 @@ export function Sidebar({ onCloseMobile }: { onCloseMobile?: () => void } = {}) 
       panelHidden={panelHidden}
       onShowPanel={togglePanel}
     />
+    {/* Ticket #1423 — the one-time offer to an admin to turn the calendar on. Renders nothing: it opens a card in the toast corner. */}
+    <TimeOffOffer ws={ws} role={workspace.data?.role} timeOffOn={workspace.data?.settings?.time_off === true} />
     <aside
       style={{ width: sidebarWidth - SIDEBAR_RAIL_W }}
       className={cn('flex h-full shrink-0 flex-col bg-frame', panelHidden && 'md:hidden')}

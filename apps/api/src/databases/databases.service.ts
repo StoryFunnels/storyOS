@@ -158,6 +158,7 @@ export class DatabasesService {
       const recordScoped = await this.access.visibleRecordIds(membership, database);
       if (recordScoped && recordScoped.ids.size > 0) effective = recordScoped.bestRole;
     }
+    if (effective !== null) await this.access.assertNotReadOnly(membership, database.id, min); // ticket #1421: say why, in words
     this.access.assertRank(effective, min, 'Database');
     return { database, my_access: effective! };
   }

@@ -12,6 +12,7 @@ import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { memberships, timeOffBookings, user, workspaces } from '../db/schema';
 import { codedException } from '../common/coded-exception';
+import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
 
 type BookingRow = typeof timeOffBookings.$inferSelect;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -20,7 +21,7 @@ const DAY_MS = 86_400_000;
 const addDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
 /** Every calendar day a booking takes: a vacation's whole range, a swap's days off and days worked. */
-function daysOf(b: { kind: string; start: string; end: string; pairs?: Array<{ off: string; work: string }> | null }): string[] {
+export function daysOf(b: { kind: string; start: string; end: string; pairs?: Array<{ off: string; work: string }> | null }): string[] {
   if (b.kind === 'swap') return (b.pairs ?? []).flatMap((p) => [p.off, p.work]);
   const out: string[] = [];
   for (let d = b.start; d <= b.end; d = addDay(d)) out.push(d);
@@ -28,7 +29,7 @@ function daysOf(b: { kind: string; start: string; end: string; pairs?: Array<{ o
 }
 
 /** Monday to Friday: the days a vacation takes from the person's days (the web's isWeekend, model.ts, is the same rule). */
-const isWorkingDay = (d: string) => {
+export const isWorkingDay = (d: string) => {
   const w = new Date(`${d}T00:00:00Z`).getUTCDay();
   return w !== 0 && w !== 6;
 };
@@ -55,7 +56,11 @@ function toBooking(row: BookingRow): TimeOffBooking {
  */
 @Injectable()
 export class TimeOffService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    /** Ticket #1421 — after every committed write, the Time off database in General follows the bookings. */
+    private readonly projection: TimeOffProjectionSubscriber,
+  ) {}
 
   /** 404 unless the workspace's admin turned Time off on (Settings → General, `settings.time_off`): it does not exist there. */
   async assertEnabled(workspaceId: string): Promise<void> {
@@ -151,17 +156,19 @@ export class TimeOffService {
   }
 
   async create(workspaceId: string, userId: string, input: TimeOffBookingInput): Promise<TimeOffBooking> {
-    return this.db.transaction(async (tx) => {
+    const booking = await this.db.transaction(async (tx) => {
       await this.lockMember(tx, workspaceId, userId);
       await this.assertFree(tx, workspaceId, userId, input, null);
       const [row] = await tx.insert(timeOffBookings).values({ workspaceId, userId, ...toRow(input) }).returning();
       return toBooking(row!);
     });
+    this.projection.dispatch(workspaceId);
+    return booking;
   }
 
   /** Replace one of the caller's own bookings with new days (Change dates). */
   async replace(workspaceId: string, userId: string, id: string, input: TimeOffBookingInput): Promise<TimeOffBooking> {
-    return this.db.transaction(async (tx) => {
+    const booking = await this.db.transaction(async (tx) => {
       await this.lockMember(tx, workspaceId, userId);
       await this.own(tx, workspaceId, userId, id);
       await this.assertFree(tx, workspaceId, userId, input, id);
@@ -172,6 +179,8 @@ export class TimeOffService {
         .returning();
       return toBooking(row!);
     });
+    this.projection.dispatch(workspaceId);
+    return booking;
   }
 
   async remove(workspaceId: string, userId: string, id: string): Promise<void> {
@@ -180,6 +189,7 @@ export class TimeOffService {
       .where(and(eq(timeOffBookings.id, id), eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId)))
       .returning({ id: timeOffBookings.id });
     if (!gone.length) throw new NotFoundException('Booking not found');
+    this.projection.dispatch(workspaceId);
   }
 
   /** One writer per member at a time, so two saves at once cannot both pass the overlap check. */

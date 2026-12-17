@@ -1,13 +1,29 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CONNECTOR_NAME, CONNECT_CLIENTS, TRY_ASKING, stepText, type ConnectClient } from './connect-ai-steps';
+import { CONNECTOR_NAME, CONNECT_CLIENTS, GROK_GUIDE_TESTED, OFFERED_CLIENTS, TRY_ASKING, stepText, type ConnectClient } from './connect-ai-steps';
 
 const clients = Object.keys(CONNECT_CLIENTS) as ConnectClient[];
 
 describe('Connect your AI steps (#1003)', () => {
   // Codex, Cursor and Gemini CLI wait until a person has followed each guide against the real client (ticket #988): a guide
   // nobody followed is a dead end, so they are not chips yet. "Other" is the honest path for any client.
-  it('offers Claude, ChatGPT and Other', () => {
-    expect(clients).toEqual(['claude', 'chatgpt', 'other']);
+  it('has guides for Claude, ChatGPT, Grok and Other', () => {
+    expect(clients).toEqual(['claude', 'chatgpt', 'grok', 'other']);
+  });
+
+  // Ticket #1414: the Grok guide is written but not offered until Ievgen has run it on grok.com (AC3).
+  it('Grok has a guide but is not offered until it has been run on grok.com', () => {
+    expect(clients).toContain('grok');
+    expect(GROK_GUIDE_TESTED).toBe(false);
+    expect(OFFERED_CLIENTS).toEqual(['claude', 'chatgpt', 'other']);
+    expect(OFFERED_CLIENTS).not.toContain('grok');
+  });
+
+  it('the page draws its chips from the offered list, not from every guide', () => {
+    const page = readFileSync(fileURLToPath(new URL('../app/w/[ws]/settings/connect-ai/page.tsx', import.meta.url)), 'utf8');
+    expect(page).toContain('const CLIENT_IDS = OFFERED_CLIENTS;');
+    expect(page).not.toMatch(/Object\.keys\(CONNECT_CLIENTS\)/);
   });
 
   it.each(clients)('%s: ONE set — the name step comes before the address step, each exactly once', (c) => {

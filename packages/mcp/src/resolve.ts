@@ -260,3 +260,35 @@ export async function resolveMemberIds(client: Client, workspaceId: string, refs
   }
   return [...new Set(ids)];
 }
+
+/** Ticket #1428 - a team as `list_teams` returns it. */
+export interface TeamRef {
+  id: string;
+  name: string;
+  member_ids: string[];
+  member_count: number;
+}
+
+export async function listTeams(client: Client, workspaceId: string): Promise<TeamRef[]> {
+  const res = (await client.GET('/api/v1/workspaces/{ws}/teams', { params: { path: { ws: workspaceId } } as never })) as {
+    data?: { data?: TeamRef[] };
+    error?: unknown;
+  };
+  if (res.error !== undefined || !res.data) throw new Error(`Could not list teams: ${JSON.stringify(res.error ?? 'no response')}`);
+  return res.data.data ?? [];
+}
+
+/**
+ * Ticket #1428 - a team by id or by name (case-insensitive). A name that matches two teams, or none, is an error that lists the teams that
+ * exist: sharing a space with the wrong team is an access change, so this never guesses.
+ */
+export async function resolveTeam(client: Client, workspaceId: string, ref: string): Promise<TeamRef> {
+  const list = await listTeams(client, workspaceId);
+  const byId = list.find((t) => t.id === ref);
+  if (byId) return byId;
+  const lower = ref.trim().toLowerCase();
+  const byName = list.filter((t) => t.name.trim().toLowerCase() === lower);
+  if (byName.length === 1) return byName[0]!;
+  if (byName.length > 1) throw new Error(`"${ref}" matches ${byName.length} teams. Use the team id from list_teams.`);
+  throw new Error(`No team matches "${ref}". Teams: ${list.map((t) => t.name).join(', ') || '(none)'}. list_teams shows them.`);
+}
