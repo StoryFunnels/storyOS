@@ -46,6 +46,30 @@ export function confirmRemoveMember(person: string): SettingsConfirm {
   };
 }
 
+/**
+ * Ticket #1461 — deleting a team. What the server does (`TeamsService.remove`): the team and every grant it held go, its members stay
+ * in the workspace, and a person's own exceptions are untouched. So the sentence names who loses what and says what stays. The counts
+ * are the page's own (the people in the team, the spaces and databases it is shared on); a team with neither says nothing changes.
+ */
+export function confirmDeleteTeam(team: string, people: number, shared: number): SettingsConfirm {
+  const sharedWord = shared === 1 ? '1 space or database' : `${shared} spaces and databases`;
+  const peopleWord = people === 1 ? '1 person' : `${people} people`;
+  const lead =
+    people === 0 && shared === 0
+      ? `${team} has nobody in it and is shared with nothing, so no one's access changes.`
+      : people === 0
+        ? `${team} has nobody in it, so no one loses access. Its sharing of ${sharedWord} is removed.`
+        : shared === 0
+          ? `${peopleWord} in ${team} stay in the workspace. ${team} is not shared with anything, so no one's access changes.`
+          : `${peopleWord} in ${team} ${people === 1 ? 'loses' : 'lose'} the access it gives them to ${sharedWord}. They stay in the workspace.`;
+  return {
+    title: `Delete ${team}?`,
+    message: `${lead} Personal exceptions, roles and other teams are not affected. This cannot be undone.`,
+    confirmLabel: 'Delete team',
+    danger: true,
+  };
+}
+
 export function confirmRevokeInvite(email: string): SettingsConfirm {
   return {
     title: `Revoke the invite for ${email}?`,

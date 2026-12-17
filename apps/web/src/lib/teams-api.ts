@@ -245,6 +245,13 @@ export const teamsApi = (ws: string) => {
       if (level === 'remove') return existing ? unwrap(api.DELETE('/api/v1/workspaces/{ws}/grants/{grant}', P(ws, { grant: existing.id }))) : true;
       return unwrap(api.POST('/api/v1/workspaces/{ws}/grants', { ...P(ws), body: { user_id: userId, space_id: spaceId, role: level ?? WIRE_NONE, overrides_teams: true } as never }));
     },
+    /** Ticket #1461 — create, rename and delete a team (the API and MCP had them already). A create returns the new team's id. */
+    async createTeam(name: string) {
+      return toTeam(await unwrap<ApiTeam>(api.POST('/api/v1/workspaces/{ws}/teams', { ...P(ws), body: { name } as never })));
+    },
+    renameTeam: (teamId: string, name: string) =>
+      unwrap(api.PATCH('/api/v1/workspaces/{ws}/teams/{team}', { ...P(ws, { team: teamId }), body: { name } as never })),
+    deleteTeam: (teamId: string) => unwrap<{ deleted: boolean; grants_removed: number }>(api.DELETE('/api/v1/workspaces/{ws}/teams/{team}', P(ws, { team: teamId }))),
     setTeamMembers: (teamId: string, memberIds: string[]) =>
       unwrap(api.PUT('/api/v1/workspaces/{ws}/teams/{team}/members', { ...P(ws, { team: teamId }), body: { user_ids: memberIds } })),
   };
@@ -264,7 +271,23 @@ export const useShareState = (ws: string, spaceId: string) => {
 export const useMatrix = (ws: string) => useQuery({ queryKey: KEY(ws, 'matrix'), queryFn: teamsApi(ws).matrix });
 
 /** Every write refreshes every teams-access read: one list of reads is cheaper than a wrong "fresh" one. */
-export function useTeamsMutation<A>(ws: string, run: (arg: A) => Promise<unknown>) {
+export function useTeamsMutation<A, R = unknown>(ws: string, run: (arg: A) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: run, onSuccess: () => qc.invalidateQueries({ queryKey: KEY(ws) }) });
+}
+
+/**
+ * Ticket #1461 — deleting a team. Its own hook, not `useTeamsMutation`: that one refetches every teams-access read, and one of them is
+ * THIS team's page rows, which now 404 (the page is still mounted for the moment it takes to navigate away). Every other read is
+ * refreshed, that one is left alone, and the refetch is not awaited so the page leaves at once instead of drawing "gone" meanwhile.
+ * (Dropping the query instead does not work: the mounted page re-creates it on its next render and asks for the team again.)
+ */
+export function useDeleteTeam(ws: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (teamId: string) => teamsApi(ws).deleteTeam(teamId),
+    onSuccess: (_done, teamId) => {
+      void qc.invalidateQueries({ queryKey: KEY(ws), predicate: (q) => !(q.queryKey[2] === 'team' && q.queryKey[3] === teamId) });
+    },
+  });
 }
