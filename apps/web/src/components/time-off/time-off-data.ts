@@ -24,8 +24,14 @@ export interface TimeOffContextValue {
   holidayNames: Record<string, string>;
   /** True when nothing is set for me: I have exactly the defaults, so the page explains nothing extra. */
   isDefault: boolean;
+  /**
+   * Ticket #1444: do my new bookings wait for an approver? `on` = the workspace asks for approval AND I have an approver (nobody to ask =
+   * it counts at once). Absent / off = the page reads exactly as before. The decision itself is always the server's.
+   */
+  approval: { on: boolean; approver: { id: string; name: string } | null; sickExempt: boolean };
 }
-export const DEFAULT_TERMS_CONTEXT: Pick<TimeOffContextValue, 'counting' | 'allowance' | 'terms' | 'extraDays' | 'leaveTypes' | 'holidayNames' | 'isDefault'> = { counting: DEFAULT_COUNTING, allowance: TIME_OFF_DEFAULT_DAYS, terms: null, extraDays: [], leaveTypes: [], holidayNames: {}, isDefault: true };
+export const NO_APPROVAL: TimeOffContextValue['approval'] = { on: false, approver: null, sickExempt: true };
+export const DEFAULT_TERMS_CONTEXT: Pick<TimeOffContextValue, 'counting' | 'allowance' | 'terms' | 'extraDays' | 'leaveTypes' | 'holidayNames' | 'isDefault' | 'approval'> = { counting: DEFAULT_COUNTING, allowance: TIME_OFF_DEFAULT_DAYS, terms: null, extraDays: [], leaveTypes: [], holidayNames: {}, isDefault: true, approval: NO_APPROVAL };
 export const TimeOffContext = createContext<TimeOffContextValue | null>(null);
 export function useTimeOff(): TimeOffContextValue {
   const ctx = useContext(TimeOffContext);

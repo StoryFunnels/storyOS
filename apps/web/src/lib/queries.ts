@@ -208,6 +208,10 @@ export function useSidebarMutations(ws: string) {
         default_agent_model?: string | null;
         /** Ticket #1404 — the Time off calendar's switch (admin). */
         time_off?: boolean;
+        /** Ticket #1436 — approvals; turning them OFF with requests waiting needs `approve_pending_count` = how many (409 time_off_pending_confirm tells). */
+        time_off_approvals?: boolean;
+        time_off_sick_exempt?: boolean;
+        approve_pending_count?: number;
       }) =>
         unwrap<WorkspaceInfo>(
           await api.PATCH('/api/v1/workspaces/{ws}', { params: { path: { ws } }, body }),

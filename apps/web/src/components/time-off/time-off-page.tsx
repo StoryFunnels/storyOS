@@ -2,8 +2,9 @@
 'use client';
 
 import { useMemo } from 'react';
-import { useParams } from 'next/navigation';
-import { CalendarDays, Moon, Sun } from 'lucide-react';
+import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { CalendarDays, Moon, Settings, Sun } from 'lucide-react';
 import type { TimeOffCalendar } from '@storyos/schemas';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -12,6 +13,8 @@ import { CalendarView, SHOWN_DAYS } from './calendar-view';
 import { SOFT_ICON } from './month-grid';
 import { YEAR, fromBookings } from './model';
 import { useLeaveTypes, usePersonTermsYears } from '@/lib/time-off-terms-api';
+import { useWorkspace } from '@/lib/queries';
+import { useRequests } from '@/lib/time-off-approvals-api';
 import {
   TimeOffContext,
   type TimeOffContextValue,
@@ -35,6 +38,7 @@ export function TimeOffPage() {
         <CalendarDays className="h-4 w-4 shrink-0 text-muted" />
         <h1 className="shrink-0 text-sm font-semibold text-ink">Time off</h1>
         <div className="ml-auto flex items-center gap-1">
+          <ApprovalLinks ws={ws} />
           <Button
             variant="ghost"
             aria-label={dark ? 'Light theme' : 'Dark theme'}
@@ -76,12 +80,38 @@ export function TimeOffPage() {
   );
 }
 
+/** "Requests (N)" once approvals are in play for me (something waits for me, or I have a request open); "Settings" for admins. Nothing at all with approvals off. */
+function ApprovalLinks({ ws }: { ws: string }) {
+  const router = useRouter();
+  const workspace = useWorkspace(ws).data;
+  const approvalsOn = (workspace?.settings as Record<string, unknown> | undefined)?.['time_off_approvals'] === true;
+  const isAdmin = workspace?.role === 'admin';
+  const requests = useRequests(ws, !isAdmin || approvalsOn);
+  const waiting = requests.data?.waiting_for_me.length ?? 0;
+  const open = (requests.data?.mine.length ?? 0) + waiting;
+  return (
+    <>
+      {open > 0 && (
+        <Button variant="ghost" className="gap-1.5" onClick={() => router.push(`/w/${ws}/time-off/requests`)}>
+          Requests{waiting > 0 && <span data-testid="waiting-count" className="ml-1 rounded-full bg-primary px-1.5 text-label font-semibold text-[var(--text-on-dark)]">{waiting}</span>}
+        </Button>
+      )}
+      {isAdmin && (
+        <Link href={`/w/${ws}/time-off/settings`} aria-label="Time off settings" title="Time off settings" className={SOFT_ICON + ' inline-flex items-center justify-center'}>
+          <Settings className="h-5 w-5" />
+        </Link>
+      )}
+    </>
+  );
+}
+
 function Loaded({ ws, data }: { ws: string; data: TimeOffCalendar }) {
   const entries = useMemo(() => fromBookings(data.bookings), [data.bookings]);
   const people = useMemo(() => peopleOf(data), [data]);
   const years = [YEAR - 1, YEAR, YEAR + 1];
   const mine = usePersonTermsYears(ws, data.me, years);
   const types = useLeaveTypes(ws);
+  const settings = useWorkspace(ws).data?.settings as Record<string, unknown> | undefined;
   const mineKey = mine.map((q) => q.dataUpdatedAt).join(',');
   const ctx = useMemo<TimeOffContextValue>(() => {
     const ok = mine.map((q) => q.data).filter((d): d is NonNullable<typeof d> => Boolean(d));
@@ -96,8 +126,13 @@ function Loaded({ ws, data }: { ws: string; data: TimeOffCalendar }) {
       counting: { weekdays: t.working_weekdays, holidays },
       allowance: t.allowance_days + extra.reduce((n, e) => n + e.days, 0),
       terms: t, extraDays: extra, leaveTypes: types.data?.custom ?? [], holidayNames, isDefault: own.is_default,
+      approval: {
+        on: settings?.['time_off_approvals'] === true && Boolean(t.approver_id),
+        approver: t.approver_id ? { id: t.approver_id, name: people.find((p) => p.id === t.approver_id)?.name ?? 'your approver' } : null,
+        sickExempt: settings?.['time_off_sick_exempt'] !== false,
+      },
     };
-  }, [data.me, people, mineKey, types.data]);
+  }, [data.me, people, mineKey, types.data, settings]);
   const commit = useCommit(ws, data.me, entries);
   return (
     <TimeOffContext.Provider value={ctx}>

@@ -171,7 +171,7 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
         {approvalsOn && (
           <SettingsRow title="Approver" description="Decides this person's time off. Nobody picked: it counts as soon as it is added.">
             <Select aria-label="Approver" size="sm" value={draft.approver ?? ''} onChange={(e) => set({ approver: e.target.value || null })}>
-              <option value="">No approver (auto-approved)</option>
+              <option value="">Nobody (auto-approved)</option>
               {(people.data ?? []).filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </SettingsRow>

@@ -39,7 +39,9 @@ export function useDraft(entries: Entry[], commit: Commit) {
   const [leave, setLeave] = useState<Leave>('vacation');
   const [leaveTypeId, setLeaveTypeId] = useState<string | undefined>();
   const [half, setHalf] = useState<'am' | 'pm' | undefined>();
-  const { me, people, counting, allowance } = useTimeOff();
+  const { me, people, counting, allowance, approval } = useTimeOff();
+  /** Would a booking of this kind wait for my approver (ticket #1444)? The server decides; this only words the button and the toast. */
+  const asks = (kind: Leave | 'swap') => approval.on && !(kind === 'sick' && approval.sickExempt);
   const base = editing ? entries.filter((e) => e.group !== editing) : entries;
   const mine = base.filter((e) => e.person === me);
   /** The working days in the range that I am not already away: the days a swap takes off. */
@@ -70,7 +72,10 @@ export function useDraft(entries: Entry[], commit: Commit) {
     setWaiting('to');
   };
   const save = (made: Entry[]) => {
-    commit([...base, ...made], said(made, editing ? 'changed' : 'marked'));
+    const kind = made.some((e) => e.kind === 'vacation') ? leave : 'swap';
+    // A change to an approved booking asks again; cancelling never does (Remove is unchanged).
+    const message = asks(kind) && approval.approver ? `Requested · waiting for ${approval.approver.name}` : said(made, editing ? 'changed' : 'marked');
+    commit([...base, ...made], message);
     reset();
   };
   // A change keeps the booking's id (`editing`), so it is saved as one change, not a removal and a new booking.
@@ -124,6 +129,7 @@ export function useDraft(entries: Entry[], commit: Commit) {
     works,
     offs,
     free,
+    asks,
     leave,
     leaveTypeId,
     half,
