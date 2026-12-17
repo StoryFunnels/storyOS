@@ -58,7 +58,7 @@ afterAll(async () => {
 });
 
 describe('turning Time off on: the workspace admin, in Settings → General', () => {
-  it('is off by default: every route 404s and the workspace settings do not have it', async () => {
+  it('is off by default: every route 404s and the workspace settings say it is off', async () => {
     const res = await calendar(member);
     expect(res.statusCode).toBe(404);
     expect(res.json().error.code).toBe('time_off_not_enabled');
@@ -66,7 +66,7 @@ describe('turning Time off on: the workspace admin, in Settings → General', ()
     const someId = '00000000-0000-4000-8000-000000000000';
     expect((await as(member, 'PUT', `/workspaces/${ws}/time-off/bookings/${someId}`, vacation('2027-03-01', '2027-03-05'))).json().error.code).toBe('time_off_not_enabled');
     expect((await as(member, 'DELETE', `/workspaces/${ws}/time-off/bookings/${someId}`)).json().error.code).toBe('time_off_not_enabled');
-    expect((await as(member, 'GET', `/workspaces/${ws}`)).json().settings.time_off).toBeUndefined();
+    expect((await as(member, 'GET', `/workspaces/${ws}`)).json().settings.time_off).toBe(false); // ticket #1446: a member view always answers it, false when never stored
   });
 
   it('a member cannot turn it on, nor a guest (403); it stays off', async () => {

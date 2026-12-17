@@ -77,16 +77,32 @@ export interface WorkspaceBranding {
   logo_url?: string | null;
   accent_color?: string | null;
 }
+/**
+ * Ticket #1446 - what `GET /workspaces/:ws` (and the PATCH that edits it) answers. The API answers a ROLE VIEW, not the row
+ * (packages/schemas/src/workspaces.ts has the reasons and the evidence for each key), so the keys below that a role is not given
+ * are absent for that role: read them as "off / none" (`=== true`, `?? null`), never as an error. Every key is marked with the roles
+ * that are given it.
+ */
 export interface WorkspaceInfo {
   id: string;
   name: string;
+  /** Every role. */
+  slug?: string;
   role: 'admin' | 'member' | 'guest';
-  /** #400's purpose line, writable from the app since #457. */
+  /** Member and admin. #400's purpose line, writable from the app since #457. */
   description?: string | null;
-  /** #539 — the shared jsonb `settings` bag was always on the wire (same
-   *  under-typed-response pattern #293 found for `Space`); this type just
-   *  didn't declare the one key the settings page needs to read/round-trip. */
-  settings?: { branding?: WorkspaceBranding; agents_may_publish_skills?: boolean; /** Ticket #1180 — null/absent = pass nothing (the tool's own default). */ default_agent_model?: string | null; /** Ticket #1404 — the Time off calendar is on (an admin's switch in Settings → General). */ time_off?: boolean };
+  settings?: {
+    /** Every role. */
+    branding?: WorkspaceBranding;
+    /** Admin only: the skill-sharing switch, read by Agent rules (the view carries it only once it has been stored; absent = on). */
+    agents_may_publish_skills?: boolean;
+    /** Member and admin. Ticket #1180 — null/absent = pass nothing (the tool's own default). */
+    default_agent_model?: string | null;
+    /** Member and admin. Ticket #1404 — the Time off calendar is on (an admin's switch in Settings → General). */
+    time_off?: boolean;
+    /** Member and admin: how many sample records templates created and nobody has removed (the home page's "Remove sample data" bar). */
+    sample_record_count?: number;
+  };
 }
 
 function unwrap<T>({ data, error }: { data?: unknown; error?: unknown }): T {

@@ -87,6 +87,83 @@ export const updateWorkspaceSchema = atLeastOneField(z.object({
 }));
 
 /**
+ * Ticket #1446 - what each ROLE is shown of a workspace by `GET /workspaces`, `GET /workspaces/:ws` and the PATCH that edits it.
+ *
+ * The route used to answer with the whole `workspaces` row, and `settings` is a shared jsonb bag the integrations also write
+ * into: the Linear sync status (every skipped issue's title), team cutover history, GitHub ignored-delivery counts, and "[redacted]"
+ * placeholders that name which secrets exist. Every role - a guest included - was told all of it. Now there are three views, each an
+ * ALLOWLIST built key by key (apps/api/src/workspaces/workspace-view.ts): a key reaches a role only by being named here and there,
+ * in a commit the per-role key tests in test/workspace-role-views.test.ts make you touch. A denylist ("strip linear, strip github")
+ * is only as current as the last person who remembered to edit it, and the next integration would leak by default.
+ *
+ * WHAT EACH ROLE NEEDS, from what the web reads (not from what seemed plausible):
+ *  - guest: id, name, slug, role (sidebar, settings header, the API-token page's workspace list), branding (the operator's brand).
+ *    Not `time_off`: the calendar is member-and-up on the server (`@MinRole('member')`) and the sidebar already hides it from a guest.
+ *    Not `description` (read only by Settings > General, which is admin-only) or `default_agent_model` (the guest's agent page masks it).
+ *  - member: the guest view plus `description`, `time_off` (the sidebar's Time off entry), `default_agent_model` (the agent page's
+ *    "workspace default" line), and `sample_record_count` (the home page's "Remove sample data" bar; a member may remove them).
+ *  - admin: the member view plus every setting as stored, secrets still `[redacted]` exactly as before, plus the row's two timestamps.
+ *    The row's internal columns (nudge, sales-signal and activation bookkeeping) are no role's business and are in no view.
+ *
+ * `role` is the caller's role in THIS workspace. A token or agent is shown the view of its member's role, never more; a token bound
+ * to particular spaces or databases is a guest here, whatever role its owner holds.
+ */
+export const workspaceBrandingViewSchema = z.object({
+  logo_url: z.string().nullable(),
+  accent_color: z.string().nullable(),
+});
+
+const workspaceViewBase = {
+  id: z.string().uuid(),
+  name: z.string(),
+  slug: z.string(),
+  role: membershipRoleSchema,
+};
+
+export const workspaceGuestViewSchema = z.object({
+  ...workspaceViewBase,
+  settings: z.object({ branding: workspaceBrandingViewSchema }),
+});
+export type WorkspaceGuestView = z.infer<typeof workspaceGuestViewSchema>;
+
+const workspaceMemberSettingsShape = {
+  branding: workspaceBrandingViewSchema,
+  /** Always answered: absent would read as "unknown" and invite a guess. */
+  time_off: z.boolean(),
+  /** null = nothing set: an agent passes no model and its tool uses its own default. */
+  default_agent_model: z.string().nullable(),
+  /** How many sample records templates created and nobody has removed; the ids stay with the admin view. */
+  sample_record_count: z.number().int().nonnegative(),
+};
+
+export const workspaceMemberViewSchema = z.object({
+  ...workspaceViewBase,
+  description: z.string().nullable(),
+  settings: z.object(workspaceMemberSettingsShape),
+});
+export type WorkspaceMemberView = z.infer<typeof workspaceMemberViewSchema>;
+
+export const workspaceAdminViewSchema = z.object({
+  ...workspaceViewBase,
+  description: z.string().nullable(),
+  /** Every setting as stored, secrets `[redacted]`; the keys named here are always answered, the rest (integrations, switches) are as stored. */
+  settings: z
+    .object({
+      ...workspaceMemberSettingsShape,
+      agents_may_publish_skills: z.boolean().optional(),
+      private_attachments: z.boolean().optional(),
+    })
+    .catchall(z.unknown()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type WorkspaceAdminView = z.infer<typeof workspaceAdminViewSchema>;
+
+/** What `GET /workspaces/:ws` answers: one of the three, by the caller's role. */
+export const workspaceViewSchema = z.union([workspaceAdminViewSchema, workspaceMemberViewSchema, workspaceGuestViewSchema]);
+export type WorkspaceView = z.infer<typeof workspaceViewSchema>;
+
+/**
  * #399 — DERIVED. Was byte-identical to `databaseColorSchema`: a third copy of
  * the same ten values, which is how the count in this ticket went from two to
  * three when somebody looked.
