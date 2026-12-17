@@ -13,6 +13,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { formatDayLabel } from '@/lib/format';
 import { useDecide, useRequests } from '@/lib/time-off-approvals-api';
+import { usePersonBalance, usePersonTerms } from '@/lib/time-off-terms-api';
 import { fromBookings, fmtDay, fmtRange, YEAR, type Iso } from './model';
 import { SHOWN_DAYS } from './calendar-view';
 import { useTimeOffCalendar } from './time-off-data';
@@ -124,6 +125,8 @@ export function RequestsPage() {
         </section>
       )}
 
+      {calendar.data && <MyBalance ws={ws} me={calendar.data.me} />}
+
       <section aria-labelledby="mine-heading" className="mt-6">
         <h2 id="mine-heading" className="mb-2 text-body font-semibold text-ink">My requests</h2>
         {mine.length === 0 ? (
@@ -156,5 +159,41 @@ export function RequestsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+const plain = (n: number) => (n === 0 ? '0' : `${n > 0 ? '+' : '−'}${num(Math.abs(n))}`);
+
+/** My year in the server's numbers (Dara's mock 10): allowance, carried over, extra days, used, requested, left. Used is what is left over after the rest. */
+function MyBalance({ ws, me }: { ws: string; me: string }) {
+  const terms = usePersonTerms(ws, me, YEAR);
+  const balance = usePersonBalance(ws, me, YEAR);
+  if (!terms.data || !balance.data) return null;
+  const allowance = terms.data.terms.allowance_days;
+  const extra = terms.data.extra_days.filter((e) => e.year === YEAR).reduce((n, e) => n + e.days, 0);
+  const carried = balance.data.carried_over;
+  const left = balance.data.days_left;
+  const used = allowance + carried + extra - left;
+  const cell = (label: string, value: string, good = false) => (
+    <div className="border-r border-border-default px-3.5 py-2.5 last:border-r-0">
+      <dt className="text-label text-muted">{label}</dt>
+      <dd className={`mt-1 text-[22px] font-bold tabular-nums ${good ? 'text-success-text' : 'text-ink'}`}>{value}</dd>
+    </div>
+  );
+  return (
+    <section aria-label={`${YEAR} balance`} className="mt-6 rounded-[var(--radius-card)] border border-border-default bg-card">
+      <h2 className="flex items-center justify-between border-b border-border-default px-3.5 py-2.5 text-body font-semibold text-ink">
+        {YEAR} balance<span className="text-label font-normal text-muted">Holidays are not counted</span>
+      </h2>
+      <dl className="grid grid-cols-3 sm:grid-cols-6">
+        {cell('Allowance', num(allowance))}
+        {cell('Carried over', plain(carried))}
+        {cell('Extra days', plain(extra))}
+        {cell('Used', num(used))}
+        {cell('Requested', num(balance.data.requested ?? 0))}
+        {cell('Left', num(left), true)}
+      </dl>
+    </section>
   );
 }
