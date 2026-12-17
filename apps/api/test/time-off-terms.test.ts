@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { and, eq } from 'drizzle-orm';
 import { createTestApp } from './helpers/app';
@@ -7,10 +7,12 @@ import { call, joinAs } from './helpers/members';
 import type { Person } from './helpers/members';
 import { DB } from '../src/db/db.module';
 import type { Db } from '../src/db/client';
-import { activityEvents, memberships, selectOptions, timeOffBookings, timeOffExtraDays, timeOffTerms } from '../src/db/schema';
+import { activityEvents, memberships, records as recordsTable, selectOptions, timeOffBookings, timeOffExtraDays, timeOffTerms } from '../src/db/schema';
 import { TimeOffProjectionSubscriber } from '../src/time-off/time-off-projection.subscriber';
 import { MembersProjectionSubscriber } from '../src/members/members-projection.subscriber';
 import { HOLIDAY_PRESETS } from '../src/time-off/holiday-presets';
+import { RecordsService } from '../src/records/records.service';
+import { MembersDbService } from '../src/members/members-db.service';
 
 /**
  * Time off terms (ticket #1432): per person, set by the workspace admin only. Called the way people call it: the admin turns Time
@@ -682,6 +684,42 @@ describe('personal data: the settings and the new kinds are in the export and go
     const kept = (await auditEvents('time_off.terms_changed')).filter((e) => e.payload.object.id === stays.id);
     expect(kept[0]!.payload.object.name).toBe('Terms Stays');
     expect(await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, ws)).then((r) => JSON.stringify(r))).not.toContain('Terms Leaver');
+  });
+
+  it('a Time off run already in flight when the member is erased cannot leave their name in the history of their Members row (ticket #1450)', async () => {
+    const leaver = await person('Inflight Leaver');
+    await settle();
+    const membersDb = app.get(MembersDbService);
+    const row = (await membersDb.resolveMembersForUsers(ws, [leaver.id])).get(leaver.id)!;
+    expect(row, 'the Members row is projected before the booking').toBeTruthy();
+    const records = app.get(RecordsService);
+    const real = records.create.bind(records);
+    let reached!: () => void;
+    const projectionIsCreating = new Promise<void>((resolve) => (reached = resolve));
+    // Hold the projection's create of THIS person's Time off record until the erasure has wiped their Members row, which is the
+    // order a run that read the booking before it was deleted produces under load.
+    const spy = vi.spyOn(records, 'create').mockImplementation(async (...args: Parameters<typeof records.create>) => {
+      if (JSON.stringify(args[2]).includes('Inflight Leaver')) {
+        reached();
+        for (let i = 0; i < 400; i++) {
+          const [r] = await db.select({ title: recordsTable.title }).from(recordsTable).where(eq(recordsTable.id, row.recordId));
+          if (r?.title === 'Deleted user') break;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+      }
+      return real(...args);
+    });
+    try {
+      expect((await book(leaver, { kind: 'unpaid', start: '2027-11-01', end: '2027-11-02' })).statusCode).toBe(201);
+      await projectionIsCreating;
+      const res = await as(admin, 'POST', `/workspaces/${ws}/members/${await membershipOf(leaver)}/gdpr/anonymize`);
+      expect(res.statusCode, res.body).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    await settle();
+    const events = await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, ws));
+    expect(JSON.stringify(events)).not.toContain('Inflight Leaver');
   });
 });
 
