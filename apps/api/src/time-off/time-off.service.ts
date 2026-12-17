@@ -89,6 +89,15 @@ function toBooking(row: BookingRow, viewerId: string, approverName?: Map<string,
 }
 
 /**
+ * Ticket #1436 - THE rule for "does a booking of this kind wait for an approver": approvals on, the person HAS an approver, and not
+ * sick leave while it is exempt. The booking path (`approvalFor`) and what the calendar tells the caller (`requires_approval`) both ask
+ * this, so what the web shows and what the server does cannot drift.
+ */
+function needsApproval(settings: { on: boolean; sickExempt: boolean }, hasApprover: boolean, kind: string): boolean {
+  return settings.on && hasApprover && !(kind === 'sick' && settings.sickExempt);
+}
+
+/**
  * Time off (ticket #1403). A member writes only their OWN bookings — another member's booking reads as not found, never as
  * forbidden, so an id says nothing about whose it is. There is no manager: an admin writes only their own days too. Everything is
  * off until the workspace's admin turns it on (assertEnabled).
@@ -118,9 +127,9 @@ export class TimeOffService {
   private async approvalFor(workspaceId: string, userId: string, kind: string) {
     const settings = await this.approvalSettings(workspaceId);
     const none = { pending: false as const, approverId: null as string | null, recipients: [] as string[] };
-    if (!settings.on || (kind === 'sick' && settings.sickExempt)) return none;
     const own = (await storedTermsOf(this.db, workspaceId, [userId])).get(userId);
     const wanted = own?.approverId ?? null;
+    if (!needsApproval(settings, wanted !== null, kind)) return none;
     if (!wanted) return none;
     const active = (await this.people(workspaceId)).some((p) => p.userId === wanted);
     return {
@@ -180,9 +189,10 @@ export class TimeOffService {
     // Ticket #1436: what the CALLER is told about their OWN approver - never anyone else's.
     const settings = await this.approvalSettings(workspaceId);
     const myApprover = settings.on ? ((await storedTermsOf(this.db, workspaceId, [me])).get(me)?.approverId ?? null) : null;
+    const asks = (kind: TimeOffBookingInput['kind']) => needsApproval(settings, myApprover !== null, kind);
     return {
       me,
-      requires_approval: myApprover !== null,
+      requires_approval: { vacation: asks('vacation'), sick: asks('sick'), unpaid: asks('unpaid'), custom: asks('custom'), swap: asks('swap') },
       approver_name: myApprover ? (names.get(myApprover) ?? null) : null,
       people: people.map((p) => ({
         user_id: p.userId,

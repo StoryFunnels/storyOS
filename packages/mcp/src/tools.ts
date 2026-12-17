@@ -3182,8 +3182,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
             ...(b.status ? { status: b.status, ...(b.user_id === cal.me ? { waiting_for: b.approver?.name ?? 'an admin' } : {}) } : {}),
             ...(b.request_note ? { request_note: b.request_note } : {}),
           })),
-          // Ticket #1436: about YOU only - your new bookings wait for this approver (never anyone else's).
-          ...(cal.requires_approval ? { requires_approval: true, approver_name: cal.approver_name } : {}),
+          // Ticket #1436: about YOU only - the kinds of booking that wait for this approver (never anyone else's).
+          ...(Object.values(cal.requires_approval).some(Boolean) ? { requires_approval: Object.entries(cal.requires_approval).filter(([, v]) => v).map(([k]) => k), approver_name: cal.approver_name } : {}),
           // The server's count (24 a year, carried over, minus marked working days, planned included): quote it, never recount.
           days_left: Object.fromEntries(cal.people.map((p) => [p.name, p.days_left])),
           // Ticket #1436: days asked for and not yet approved, per person (they are not in days_left).

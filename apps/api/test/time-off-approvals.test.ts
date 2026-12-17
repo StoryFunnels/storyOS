@@ -113,8 +113,8 @@ describe('off by default: exactly the behaviour of before', () => {
     const cal = await calendar(admin);
     expect(Object.keys(cal.people.find((p) => p.user_id === omar.id)!).sort()).toEqual(['carried_over', 'days_left', 'image', 'name', 'user_id']);
     expect(cal.bookings.find((b) => b.id === res.json().id)).not.toHaveProperty('status');
-    const own = (await calendar(omar)) as unknown as { requires_approval: boolean; approver_name: string | null };
-    expect(own.requires_approval, 'switch off: nothing needs approval, whoever has an approver').toBe(false);
+    const own = (await calendar(omar)) as unknown as { requires_approval: Record<string, boolean>; approver_name: string | null };
+    expect(own.requires_approval, 'switch off: nothing needs approval, whoever has an approver').toEqual({ vacation: false, sick: false, unpaid: false, custom: false, swap: false });
     expect(own.approver_name).toBeNull();
     expect((await requests(omar)).mine).toEqual([]);
     expect(await inbox(approver, 'time_off_requested')).toEqual([]);
@@ -574,18 +574,45 @@ describe('Otto’s rulings: the requester’s note, and what a caller is told ab
   });
 
   describe('requires_approval and approver_name: the caller’s OWN, never anyone else’s', () => {
-    it('a person with an approver is told requires_approval true and the approver’s name; the approver column is theirs alone', async () => {
-      const cal = (await calendar(omar)) as unknown as { requires_approval: boolean; approver_name: string | null };
-      expect(cal.requires_approval).toBe(true);
+    type Caller = { requires_approval: Record<string, boolean>; approver_name: string | null };
+    const NONE = { vacation: false, sick: false, unpaid: false, custom: false, swap: false };
+    it('per booking kind, for the caller: a person with an approver needs approval for everything but exempt sick leave, and is told the approver’s name', async () => {
+      const cal = (await calendar(omar)) as unknown as Caller;
+      expect(cal.requires_approval).toEqual({ vacation: true, sick: false, unpaid: true, custom: true, swap: true });
       expect(cal.approver_name).toBe('Dana Approver');
     });
 
-    it('a person with no approver, and an approver, an admin: requires_approval false, approver_name null', async () => {
+    it('sick leave needs approval too once the admin turns the exemption off, and is exempt again when it is back on', async () => {
+      expect((await settings({ time_off_sick_exempt: false })).statusCode).toBe(200);
+      expect(((await calendar(omar)) as unknown as Caller).requires_approval).toEqual({ vacation: true, sick: true, unpaid: true, custom: true, swap: true });
+      expect((await settings({ time_off_sick_exempt: true })).statusCode).toBe(200);
+      expect(((await calendar(omar)) as unknown as Caller).requires_approval.sick).toBe(false);
+    });
+
+    it('a person with no approver, an approver with none of their own, and an admin with none: nothing needs approval, no name', async () => {
       for (const who of [other, approver, admin]) {
-        const cal = (await calendar(who)) as unknown as { requires_approval: boolean; approver_name: string | null };
-        expect(cal.requires_approval, who.id).toBe(false);
+        const cal = (await calendar(who)) as unknown as Caller;
+        expect(cal.requires_approval, who.id).toEqual(NONE);
         expect(cal.approver_name, who.id).toBeNull();
       }
+    });
+
+    it('the answer is the caller’s own: giving someone else an approver changes nothing for the others', async () => {
+      expect((await setTerms(admin, other.id, { approver_id: admin.id })).statusCode).toBe(200);
+      expect(((await calendar(other)) as unknown as Caller)).toMatchObject({ requires_approval: { vacation: true, sick: false }, approver_name: 'Appr Admin' });
+      expect(((await calendar(admin)) as unknown as Caller).requires_approval, 'the admin is nobody’s subject here').toEqual(NONE);
+      expect(((await calendar(approver)) as unknown as Caller).approver_name).toBeNull();
+      expect((await setTerms(admin, other.id, { approver_id: null })).statusCode).toBe(200);
+    });
+
+    it('when the approver has left, it still needs approval (an admin decides) but there is no name to show', async () => {
+      const gone = await person('Soon Gone');
+      const asker = await person('Gone Asker');
+      expect((await setTerms(admin, asker.id, { approver_id: gone.id })).statusCode).toBe(200);
+      await db.delete(memberships).where(eq(memberships.id, await membershipOf(gone)));
+      const cal = (await calendar(asker)) as unknown as Caller;
+      expect(cal.requires_approval.vacation).toBe(true);
+      expect(cal.approver_name).toBeNull();
     });
 
     it('a teammate’s bookings carry neither the approver’s id nor name, whoever is looking (admin and approver included)', async () => {

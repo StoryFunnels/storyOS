@@ -15,7 +15,7 @@ type ToolResult = { content: Array<{ text: string }>; isError?: boolean };
 
 const CALENDAR = {
   me: 'u-anton',
-  requires_approval: false,
+  requires_approval: { vacation: false, sick: false, unpaid: false, custom: false, swap: false },
   approver_name: null,
   people: [
     { user_id: 'u-anton', name: 'Anton', image: null, carried_over: 0, days_left: 21 },
@@ -194,7 +194,7 @@ describe('time off approvals (ticket #1436)', () => {
           data: {
             ...CALENDAR,
             people: [{ ...CALENDAR.people[0]!, requested: 3 }, ...CALENDAR.people.slice(1)],
-            requires_approval: true,
+            requires_approval: { vacation: true, sick: false, unpaid: true, custom: true, swap: true },
             approver_name: 'Dana',
             // Someone else's pending booking: the API sends it without an approver, and the list must not invent one.
             bookings: [...CALENDAR.bookings, { ...PENDING, request_note: 'Wedding' }, { id: 'b-8', user_id: 'u-ilya', kind: 'vacation', start: '2027-02-01', end: '2027-02-02', status: 'pending' }],
@@ -222,7 +222,7 @@ describe('time off approvals (ticket #1436)', () => {
     const theirs = out.away.find((a: { booking: string }) => a.booking === 'b-8');
     expect(theirs).toMatchObject({ status: 'pending', mine: false });
     expect(theirs, 'a teammate\'s request never says who decides it').not.toHaveProperty('waiting_for');
-    expect(out).toMatchObject({ requires_approval: true, approver_name: 'Dana' });
+    expect(out).toMatchObject({ requires_approval: ['vacation', 'unpaid', 'custom', 'swap'], approver_name: 'Dana' });
     expect(out.requested).toEqual({ Anton: 3 });
     expect(out.days_left.Anton).toBe(21);
   });

@@ -155,15 +155,25 @@ export const timeOffPersonSchema = z.object({
 });
 export type TimeOffPerson = z.infer<typeof timeOffPersonSchema>;
 
+export const timeOffRequiresApprovalSchema = z.object({
+  vacation: z.boolean(),
+  sick: z.boolean(),
+  unpaid: z.boolean(),
+  custom: z.boolean(),
+  swap: z.boolean(),
+});
+export type TimeOffRequiresApproval = z.infer<typeof timeOffRequiresApprovalSchema>;
+
 export const timeOffCalendarSchema = z.object({
   /** The caller's user id. */
   me: z.string(),
   /**
-   * Ticket #1436 - about the CALLER only: does a new or changed vacation of theirs wait for an approver (approvals are on AND they have one)?
-   * `approver_name` is that approver's name, null when there is none, when approvals are off, or when the approver has since left
-   * (admins decide then). Never anyone else's approver.
+   * Ticket #1436 - about the CALLER only, per kind of booking: does a new or changed booking of THAT kind wait for an approver? False for
+   * every kind when approvals are off or the caller has no approver; false for `sick` while sick leave is exempt (the default); true
+   * otherwise. The web needs nothing else (no workspace flag) to decide "Add" versus "Request".
    */
-  requires_approval: z.boolean(),
+  requires_approval: timeOffRequiresApprovalSchema,
+  /** The caller's OWN approver's name: null when there is none, when approvals are off, or when the approver has left (an admin decides then). Never anyone else's. */
   approver_name: z.string().nullable(),
   /** Every member and admin of the workspace (no guests), the caller included. */
   people: z.array(timeOffPersonSchema),
