@@ -40,7 +40,7 @@ import {
 import { useTimeOff } from './time-off-data';
 import { Balance, MyList } from './side-panel';
 
-const LEAVE_NAME: Record<Leave, string> = { vacation: 'Vacation', sick: 'Sick leave', unpaid: 'Unpaid leave', custom: 'Leave' };
+const LEAVE_NAME: Record<Leave, string> = { vacation: 'Vacation', sick: 'Sick leave', unpaid: 'Unpaid leave', custom: 'Leave', away: 'Away' };
 const short = (d: Iso) => `${Number(d.slice(8))} ${fmtMonth(d)}`;
 // #1404: deliberate — 44px targets (month arrows, Today, the range ends, the card's buttons), asked for by Anton (2026-12-01);
 // listed in the 28px button rule's exceptions (lib/button-single-size-1282.unit.test.ts) until Ievgen rules on it.
@@ -462,7 +462,7 @@ function RangeBar({
 
 /** Right above the days picked: what to make of them — a vacation (one click), or a day off worked back another day. */
 function ActionCard({ d, count }: { d: Draft; count: { all: number; taken: number; thisYear: number } }) {
-  const { counting, leaveTypes, allowance } = useTimeOff();
+  const { counting, leaveTypes, allowance, approval } = useTimeOff();
   if (d.swap) {
     return (
       <>
@@ -499,6 +499,8 @@ function ActionCard({ d, count }: { d: Draft; count: { all: number; taken: numbe
   const single = d.from !== null && d.from === d.to;
   const typeName = d.leave === 'custom' ? (leaveTypes.find((t) => t.id === d.leaveTypeId)?.name ?? 'Leave') : LEAVE_NAME[d.leave];
   const holidays = d.from && d.to ? eachDay(d.from, d.to).filter((x) => counting.weekdays.includes(weekday(x) || 7) && counting.holidays.has(x)).length : 0;
+  const asks = d.asks(d.leave);
+  const left = d.free;
   const typeValue = d.leave === 'custom' ? `custom:${d.leaveTypeId ?? ''}` : d.leave;
   return (
     <>
@@ -527,7 +529,15 @@ function ActionCard({ d, count }: { d: Draft; count: { all: number; taken: numbe
         />
       )}
       <p data-testid="counts-note" className="rounded-[var(--radius-control)] bg-hover px-2.5 py-1.5 text-label text-ink-secondary">
-        {d.leave === 'vacation' ? (
+        {asks && d.leave === 'vacation' ? (
+          <>
+            <b className="font-semibold text-ink">Asks for {plural(count.taken, 'day')} of Vacation.</b> If approved: {left} → {left - count.thisYear} left. Until then it shows as requested and isn&apos;t counted.
+          </>
+        ) : asks ? (
+          <>
+            <b className="font-semibold text-ink">{typeName}: asks {approval.approverName ?? 'an admin'}.</b> Not counted against your days either way.
+          </>
+        ) : d.leave === 'vacation' ? (
           <>
             <b className="font-semibold text-ink">Counts {plural(count.taken, 'day')} of Vacation</b> out of {allowance} a year.
           </>
@@ -537,10 +547,17 @@ function ActionCard({ d, count }: { d: Draft; count: { all: number; taken: numbe
           </>
         )}
         {holidays > 0 && <> {plural(holidays, 'public holiday')} not counted.</>}
+        {asks && approval.approverName && <> {approval.approverName.split(' ')[0]} gets an Inbox notice and an email.</>}
       </p>
+      {asks && (
+        <label className="flex flex-col gap-1 text-label font-semibold text-ink">
+          <span>Note{approval.approverName ? ` to ${approval.approverName.split(' ')[0]}` : ''} <span className="font-normal text-muted">· optional</span></span>
+          <input value={d.note} maxLength={500} onChange={(e) => d.setNote(e.target.value)} placeholder="Family trip, back on 4 Jan" className="h-9 rounded-[var(--radius-control)] border border-border-default bg-card px-2.5 text-body font-normal text-ink" />
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <Button onClick={d.markVacation} disabled={count.all === 0 || over} className={SOFT_BTN}>
-          {d.leave === 'vacation' ? 'Mark as vacation' : `Mark as ${typeName.toLowerCase()}`}
+          {asks ? 'Send request' : d.leave === 'vacation' ? 'Mark as vacation' : `Mark as ${typeName.toLowerCase()}`}
         </Button>
         <Button
           variant="secondary"

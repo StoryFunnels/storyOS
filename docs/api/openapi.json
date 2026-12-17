@@ -13771,6 +13771,7 @@
     },
     "/api/v1/workspaces/{ws}/time-off": {
       "get": {
+        "description": "Each person carries `holidays` (their public holidays in the window: date and name ONLY, visible to every member). The BALANCE (carried_over, days_left, `used` / `booked`: working days of the year's vacations before / from `today` on, `requested`) is present only for the caller's own entry and for everyone when the caller is an admin: a member never gets a teammate's (ticket #1455). A teammate's sick, unpaid, named leave and swap days read as kind `away` to a member (the person and admins read the real kind); a vacation stays a vacation. Terms, allowance and approver are never part of it.",
         "operationId": "TimeOffController_calendar",
         "parameters": [
           {
@@ -13797,6 +13798,17 @@
             "name": "to",
             "required": true,
             "in": "query",
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "today",
+            "required": false,
+            "in": "query",
+            "description": "Your own calendar day (YYYY-MM-DD): days before it are `used`, from it on `booked`. Default: the server UTC day.",
             "schema": {
               "format": "date",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
@@ -13914,6 +13926,107 @@
           }
         ],
         "summary": "Remove one of my own bookings",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/requests": {
+      "get": {
+        "operationId": "TimeOffController_requests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My pending and declined bookings (a declined one carries the approver’s note) and the pending requests I can decide (each with the requester’s days_left: the one place an approver reads it)",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/requests/{booking}/approve": {
+      "post": {
+        "operationId": "TimeOffController_approve",
+        "parameters": [
+          {
+            "name": "booking",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve a pending request (its approver, or an admin; never its owner). The days then count.",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/requests/{booking}/decline": {
+      "post": {
+        "operationId": "TimeOffController_decline",
+        "parameters": [
+          {
+            "name": "booking",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Decline a pending request with an optional note (its approver, or an admin; never its owner). It leaves the calendar; its owner reads the note.",
         "tags": [
           "time-off"
         ],
@@ -15015,6 +15128,17 @@
           },
           "time_off": {
             "type": "boolean"
+          },
+          "time_off_approvals": {
+            "type": "boolean"
+          },
+          "time_off_sick_exempt": {
+            "type": "boolean"
+          },
+          "approve_pending_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           },
           "description": {
             "type": "string",
@@ -25355,11 +25479,24 @@
               "am",
               "pm"
             ]
+          },
+          "request_note": {
+            "type": "string",
+            "maxLength": 500
           }
         },
         "required": [
           "kind"
         ]
+      },
+      "TimeOffDecisionDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
       },
       "TimeOffTermsPatchDto": {
         "type": "object",
@@ -25393,6 +25530,11 @@
           },
           "carry_over": {
             "type": "boolean",
+            "nullable": true
+          },
+          "approver_id": {
+            "type": "string",
+            "minLength": 1,
             "nullable": true
           },
           "added_holidays": {

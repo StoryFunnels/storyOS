@@ -92,12 +92,13 @@ describe('who sees the calendar', () => {
     expect(body.me).toBe(member.id);
     const ids = body.people.map((p: { user_id: string }) => p.user_id).sort();
     expect(ids).toEqual([admin.id, member.id, other.id].sort());
-    expect(Object.keys(body).sort()).toEqual(['bookings', 'me', 'people']);
+    expect(Object.keys(body).sort()).toEqual(['approver_name', 'bookings', 'me', 'people', 'requires_approval']);
     const person = body.people.find((p: { user_id: string }) => p.user_id === member.id);
-    expect(Object.keys(person).sort()).toEqual(['carried_over', 'days_left', 'image', 'name', 'user_id']);
+    // Ticket #1452: holidays (always) and, for the caller's own entry, used and booked.
+    expect(Object.keys(person).sort()).toEqual(['booked', 'carried_over', 'days_left', 'holidays', 'image', 'name', 'used', 'user_id']);
     expect(person).toMatchObject({ name: 'TimeOff Member', image: null });
     // The admin reads the same calendar, and there is no allowance to set.
-    expect(Object.keys((await calendar(admin)).json()).sort()).toEqual(['bookings', 'me', 'people']);
+    expect(Object.keys((await calendar(admin)).json()).sort()).toEqual(['approver_name', 'bookings', 'me', 'people', 'requires_approval']);
     expect((await as(admin, 'PUT', `/workspaces/${ws}/time-off/allowances/${member.id}`, { year: 2027, days: 20, carried_over: 0 })).statusCode).toBe(404);
   });
 
@@ -204,8 +205,9 @@ describe('days carried over (24 a year from the person’s start, minus every va
   let veteran: Person;
   const joined = (who: Person, at: string) =>
     db.update(memberships).set({ createdAt: new Date(at) }).where(and(eq(memberships.workspaceId, ws), eq(memberships.userId, who.id)));
+  // Read as an ADMIN: a member no longer reads a teammate's balance (ticket #1455); these tests are about the counting, not who may read it.
   const carried = async (who: Person, year: number) =>
-    (await calendar(member, `year=${year}&from=${year}-01-01&to=${year}-01-02`)).json().people.find((p: { user_id: string }) => p.user_id === who.id)
+    (await calendar(admin, `year=${year}&from=${year}-01-01&to=${year}-01-02`)).json().people.find((p: { user_id: string }) => p.user_id === who.id)
       .carried_over as number;
 
   beforeAll(async () => {
@@ -249,7 +251,7 @@ describe('days carried over (24 a year from the person’s start, minus every va
   // For an agent asking "how many days does X have left" (MCP time_off): one number from the server, planned days included.
   it('days_left is what the year holds minus what is marked in it, planned days included: what will carry into the next year', async () => {
     const left = async (who: Person, year: number) =>
-      (await calendar(member, `year=${year}&from=${year}-01-01&to=${year}-01-02`)).json().people.find((p: { user_id: string }) => p.user_id === who.id)
+      (await calendar(admin, `year=${year}&from=${year}-01-01&to=${year}-01-02`)).json().people.find((p: { user_id: string }) => p.user_id === who.id)
         .days_left as number;
     expect(await left(carrier, 2026)).toBe(22); // 24 − 3 Jun − 31 Dec
     expect(await left(carrier, 2027)).toBe(44); // 22 + 24 − Fri 1 + Mon 4 Jan

@@ -27,6 +27,9 @@ import { confirmRemoveMember, confirmRevokeInvite, confirmRoleChange, type Works
 import { Label } from '@/components/ui/label';
 import { FreeGuestTip } from '@/components/free-guest-tip';
 import { InviteAccessDialog } from '@/components/members/invite-access-dialog';
+import { TeamsExceptionsFields } from '@/components/members/teams-exceptions-fields';
+import type { Exceptions } from '@/components/members/teams-exceptions-fields';
+import { canSendInvite, inviteBody } from '@/lib/invite-body';
 
 interface Member {
   id: string;
@@ -548,19 +551,17 @@ function InviteDialog({
   // would just move the bug, and it would contradict the free-guest tip shown
   // directly above this control. An admin can still raise it deliberately.
   const [grantRole, setGrantRole] = useState(initialGrantRole ?? 'viewer');
+  // Ticket #1456: the teams the person joins and the exceptions to those teams, chosen BEFORE sending (they apply on accept), as Dara's mock draws it.
+  const [teamIds, setTeamIds] = useState<string[]>([]);
+  const [exceptions, setExceptions] = useState<Exceptions>({});
   const [acceptUrl, setAcceptUrl] = useState<string | null>(null);
+  const draft = { email, role, spaceIds, grantRole, teamIds, exceptions };
 
   const invite = useMutation({
     mutationFn: async () => {
       const { data, error } = await api.POST('/api/v1/workspaces/{ws}/invites', {
         params: { path: { ws } },
-        body: {
-          email,
-          role,
-          ...(role === 'guest'
-            ? { grants: spaceIds.map((id) => ({ space_id: id, role: grantRole })) }
-            : {}),
-        } as never,
+        body: inviteBody(draft) as never,
       });
       if (error) throw error;
       return data as unknown as { accept_url: string };
@@ -583,6 +584,8 @@ function InviteDialog({
     setEmail('');
     setRole('member');
     setSpaceIds([]);
+    setTeamIds([]);
+    setExceptions({});
     setAcceptUrl(null);
   }
 
@@ -704,13 +707,14 @@ function InviteDialog({
                 </div>
               </div>
             )}
+            {role !== 'admin' && <TeamsExceptionsFields ws={ws} subject={email || 'this person'} teamIds={teamIds} onTeamIds={setTeamIds} exceptions={exceptions} onExceptions={setExceptions} />}
             <div className="flex justify-end gap-2">
               <DialogClose asChild>
                 <Button type="button" variant="secondary">
                   {initialOpen ? 'Skip for now' : 'Cancel'}
                 </Button>
               </DialogClose>
-              <Button type="submit" disabled={invite.isPending || (role === 'guest' && spaceIds.length === 0)}>
+              <Button type="submit" disabled={invite.isPending || !canSendInvite(draft)}>
                 Send invite
               </Button>
             </div>

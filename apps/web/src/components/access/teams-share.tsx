@@ -89,7 +89,7 @@ export function TeamsShareBody({ ws, spaceId, spaceName }: { ws: string; spaceId
             })}
             {addable.length > 0 && (
               <li className="px-3.5 py-2">
-                <PersonPicker people={addable} onPick={(p) => setPerson.mutate({ userId: p.id, level: 'viewer' }, { onSuccess: () => toast.success(`${p.name} can open “${spaceName}” as an exception (${levelWord('viewer')})`), onError: failed })} />
+                <PersonPicker people={addable} onPick={(p) => setPerson.mutate({ userId: p.id, level: p.startLevel }, { onSuccess: () => toast.success(`${p.name} can open “${spaceName}” as an exception (${levelWord(p.startLevel)}). Change the level to raise or lower it.`), onError: failed })} />
               </li>
             )}
           </ul>
@@ -118,7 +118,7 @@ function TeamPicker({ label, teams, onPick, button }: { label: string; teams: { 
   );
 }
 
-function PersonPicker({ people, onPick }: { people: { id: string; name: string }[]; onPick: (p: { id: string; name: string }) => void }) {
+function PersonPicker<P extends { id: string; name: string }>({ people, onPick }: { people: P[]; onPick: (p: P) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover modal open={open} onOpenChange={setOpen}>

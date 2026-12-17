@@ -61,6 +61,7 @@ export const TOOL_MIN_ROLE: Record<string, 'member' | 'admin'> = {
   setup_agents: 'admin',
   share_with_team: 'admin',
   time_off: 'member',
+  time_off_requests: 'member',
   uninstall_pack: 'admin',
   update_folder: 'member',
   update_skill: 'member',

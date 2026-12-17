@@ -20,11 +20,12 @@ export interface StoredTerms {
   allowanceDays: number | null;
   workingWeekdays: number[] | null;
   carryOver: boolean | null;
+  approverId: string | null;
   addedHolidays: Array<{ date: string; name?: string }> | null;
   removedHolidays: string[] | null;
 }
 
-export const NO_TERMS: StoredTerms = { country: null, allowanceDays: null, workingWeekdays: null, carryOver: null, addedHolidays: null, removedHolidays: null };
+export const NO_TERMS: StoredTerms = { country: null, allowanceDays: null, workingWeekdays: null, carryOver: null, approverId: null, addedHolidays: null, removedHolidays: null };
 
 /** True when nothing is set (an absent row, or a row of defaults). */
 export const isDefaultTerms = (t: StoredTerms | undefined) =>
@@ -33,6 +34,7 @@ export const isDefaultTerms = (t: StoredTerms | undefined) =>
     t.allowanceDays === null &&
     t.workingWeekdays === null &&
     t.carryOver === null &&
+    t.approverId === null &&
     !t.addedHolidays?.length &&
     !t.removedHolidays?.length);
 
@@ -63,6 +65,8 @@ export function resolveTerms(person: StoredTerms | undefined, workspace?: Stored
     allowance_days: pick(p.allowanceDays, w.allowanceDays, TIME_OFF_DEFAULT_DAYS),
     working_weekdays: [...weekdays].sort((a, b) => a - b),
     carry_over: pick(p.carryOver, w.carryOver, TIME_OFF_DEFAULT_CARRY_OVER),
+    // An approver is per person: the workspace default never supplies one.
+    approver_id: p.approverId,
     added_holidays: sortAdded(added),
     removed_holidays: removed.sort(),
     preset_years: country ? HOLIDAY_PRESETS[country].years : null,
@@ -79,6 +83,7 @@ export function applyPatch(had: StoredTerms, patch: TimeOffTermsPatch): StoredTe
     allowanceDays: patch.allowance_days !== undefined ? patch.allowance_days : had.allowanceDays,
     workingWeekdays: patch.working_weekdays !== undefined ? (patch.working_weekdays ? [...patch.working_weekdays].sort((a, b) => a - b) : null) : had.workingWeekdays,
     carryOver: patch.carry_over !== undefined ? patch.carry_over : had.carryOver,
+    approverId: patch.approver_id !== undefined ? patch.approver_id : had.approverId,
     addedHolidays: patch.added_holidays !== undefined ? (patch.added_holidays.length ? sortAdded(patch.added_holidays) : null) : had.addedHolidays,
     removedHolidays: patch.removed_holidays !== undefined ? (patch.removed_holidays.length ? [...patch.removed_holidays].sort() : null) : had.removedHolidays,
   };
@@ -114,4 +119,14 @@ export function countedDays(
   let n = 0;
   for (const d of days) if (weekdays.has(isoWeekday(d)) && !holidays.has(d)) n += 1;
   return halfDay ? n * 0.5 : n;
+}
+
+/**
+ * Ticket #1436 - the working days AFTER `from` up to and including `to` (calendar days, UTC), by a person's working weekdays and
+ * holidays. A request made on a Monday has had 3 working days on Thursday. 0 when `to` is not after `from`.
+ */
+export function workingDaysAfter(terms: { working_weekdays: number[] }, holidays: ReadonlySet<string>, from: string, to: string): number {
+  const days: string[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`) + 86_400_000; t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) days.push(new Date(t).toISOString().slice(0, 10));
+  return countedDays(terms, holidays, days);
 }

@@ -63,6 +63,9 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'GET /workspaces/:ws/time-off/terms/:user': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
   'GET /workspaces/:ws/time-off/workspace-terms': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
   'GET /workspaces/:ws/time-off/leave-types': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
+  'GET /workspaces/:ws/time-off/requests': { verdict: 'internal', why: 'read: returns the caller\'s own requests and the ones they may decide; nothing leaves StoryOS' },
+  'POST /workspaces/:ws/time-off/requests/:booking/approve': { verdict: 'internal', why: 'decides a request of the workspace (its approver or an admin); the person is told by Inbox notification and one email to a member of the same workspace, never to an outside recipient' },
+  'POST /workspaces/:ws/time-off/requests/:booking/decline': { verdict: 'internal', why: 'decides a request of the workspace (its approver or an admin); the person is told by Inbox notification and one email to a member of the same workspace, never to an outside recipient' },
   'DELETE /workspaces/:ws/time-off/bookings/:booking': { verdict: 'internal', why: "writes the caller's OWN time off (another member's booking reads as not found); nothing leaves StoryOS" },
   'GET /': { verdict: 'public', why: 'liveness / build info' },
   'GET /build-info': { verdict: 'public', why: 'liveness / build info' },
@@ -375,5 +378,6 @@ export const FANOUT_CONSUMERS: Record<string, FanoutEntry> = {
   'billing/trial-reminders.service.ts': { verdict: 'none', why: 'trial reminder timer, not caused by an agent write' },
   'runners/runner-sweeper.service.ts': { verdict: 'none', why: 'Runner liveness sweep' },
   'members/members-projection.subscriber.ts': { verdict: 'none', why: 'membership events, not record writes; projects into the Members database' },
+  'time-off/time-off-reminder.service.ts': { verdict: 'none', why: 'an hourly timer (ticket #1436): one Inbox notification and one email to the member who approves a Time off request that has waited three working days; not caused by an agent write, and it sends only to a member of the same workspace' },
   'time-off/time-off-projection.subscriber.ts': { verdict: 'none', why: 'the Time off switch and membership events, not record writes; projects time_off_bookings into the read-only Time off database (ticket #1421)' },
 };

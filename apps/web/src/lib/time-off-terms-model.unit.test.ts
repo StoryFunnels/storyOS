@@ -3,7 +3,7 @@ import type { TimeOffTerms } from '@storyos/schemas';
 import { changeCount, copyPatch, draftOf, termsPatch, weekdaysWord } from './time-off-terms-model';
 
 const terms = (over: Partial<TimeOffTerms> = {}): TimeOffTerms => ({
-  country: null, allowance_days: 24, working_weekdays: [1, 2, 3, 4, 5], carry_over: true, added_holidays: [], removed_holidays: [], preset_years: null, ...over,
+  country: null, allowance_days: 24, working_weekdays: [1, 2, 3, 4, 5], carry_over: true, added_holidays: [], removed_holidays: [], preset_years: null, approver_id: null, ...over,
 });
 
 describe('termsPatch (ticket #1433): one PATCH of only what changed', () => {

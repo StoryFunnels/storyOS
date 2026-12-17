@@ -5610,7 +5610,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Time off calendar: the people on it and their bookings in a window of days */
+        /**
+         * Time off calendar: the people on it and their bookings in a window of days
+         * @description Each person carries `holidays` (their public holidays in the window: date and name ONLY, visible to every member). The BALANCE (carried_over, days_left, `used` / `booked`: working days of the year's vacations before / from `today` on, `requested`) is present only for the caller's own entry and for everyone when the caller is an admin: a member never gets a teammate's (ticket #1455). A teammate's sick, unpaid, named leave and swap days read as kind `away` to a member (the person and admins read the real kind); a vacation stays a vacation. Terms, allowance and approver are never part of it.
+         */
         get: operations["TimeOffController_calendar"];
         put?: never;
         post?: never;
@@ -5650,6 +5653,57 @@ export interface paths {
         post?: never;
         /** Remove one of my own bookings */
         delete: operations["TimeOffController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My pending and declined bookings (a declined one carries the approver’s note) and the pending requests I can decide (each with the requester’s days_left: the one place an approver reads it) */
+        get: operations["TimeOffController_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/requests/{booking}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending request (its approver, or an admin; never its owner). The days then count. */
+        post: operations["TimeOffController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/requests/{booking}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline a pending request with an optional note (its approver, or an admin; never its owner). It leaves the calendar; its owner reads the note. */
+        post: operations["TimeOffController_decline"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6055,6 +6109,9 @@ export interface components {
             agents_may_publish_skills?: boolean;
             default_agent_model?: string | null;
             time_off?: boolean;
+            time_off_approvals?: boolean;
+            time_off_sick_exempt?: boolean;
+            approve_pending_count?: number;
             description?: string | null;
             branding?: {
                 logo_url?: string | null;
@@ -8704,6 +8761,10 @@ export interface components {
             leave_type_id?: string;
             /** @enum {string} */
             half_day?: "am" | "pm";
+            request_note?: string;
+        };
+        TimeOffDecisionDto: {
+            note?: string;
         };
         TimeOffTermsPatchDto: {
             /** @enum {string|null} */
@@ -8711,6 +8772,7 @@ export interface components {
             allowance_days?: number | null;
             working_weekdays?: number[] | null;
             carry_over?: boolean | null;
+            approver_id?: string | null;
             added_holidays?: {
                 /** Format: date */
                 date: string;
@@ -17467,6 +17529,8 @@ export interface operations {
                 year: number;
                 from: string;
                 to: string;
+                /** @description Your own calendar day (YYYY-MM-DD): days before it are `used`, from it on `booked`. Default: the server UTC day. */
+                today?: string;
             };
             header?: never;
             path?: never;
@@ -17538,6 +17602,69 @@ export interface operations {
         requestBody?: never;
         responses: {
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeOffDecisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_decline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeOffDecisionDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

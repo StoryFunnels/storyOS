@@ -14,6 +14,10 @@ import type { PresentedOrigin } from '../common/describe-origin';
 import type { Membership } from '../workspaces/workspace-access.guard';
 
 export type NotificationType =
+  /** Ticket #1436 - Time off approvals. Bare (no record): a request waits for you / was decided / has waited 3 working days. Not opt-out pings: a request nobody sees is stuck. `refId` = the booking id. */
+  | 'time_off_requested'
+  | 'time_off_decided'
+  | 'time_off_reminder'
   | 'assigned'
   | 'mentioned'
   | 'commented'

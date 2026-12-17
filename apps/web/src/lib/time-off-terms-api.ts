@@ -2,7 +2,7 @@
 'use client';
 
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TimeOffCalendar, TimeOffLeaveTypes, TimeOffExtraDayInput, TimeOffHolidayPreset, TimeOffPersonTerms, TimeOffTermsPatch, TimeOffWorkspaceTerms } from '@storyos/schemas';
+import type { TimeOffCalendar, TimeOffTermsList, TimeOffLeaveTypes, TimeOffExtraDayInput, TimeOffHolidayPreset, TimeOffPersonTerms, TimeOffTermsPatch, TimeOffWorkspaceTerms } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
 
 const BASE = '/api/v1/workspaces/{ws}/time-off';
@@ -26,12 +26,15 @@ export const useWorkspaceTerms = (ws: string) =>
 export const useHolidayPresets = (ws: string) =>
   useQuery({ queryKey: KEY(ws, 'presets'), staleTime: 60 * 60 * 1000, queryFn: () => read<TimeOffHolidayPreset[]>(api.GET(`${BASE}/holiday-presets` as never, { params: { path: { ws } } } as never) as never, 'Could not load the holiday lists') });
 
-/** The server's own balance for one person and year (GET /time-off): carried over and days left. Never recomputed here. */
+/** Ticket #1457: the viewer's own calendar day, what splits `used` (before it) from `booked` (from it on). */
+const localToday = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
+
+/** The server's own balance for one person and year (GET /time-off): carried over, used, booked and days left. Never recomputed here. */
 export const usePersonBalance = (ws: string, userId: string, year: number) =>
   useQuery({
     queryKey: KEY(ws, 'balance', userId, year),
     queryFn: async () => {
-      const cal = await read<TimeOffCalendar>(api.GET(BASE as never, { params: { path: { ws }, query: { year, from: `${year}-01-01`, to: `${year}-01-01` } } } as never) as never, 'Could not load the balance');
+      const cal = await read<TimeOffCalendar>(api.GET(BASE as never, { params: { path: { ws }, query: { year, from: `${year}-01-01`, to: `${year}-01-01`, today: localToday() } } } as never) as never, 'Could not load the balance');
       return cal.people.find((p) => p.user_id === userId) ?? null;
     },
   });
@@ -77,5 +80,22 @@ export function usePersonTermsYears(ws: string, userId: string, years: number[])
       queryKey: KEY(ws, 'person', userId, year),
       queryFn: () => read<TimeOffPersonTerms>(api.GET(`${BASE}/terms/{user}` as never, { params: { path: { ws, user: userId }, query: { year } } } as never) as never, 'Could not load your Time off terms'),
     })),
+  });
+}
+
+/** Everyone's terms at once (admin): the workspace default and each person's, with their approver (ticket #1444's "who approves whom"). */
+export const useTermsList = (ws: string, enabled = true) =>
+  useQuery({
+    queryKey: KEY(ws, 'list'),
+    enabled,
+    queryFn: () => read<TimeOffTermsList>(api.GET(`${BASE}/terms` as never, { params: { path: { ws }, query: { year: new Date().getFullYear() } } } as never) as never, 'Could not load who approves whom'),
+  });
+
+/** The workspace default (admin): the same body as a person's terms. */
+export function useWorkspaceTermsMutation(ws: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: TimeOffTermsPatch) => read(api.PATCH(`${BASE}/workspace-terms` as never, { params: { path: { ws } }, body: patch } as never) as never, 'Could not save the workspace default'),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: KEY(ws) }), qc.invalidateQueries({ queryKey: ['time-off', ws] })]),
   });
 }

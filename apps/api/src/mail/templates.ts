@@ -498,6 +498,30 @@ function renderSalesSignal(
   return { subject: copy.subject, text, html };
 }
 
+/** Ticket #1436 - one template for the four Time off approval emails: only the sentence and the button differ. */
+function renderTimeOffRequest(i: Extract<EmailInput, { kind: 'time-off-request' }>): RenderedEmail {
+  const who = i.deciderName ?? 'Your approver';
+  const copy = {
+    requested: { subject: `${i.personName} asked for time off: ${i.days}`, heading: 'Time off needs your answer', body: `${i.personName} asked for time off (${i.days}) in ${i.workspaceName}. It counts once you approve it.`, cta: 'Review the request' },
+    reminder: { subject: `Reminder: ${i.personName}'s time off is still waiting for you`, heading: 'Still waiting for your answer', body: `${i.personName}'s request for ${i.days} in ${i.workspaceName} has waited three working days.`, cta: 'Review the request' },
+    approved: { subject: `Your time off was approved: ${i.days}`, heading: 'Your time off was approved', body: `${who} approved your time off (${i.days}) in ${i.workspaceName}.`, cta: 'Open Time off' },
+    declined: { subject: `Your time off was declined: ${i.days}`, heading: 'Your time off was declined', body: `${who} declined your time off (${i.days}) in ${i.workspaceName}.`, cta: 'Open Time off' },
+  }[i.stage];
+  const note = i.note ? `Note: ${i.note}` : '';
+  const text = [copy.body, ...(note ? ['', note] : []), '', `${copy.cta}: ${i.url}`].join('\n');
+  const html = renderBrandedEmail({
+    heading: escapeHtml(copy.heading),
+    preheader: copy.body,
+    bodyHtml: `
+      <p style="margin: 0 0 12px;">Hi there,</p>
+      <p style="margin: 0 0 12px;">${escapeHtml(copy.body)}</p>
+      ${note ? `<p style="margin: 0;">${escapeHtml(note)}</p>` : ''}
+    `,
+    cta: { label: copy.cta, url: i.url },
+  });
+  return { subject: copy.subject, text, html };
+}
+
 /** One small render function per email kind (MN-103), each producing StoryOS's
  * branded HTML shell (MN-147) — the seam callers (invites/comments/auth) never
  * have to touch when the template changes. */
@@ -514,6 +538,8 @@ export function renderEmail(input: EmailInput): RenderedEmail {
           'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
         },
       };
+    case 'time-off-request':
+      return renderTimeOffRequest(input);
     case 'invite':
       return renderInvite(input.role, input.acceptUrl, input.workspaceName);
     case 'mention':

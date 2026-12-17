@@ -39,7 +39,11 @@ export function useDraft(entries: Entry[], commit: Commit) {
   const [leave, setLeave] = useState<Leave>('vacation');
   const [leaveTypeId, setLeaveTypeId] = useState<string | undefined>();
   const [half, setHalf] = useState<'am' | 'pm' | undefined>();
-  const { me, people, counting, allowance } = useTimeOff();
+  const { me, people, counting, allowance, approval } = useTimeOff();
+  /** Would a booking of this kind wait for my approver (ticket #1444)? The server answers; this only words the button and the toast. */
+  const asks = (kind: Leave | 'swap') => (kind === 'away' ? false : approval.requires[kind]); // `away` is a teammate's, never something I book
+  /** A word to the approver with the request (optional). */
+  const [note, setNote] = useState('');
   const base = editing ? entries.filter((e) => e.group !== editing) : entries;
   const mine = base.filter((e) => e.person === me);
   /** The working days in the range that I am not already away: the days a swap takes off. */
@@ -56,6 +60,7 @@ export function useDraft(entries: Entry[], commit: Commit) {
     setLeave('vacation');
     setLeaveTypeId(undefined);
     setHalf(undefined);
+    setNote('');
   }, []);
   /** The range between two days, in either order (an end being moved is `b`, the end that stays is `a`). */
   const setRange = (a: Iso, b: Iso) => {
@@ -70,7 +75,10 @@ export function useDraft(entries: Entry[], commit: Commit) {
     setWaiting('to');
   };
   const save = (made: Entry[]) => {
-    commit([...base, ...made], said(made, editing ? 'changed' : 'marked'));
+    const kind = made.some((e) => e.kind === 'vacation') ? leave : 'swap';
+    // A change to an approved booking asks again; cancelling never does (Remove is unchanged).
+    const message = asks(kind) ? `Requested${approval.approverName ? ` · waiting for ${approval.approverName}` : ''}` : said(made, editing ? 'changed' : 'marked');
+    commit([...base, ...made], message);
     reset();
   };
   // A change keeps the booking's id (`editing`), so it is saved as one change, not a removal and a new booking.
@@ -82,6 +90,7 @@ export function useDraft(entries: Entry[], commit: Commit) {
         ...(leave !== 'vacation' ? { leave } : {}),
         ...(leave === 'custom' && leaveTypeId ? { leaveTypeId } : {}),
         ...(half && from === to ? { half } : {}),
+        ...(asks(leave) && note.trim() ? { requestNote: note.trim().slice(0, 500) } : {}),
       }),
     );
   /** A day worked instead: not a day off of this swap, not a day already marked. The last one needed saves the swap. */
@@ -124,6 +133,9 @@ export function useDraft(entries: Entry[], commit: Commit) {
     works,
     offs,
     free,
+    asks,
+    note,
+    setNote,
     leave,
     leaveTypeId,
     half,

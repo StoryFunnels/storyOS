@@ -13,7 +13,7 @@ const TEAM = ['var(--c7)', 'var(--c6)', 'var(--c3)', 'var(--c4)', 'var(--c8)', '
 
 export const toneColor = (kind: Kind) => TONE[kind];
 /** Sick, unpaid and named leave each their own tone on my calendar (never my vacation's c2 or swap's c5). */
-const LEAVE_TONE: Record<Leave, string> = { vacation: 'var(--c2)', sick: 'var(--c4)', unpaid: 'var(--c8)', custom: 'var(--c6)' };
+const LEAVE_TONE: Record<Leave, string> = { vacation: 'var(--c2)', sick: 'var(--c4)', unpaid: 'var(--c8)', custom: 'var(--c6)', away: 'var(--c8)' };
 export const leaveColor = (leave: Leave) => LEAVE_TONE[leave];
 /** A teammate's colour: by their place among the others on the calendar (names sorted), so it stays put between visits. */
 export function personColor(people: Person[], me: PersonId, person: PersonId): string {
@@ -35,6 +35,7 @@ export function Bar({
   children,
   title,
   end,
+  pending,
 }: {
   color: string;
   outline?: boolean;
@@ -44,15 +45,19 @@ export function Bar({
   children?: ReactNode;
   title?: string;
   end?: ReactNode;
+  /** Asked for, not approved yet (ticket #1436): hatched in its colour, outlined, ink text. The same tell on every surface. */
+  pending?: boolean;
 }) {
   return (
     <span
       title={title}
       className={cn(
         'flex h-6 min-w-0 items-center overflow-hidden rounded-full px-2.5 text-label font-semibold transition-[opacity,box-shadow] duration-150 ease-out',
-        outline || soft ? 'text-ink' : 'text-[var(--bg-card)]',
+        outline || soft || pending ? 'text-ink' : 'text-[var(--bg-card)]',
+        pending && 'border border-dashed',
         className,
       )}
+      data-pending={pending ? '' : undefined}
       style={{
         // A day worked: the same colour, soft — the pair's letter says which day off it pays for.
         ...(outline
@@ -60,6 +65,13 @@ export function Bar({
           : soft
             ? { backgroundColor: `color-mix(in srgb, ${color} 24%, var(--bg-card))` }
             : solid(color)),
+        ...(pending
+          ? {
+              borderColor: color,
+              backgroundColor: `color-mix(in srgb, ${color} 14%, var(--bg-card))`,
+              backgroundImage: `repeating-linear-gradient(135deg, color-mix(in srgb, ${color} 38%, transparent) 0 3px, transparent 3px 7px)`,
+            }
+          : null),
         ...style,
       }}
     >
