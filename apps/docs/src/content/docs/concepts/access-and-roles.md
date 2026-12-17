@@ -97,6 +97,13 @@ A guest is narrowed the same way (see [Guest scoping](#guest-scoping)).
   to a guest but not to a member; for a member it is refused with a 422, so share the database
   instead.
 
+### Teams
+
+Instead of adding people one at a time, an admin can share a restricted space or database with a
+[**team**](/guides/teams/): a named group, shared at one of the same levels. A person's access is the
+highest of what they have anyway, their teams' levels and their own, unless an admin sets an explicit
+exception for them. See [Teams](/guides/teams/).
+
 ### Who it applies to besides people
 
 - A [personal access token](/api/authentication/) acts as its owner, with the owner's access
@@ -134,7 +141,7 @@ Restricting and un-restricting appear in the [audit log](/concepts/record-histor
 
 ### Not built yet
 
-Groups (people are added one at a time), record-scoped access for members, letting someone other
+Record-scoped access for members, letting someone other
 than an admin manage who has access, and inviting a brand-new person from the Manage access box.
 
 The **workspace export** records which spaces and databases are restricted and who holds grants;

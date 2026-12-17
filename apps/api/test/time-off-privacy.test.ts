@@ -10,8 +10,9 @@ import type { Db } from '../src/db/client';
 import { memberships } from '../src/db/schema';
 
 /**
- * Ticket #1455 - Time off privacy: a plain member reads no teammate's days_left / carried_over / used / booked / requested, and reads a
- * teammate's sick, unpaid, named leave and swap as "away". The person themself and an admin read everything as before; an approver reads
+ * Ticket #1455 - Time off privacy: a plain member reads no teammate's days_left / carried_over / used / booked / requested. (Ticket #1455
+ * also masked a teammate's sick, unpaid, named leave and swap as "away"; ticket #1460 reversed that part: the real kind is shown.)
+ * The person themself and an admin read everything as before; an approver reads
  * the requester's days_left INSIDE the request and nowhere else. A guest is 403 and an outsider 404, exactly as before.
  *
  * Fixtures: an admin, Omar (a member with his own deal: 30 days, so his balance reveals it), Mate (a plain member: the viewer who must
@@ -132,62 +133,55 @@ describe('balances: the person themself and an admin only', () => {
   });
 });
 
-describe('leave kind: a teammate\'s sick, unpaid, named leave and swap read as "away"', () => {
+describe('leave kind: a teammate\'s real kind is shown to every member (ticket #1460), the balance is not', () => {
   const of = (b: Booking[], who: Person) => b.filter((x) => x.user_id === who.id);
+  const ALL_KINDS = ['custom', 'sick', 'sick', 'swap', 'unpaid', 'vacation'];
 
-  it('a member sees a teammate\'s vacation as a vacation and everything else as away; nothing names the kind', async () => {
-    // Dana has no leave of her own, so any kind word in her body would be a teammate's (Mate's own sick is allowed in Mate's).
-    // (`requires_approval` beside them names every kind as a KEY, about the caller's own approvals: scan what holds people's leave.)
+  it('a member sees a teammate\'s vacation, sick, unpaid, named leave and swap as what they are; nothing reads "away"', async () => {
     const { cal } = await read(dana);
-    const raw = JSON.stringify({ people: cal.people, bookings: cal.bookings });
-    const kinds = of(cal.bookings, omar).map((b) => b.kind).sort();
-    // vacation + sick, sick(half), unpaid, custom, swap's two off days
-    expect(kinds).toEqual(['away', 'away', 'away', 'away', 'away', 'away', 'vacation']);
-    expect(raw).not.toContain('"sick"');
-    expect(raw).not.toContain('"unpaid"');
-    expect(raw).not.toContain('"custom"');
-    expect(raw).not.toContain('"swap"');
-    expect(raw).not.toContain('"pairs"');
-    expect(raw).not.toContain('leave_type_id');
-    expect(raw).not.toContain(leaveTypeId);
-    expect(raw).not.toContain('Medical appointment');
+    expect(of(cal.bookings, omar).map((b) => b.kind).sort()).toEqual(ALL_KINDS);
+    expect(JSON.stringify({ people: cal.people, bookings: cal.bookings })).not.toContain('"away"');
+    expect(cal.bookings.some((b) => b.kind === 'away')).toBe(false);
   });
 
-  it('what must be KEPT on an away booking: its id, owner, days and half day', async () => {
+  it('what must be KEPT: the booking\'s id, owner, days and half day as the person has them', async () => {
     const { cal } = await read(mate);
-    const away = of(cal.bookings, omar).find((b) => b.id === sickId.id)!;
-    expect(away).toEqual({ id: sickId.id, user_id: omar.id, kind: 'away', start: '2027-06-01', end: '2027-06-02' });
+    const sick = of(cal.bookings, omar).find((b) => b.id === sickId.id)!;
+    expect(sick).toEqual({ id: sickId.id, user_id: omar.id, kind: 'sick', start: '2027-06-01', end: '2027-06-02' });
     const half = of(cal.bookings, omar).find((b) => b.start === '2027-06-03')!;
-    expect(half).toMatchObject({ kind: 'away', half_day: 'am', end: '2027-06-03' });
-    const days = of(cal.bookings, omar).filter((b) => b.kind === 'away').map((b) => b.start).sort();
-    expect(days).toEqual(['2027-06-01', '2027-06-03', '2027-09-06', '2027-10-04', '2027-11-05', '2027-11-12']);
-    // The day worked back is not away and not in the body.
-    expect(JSON.stringify(cal.bookings)).not.toContain('2027-11-06');
+    expect(half).toMatchObject({ kind: 'sick', half_day: 'am', end: '2027-06-03' });
   });
 
-  it('the person themself reads every real kind, the leave type and the swap pairs', async () => {
-    const { cal } = await read(omar);
-    expect(of(cal.bookings, omar).map((b) => b.kind).sort()).toEqual(['custom', 'sick', 'sick', 'swap', 'unpaid', 'vacation']);
-    expect(of(cal.bookings, omar).find((b) => b.kind === 'custom')!.leave_type_id).toBe(leaveTypeId);
-    expect(of(cal.bookings, omar).find((b) => b.kind === 'swap')!.pairs).toHaveLength(2);
-  });
-
-  it('an admin reads every real kind of everyone', async () => {
-    const { cal } = await read(admin);
-    expect(of(cal.bookings, omar).map((b) => b.kind).sort()).toEqual(['custom', 'sick', 'sick', 'swap', 'unpaid', 'vacation']);
-    expect(of(cal.bookings, mate).map((b) => b.kind).sort()).toEqual(['sick', 'vacation']);
-  });
-
-  it('the viewer\'s own sick leave stays sick in the same response that shows a teammate\'s as away', async () => {
+  it('a teammate\'s named leave carries its leave_type_id, and a swap its working days (pairs), exactly as the person reads them', async () => {
     const { cal } = await read(mate);
-    expect(of(cal.bookings, mate).map((b) => b.kind).sort()).toEqual(['sick', 'vacation']);
-    expect(of(cal.bookings, omar).some((b) => b.kind === 'sick')).toBe(false);
+    const custom = of(cal.bookings, omar).find((b) => b.kind === 'custom')!;
+    expect(custom).toMatchObject({ start: '2027-10-04', end: '2027-10-05', leave_type_id: leaveTypeId });
+    const swap = of(cal.bookings, omar).find((b) => b.kind === 'swap')!;
+    expect(swap.pairs).toEqual([{ off: '2027-11-05', work: '2027-11-06' }, { off: '2027-11-12', work: '2027-11-13' }]);
+    // Whatever a member reads of a teammate's booking, the person reads too: the same objects, id for id.
+    const own = (await read(omar)).cal;
+    expect(of(cal.bookings, omar)).toEqual(of(own.bookings, omar));
   });
 
-  it('a window that holds only a teammate\'s sick leave still shows it, as away (the filter hides the kind, never the day)', async () => {
+  it('the person themself and an admin read every real kind', async () => {
+    expect(of((await read(omar)).cal.bookings, omar).map((b) => b.kind).sort()).toEqual(ALL_KINDS);
+    const { cal } = await read(admin);
+    expect(of(cal.bookings, omar).map((b) => b.kind).sort()).toEqual(ALL_KINDS);
+    expect(of(cal.bookings, mate).map((b) => b.kind).sort()).toEqual(['sick', 'vacation']);
+  });
+
+  it('IN THE SAME RESPONSE a teammate\'s sick day is "sick" and their balance is still absent (opening the kind opened nothing else)', async () => {
+    const { cal, raw } = await read(mate);
+    expect(of(cal.bookings, omar).some((b) => b.kind === 'sick')).toBe(true);
+    expect(Object.keys(entry(cal, omar)).sort()).toEqual(['holidays', 'image', 'name', 'user_id']);
+    expect(Object.values(entry(cal, omar)).filter((v) => typeof v === 'number')).toEqual([]);
+    for (const key of BALANCE_KEYS) expect(raw.split(`"${key}"`).length - 1, key).toBe(1); // only Mate's own
+    expect(raw).not.toContain('"requested"');
+  });
+
+  it('a window that holds only a teammate\'s sick leave shows it as sick', async () => {
     const res = await as(mate, 'GET', `${T()}?year=2027&from=2027-06-01&to=2027-06-02&today=2027-06-15`);
-    const bookings = (res.json() as Cal).bookings;
-    expect(bookings.map((b) => [b.user_id, b.kind])).toEqual([[omar.id, 'away']]);
+    expect((res.json() as Cal).bookings.map((b) => [b.user_id, b.kind])).toEqual([[omar.id, 'sick']]);
   });
 });
 
