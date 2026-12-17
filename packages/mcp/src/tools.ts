@@ -3232,7 +3232,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'time_off_requests',
     {
       title: 'Time off requests',
-      description: 'Time off approvals: requests waiting for you; approve or decline one (its approver, or an admin).',
+      description: 'Time off requests: list yours and those waiting for you; approve/decline (approver or admin).',
       inputSchema: {
         workspace: z.string(),
         action: z.enum(['list', 'approve', 'decline']).optional().describe('list (default): waiting_for_me, and mine (pending or declined, with the note).'),
@@ -6139,7 +6139,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Update workspace',
       description:
-        'Rename the workspace, set its description, or set the logo/accent colour shown on the public portal page — the top-level "what this company is doing here" line that list_workspaces returns, or an agency\'s own brand on the pages it shares with clients. Only the fields you pass change.',
+        'Rename the workspace, set its description (the line list_workspaces returns), the logo/accent colour on the public portal page, or the Time off switches. Only the fields you pass change.',
       inputSchema: {
         workspace: z.string(),
         rename_to: z.string().optional(),
