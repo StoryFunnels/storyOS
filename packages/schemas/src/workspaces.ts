@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentModelSchema } from './agent-tools';
 import { atLeastOneField } from './patch';
 import { PALETTE } from './colors';
+import { timeOffTimezoneSchema } from './time-off';
 import { descriptionPatchSchema, descriptionSchema } from './descriptions';
 
 export const membershipRoleSchema = z.enum(['admin', 'member', 'guest']);
@@ -83,6 +84,12 @@ export const updateWorkspaceSchema = atLeastOneField(z.object({
   time_off_approvals: z.boolean().optional(),
   /** Ticket #1436 — sick leave is never asked for in advance: exempt from approval (default true); false = it needs approval too. */
   time_off_sick_exempt: z.boolean().optional(),
+  /** Ticket #1435 - "Say who is out each morning": one message per working day, only when someone is away. Off by default. */
+  time_off_whos_out: z.boolean().optional(),
+  /** Ticket #1435 - "Show leave types to everyone": off by default, so a teammate's sick / unpaid / named leave reads as "away" in the feed and the message. */
+  time_off_show_leave_types: z.boolean().optional(),
+  /** Ticket #1435 - the zone that decides "this morning" for the who's-out message (default UTC). null clears it. */
+  time_off_timezone: timeOffTimezoneSchema.nullable().optional(),
   /**
    * Ticket #1436 - turning approvals OFF approves every request still waiting, so the switch must say how many it expects: when requests
    * are waiting and this is missing or stale, the PATCH is refused (409 `time_off_pending_confirm`, `meta.pending_count`) and nothing changes.

@@ -6168,6 +6168,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         time_off: z.boolean().optional().describe('Time off, the team calendar of days away: true turns it on, false off.'),
         time_off_approvals: z.boolean().optional().describe('Time off: bookings need approval (off by default). People with an approver wait for them; false approves everything still waiting.'),
         time_off_sick_exempt: z.boolean().optional().describe('Time off approvals: sick leave is exempt (default true); false makes it need approval too.'),
+        time_off_whos_out: z.boolean().optional().describe("Time off: one 'Out today' message each working morning (Slack if connected, else Inbox), only when someone is away. Off by default."),
+        time_off_timezone: z.string().nullable().optional().describe('Time off: IANA zone (e.g. Europe/Berlin) deciding the morning of that message; default UTC; null clears.'),
         approve_pending_count: z.number().int().min(0).optional().describe('With time_off_approvals false: how many waiting requests this approves. Refused with the count until you send it; ask the admin first.'),
       },
     },
@@ -6180,8 +6182,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       time_off?: boolean;
       time_off_approvals?: boolean;
       time_off_sick_exempt?: boolean;
+      time_off_whos_out?: boolean;
+      time_off_timezone?: string | null;
       approve_pending_count?: number;
-    }>(async ({ workspace, rename_to, description, portal_logo_url, portal_accent_color, time_off, time_off_approvals, time_off_sick_exempt, approve_pending_count }) => {
+    }>(async ({ workspace, rename_to, description, portal_logo_url, portal_accent_color, time_off, time_off_approvals, time_off_sick_exempt, time_off_whos_out, time_off_timezone, approve_pending_count }) => {
       const ws = await resolveWorkspace(client, workspace);
       const body: Record<string, unknown> = {};
       if (rename_to) body.name = rename_to;
@@ -6215,6 +6219,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       // Ticket #1436: the approvals switch and the sick-leave exemption, the same kind of setup an admin asks an AI for.
       if (time_off_approvals !== undefined) body.time_off_approvals = time_off_approvals;
       if (time_off_sick_exempt !== undefined) body.time_off_sick_exempt = time_off_sick_exempt;
+      // Ticket #1435: the who's-out message and its zone. NOT `time_off_show_leave_types`: the server refuses it from any non-human source (it lifts sick-leave privacy), so a tool for it could only 403.
+      if (time_off_whos_out !== undefined) body.time_off_whos_out = time_off_whos_out;
+      if (time_off_timezone !== undefined) body.time_off_timezone = time_off_timezone;
       if (approve_pending_count !== undefined) body.approve_pending_count = approve_pending_count;
       if (portal_logo_url !== undefined || portal_accent_color !== undefined) {
         body.branding = {

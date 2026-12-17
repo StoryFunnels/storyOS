@@ -140,6 +140,12 @@ export class TimeOffService {
     };
   }
 
+  /** Ticket #1435 - the admin's switch "show leave types to everyone" (off by default): the `allowTypes` of leave-visibility.ts, for every surface. */
+  async showLeaveTypes(workspaceId: string): Promise<boolean> {
+    const [ws] = await this.db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, workspaceId));
+    return (ws?.settings as Record<string, unknown> | undefined)?.['time_off_show_leave_types'] === true;
+  }
+
   /** 404 unless the workspace's admin turned Time off on (Settings → General, `settings.time_off`): it does not exist there. */
   async assertEnabled(workspaceId: string): Promise<void> {
     const [ws] = await this.db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, workspaceId));
@@ -232,7 +238,7 @@ export class TimeOffService {
             }
           : {}),
       })),
-      bookings: bookingsVisibleTo(viewer, rows.map((r) => toBooking(r, me, names))),
+      bookings: bookingsVisibleTo(viewer, rows.map((r) => toBooking(r, me, names)), await this.showLeaveTypes(workspaceId)),
     };
   }
 

@@ -30,6 +30,7 @@ export const NOTIFICATION_VERBS: Record<NotificationType, string> = {
   time_off_requested: 'asked for time off',
   time_off_decided: 'answered your time off request',
   time_off_reminder: 'reminded you of a time off request',
+  time_off_whos_out: 'shared who is out today',
 };
 
 /** What a row says when the API sends a type this build does not know yet: neutral words, never the raw code. */
