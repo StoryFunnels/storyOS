@@ -1,0 +1,200 @@
+// Time off requests (ticket #1444, Dara's mocks 9 and 10): what is waiting for me to decide, and my own requests with why one was declined.
+// Who may decide is the server's; this page only draws what GET …/time-off/requests returned and sends the decision.
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import type { TimeOffRequest } from '@storyos/schemas';
+import { Avatar } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
+import { formatDayLabel } from '@/lib/format';
+import { useDecide, useRequests } from '@/lib/time-off-approvals-api';
+import { usePersonBalance, usePersonTerms } from '@/lib/time-off-terms-api';
+import { fromBookings, fmtDay, fmtRange, YEAR, type Iso } from './model';
+import { SHOWN_DAYS } from './calendar-view';
+import { useTimeOffCalendar } from './time-off-data';
+
+const KIND: Record<TimeOffRequest['kind'], string> = { vacation: 'Vacation', sick: 'Sick leave', unpaid: 'Unpaid leave', custom: 'Leave', swap: 'Day off swap' };
+const stamp = (iso: string | null) => (iso ? formatDayLabel(new Date(iso), 'monthDay') : '');
+const words = (r: TimeOffRequest) => (r.kind === 'swap' ? `${r.pairs?.length ?? 0} ${r.pairs?.length === 1 ? 'day' : 'days'} off` : fmtRange(r.start, r.end));
+/** Weekdays a range covers, as the page can honestly say it: the requester's own working week is theirs, not ours. */
+const weekdaysIn = (a: Iso, b: Iso) => {
+  let n = 0;
+  for (let d = new Date(`${a}T00:00:00Z`); d <= new Date(`${b}T00:00:00Z`); d = new Date(d.getTime() + 86_400_000)) if (d.getUTCDay() % 6 !== 0) n++;
+  return n;
+};
+const size = (r: TimeOffRequest) => {
+  if (r.kind === 'swap') return '';
+  const n = weekdaysIn(r.start, r.end);
+  return r.half_day && r.start === r.end ? 'half a day' : `${n} ${n === 1 ? 'weekday' : 'weekdays'}`;
+};
+
+export function RequestsPage() {
+  const { ws } = useParams<{ ws: string }>();
+  const router = useRouter();
+  const requests = useRequests(ws);
+  const decide = useDecide(ws);
+  const calendar = useTimeOffCalendar(ws, YEAR, SHOWN_DAYS.from, SHOWN_DAYS.to);
+  const [declining, setDeclining] = useState<TimeOffRequest | null>(null);
+  const [note, setNote] = useState('');
+  const [dismissed, setDismissed] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(`time-off-dismissed:${ws}`) ?? '[]') as string[]; } catch { return []; }
+  });
+  const entries = useMemo(() => (calendar.data ? fromBookings(calendar.data.bookings) : []), [calendar.data]);
+  const names = useMemo(() => Object.fromEntries((calendar.data?.people ?? []).map((p) => [p.user_id, p.name])), [calendar.data]);
+
+  if (requests.isPending) return <p role="status" className="p-6 text-body text-muted">Loading…</p>;
+  if (requests.isError || !requests.data) return <p role="alert" className="p-6 text-body text-error">Could not load the requests. Try again in a moment.</p>;
+  const { mine, waiting_for_me: waiting } = requests.data;
+  const declined = mine.filter((r) => r.status === 'declined' && !dismissed.includes(r.id));
+
+  const alsoOff = (r: TimeOffRequest) => {
+    const people = new Set<string>();
+    for (const e of entries) {
+      if (e.person === r.user_id) continue;
+      const [a, b] = e.kind === 'vacation' ? [e.from, e.to] : [e.day, e.day];
+      if (e.kind !== 'work' && a <= r.end && b >= r.start) people.add(e.person);
+    }
+    return [...people].map((id) => names[id]).filter(Boolean);
+  };
+  const dismiss = (id: string) => {
+    const next = [...dismissed, id];
+    setDismissed(next);
+    localStorage.setItem(`time-off-dismissed:${ws}`, JSON.stringify(next));
+  };
+  const approve = (r: TimeOffRequest) =>
+    decide.mutate({ id: r.id, decision: 'approve' }, { onSuccess: () => toast.success(`Approved ${r.name.split(' ')[0]}'s ${KIND[r.kind].toLowerCase()}`), onError: (e) => toast.error(e.message) });
+  const sendDecline = () => {
+    if (!declining) return;
+    const r = declining;
+    decide.mutate({ id: r.id, decision: 'decline', note: note.trim() || undefined }, {
+      onSuccess: () => { toast.success(`Declined ${r.name.split(' ')[0]}'s request`); setDeclining(null); setNote(''); },
+      onError: (e) => toast.error(e.message),
+    });
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl p-4 sm:p-8">
+      <p className="mb-2 text-label text-muted"><Link href={`/w/${ws}/time-off`} className="hover:underline">Time off</Link> ›</p>
+      <h1 className="text-lg font-bold text-ink">Requests</h1>
+
+      {declined.map((r) => (
+        <section key={r.id} data-testid="declined-card" className="mt-4 rounded-[var(--radius-card)] border border-error/40 bg-card">
+          <div className="flex gap-3 px-3.5 py-3">
+            <Avatar userId={r.decided_by?.user_id ?? r.id} name={r.decided_by?.name ?? 'Approver'} size={26} />
+            <div className="min-w-0">
+              <p className="text-body"><b className="font-semibold text-ink">{r.decided_by?.name ?? 'Your approver'} declined your request</b> <span className="text-muted">· {stamp(r.decided_at)}</span></p>
+              <p className="text-label text-muted">{KIND[r.kind]} · {words(r)}</p>
+              {r.note && <p className="mt-1.5 text-body text-ink">“{r.note}”</p>}
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 border-t border-border-default px-3.5 py-2">
+            <Button variant="secondary" onClick={() => dismiss(r.id)}>Dismiss</Button>
+            <Button onClick={() => router.push(`/w/${ws}/time-off`)}>Request other dates</Button>
+          </div>
+        </section>
+      ))}
+
+      {waiting.length > 0 && (
+        <section aria-labelledby="waiting-heading" className="mt-6">
+          <h2 id="waiting-heading" className="text-body font-semibold text-ink">Waiting for you</h2>
+          <p className="mb-2 text-label text-muted">Time off requests you can approve or decline.</p>
+          <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
+            {waiting.map((r) => {
+              const also = alsoOff(r);
+              return (
+                <li key={r.id} data-testid="waiting-row" className="flex items-start gap-3 px-3.5 py-3">
+                  <Avatar userId={r.user_id} name={r.name} size={26} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-body font-semibold text-ink">{r.name}</p>
+                    <p className="text-label text-ink-secondary">{words(r)} · {KIND[r.kind].toLowerCase()}{size(r) && ` · ${size(r)}`}</p>
+                    {r.request_note && <p data-testid="request-note" className="mt-1 text-body text-ink">“{r.request_note}”</p>}
+                    <p className="text-label text-muted">{also.length ? `Also off then: ${also.slice(0, 3).join(', ')}${also.length > 3 ? ` and ${also.length - 3} more` : ''}` : 'Also off then: no one'}{r.as === 'admin' && ' · you decide as an admin'}</p>
+                  </div>
+                  <span className="flex shrink-0 gap-1.5">
+                    <Button variant="secondary" onClick={() => { setNote(''); setDeclining(r); }}>Decline</Button>
+                    <Button onClick={() => approve(r)} disabled={decide.isPending}>Approve</Button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {calendar.data && <MyBalance ws={ws} me={calendar.data.me} />}
+
+      <section aria-labelledby="mine-heading" className="mt-6">
+        <h2 id="mine-heading" className="mb-2 text-body font-semibold text-ink">My requests</h2>
+        {mine.length === 0 ? (
+          <p className="text-body text-muted">Time off you add shows here while it waits for approval, and again if it is declined.</p>
+        ) : (
+          <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
+            {mine.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-body text-ink">
+                <span>{KIND[r.kind]} · {words(r)}</span>
+                <span className="flex items-center gap-2 text-label">
+                  {r.status === 'pending' && r.approver && <span className="text-muted">waiting for {r.approver.name}</span>}
+                  <span className={r.status === 'declined' ? 'rounded-full bg-error/10 px-2 py-0.5 font-semibold text-error' : 'rounded-full bg-hover px-2 py-0.5 font-semibold text-ink-secondary'}>{r.status === 'declined' ? 'Declined' : 'Pending'}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <Dialog open={declining !== null} onOpenChange={(o) => !o && setDeclining(null)}>
+        <DialogContent title={declining ? `Decline ${declining.name.split(' ')[0]}'s request?` : 'Decline'}>
+          {declining && <p className="-mt-2 mb-3 text-label text-muted">{KIND[declining.kind]} · {declining.kind === 'swap' ? words(declining) : declining.start === declining.end ? fmtDay(declining.start) : fmtRange(declining.start, declining.end)}</p>}
+          <label className="text-label font-semibold text-ink">Note to {declining?.name.split(' ')[0]} <span className="font-normal text-muted">· they see this</span>
+            <Textarea className="mt-1" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
+          </label>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeclining(null)}>Cancel</Button>
+            <Button variant="destructive" onClick={sendDecline} disabled={decide.isPending}>Decline</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+const plain = (n: number) => (n === 0 ? '0' : `${n > 0 ? '+' : '−'}${num(Math.abs(n))}`);
+
+/** My year in the server's numbers (Dara's mock 10): allowance, carried over, extra days, used, requested, left. Used is what is left over after the rest. */
+function MyBalance({ ws, me }: { ws: string; me: string }) {
+  const terms = usePersonTerms(ws, me, YEAR);
+  const balance = usePersonBalance(ws, me, YEAR);
+  if (!terms.data || !balance.data) return null;
+  const allowance = terms.data.terms.allowance_days;
+  const extra = terms.data.extra_days.filter((e) => e.year === YEAR).reduce((n, e) => n + e.days, 0);
+  const carried = balance.data.carried_over;
+  const left = balance.data.days_left;
+  const used = allowance + carried + extra - left;
+  const cell = (label: string, value: string, good = false) => (
+    <div className="border-r border-border-default px-3.5 py-2.5 last:border-r-0">
+      <dt className="text-label text-muted">{label}</dt>
+      <dd className={`mt-1 text-[22px] font-bold tabular-nums ${good ? 'text-success-text' : 'text-ink'}`}>{value}</dd>
+    </div>
+  );
+  return (
+    <section aria-label={`${YEAR} balance`} className="mt-6 rounded-[var(--radius-card)] border border-border-default bg-card">
+      <h2 className="flex items-center justify-between border-b border-border-default px-3.5 py-2.5 text-body font-semibold text-ink">
+        {YEAR} balance<span className="text-label font-normal text-muted">Holidays are not counted</span>
+      </h2>
+      <dl className="grid grid-cols-3 sm:grid-cols-6">
+        {cell('Allowance', num(allowance))}
+        {cell('Carried over', plain(carried))}
+        {cell('Extra days', plain(extra))}
+        {cell('Used', num(used))}
+        {cell('Requested', num(balance.data.requested ?? 0))}
+        {cell('Left', num(left), true)}
+      </dl>
+    </section>
+  );
+}
