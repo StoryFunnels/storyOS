@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { useSession } from '@/lib/auth-client';
 import { isGrantRole } from '@/lib/access-model';
 import type { GrantRole } from '@/lib/access-model';
-import { rowKey } from '@/lib/teams-access-model';
+import { addPersonLevel, rowKey } from '@/lib/teams-access-model';
 import type { AccessChange, AccessRow } from '@/lib/teams-access-model';
 
 /**
@@ -70,6 +70,12 @@ const toTeam = (t: ApiTeam): TeamSummary => ({ id: t.id, name: t.name, color: te
 /** The wire says `none` for an explicit "No access" exception (ticket #1425, Otto's ruling); the screens say `null`. */
 const levelOf = (role: string | null | undefined): GrantRole | null => (role && isGrantRole(role) ? (role as GrantRole) : null);
 const WIRE_NONE = 'none' as unknown as GrantRole;
+/** Exceptions as the invite wire wants them: personal grants that override the person's teams (`none` = No access). */
+export const exceptionGrants = (exceptions: Record<string, GrantRole | null>) =>
+  Object.entries(exceptions).map(([key, level]) => {
+    const [kind, rid] = key.split(':') as ['space' | 'database', string];
+    return { ...(kind === 'space' ? { space_id: rid } : { database_id: rid }), role: level ?? WIRE_NONE, overrides_teams: true as const };
+  });
 
 function rowFromAccess(a: ApiAccess): Pick<AccessRow, 'level' | 'source' | 'viaTeam' | 'locked'> {
   if (a.level === 'admin') return { level: 'creator', source: 'role', viaTeam: undefined, locked: true };
@@ -201,10 +207,7 @@ export const teamsApi = (ws: string) => {
     async saveInvite(id: string, _email: string, draft: Omit<InviteDraft, 'id' | 'email' | 'sentLabel'>) {
       const inv = (await invitesRaw()).find((i) => i.id === id);
       const kept = (inv?.grants ?? []).filter((g) => !g.overrides_teams || g.record_id);
-      const exceptions = Object.entries(draft.exceptions).map(([key, level]) => {
-        const [kind, rid] = key.split(':') as ['space' | 'database', string];
-        return { ...(kind === 'space' ? { space_id: rid } : { database_id: rid }), role: level ?? WIRE_NONE, overrides_teams: true };
-      });
+      const exceptions = exceptionGrants(draft.exceptions);
       return unwrap(api.PATCH('/api/v1/workspaces/{ws}/invites/{invite}', {
         ...P(ws, { invite: id }),
         body: { role: draft.role, teams: draft.teamIds, grants: [...kept, ...exceptions] } as never,
@@ -226,7 +229,8 @@ export const teamsApi = (ws: string) => {
             return p ? [{ person: p, level: levelOf(g.role), overridesTeams: Boolean(g.overrides_teams), teamHasAccess: p.teamIds.some((t) => given.has(t)) }] : [];
           }),
         allTeams: ts,
-        allPeople: ps.filter((p) => p.role !== 'admin'),
+        // `startLevel`: what the person's teams already give here, so Add person never lowers them (ticket #1456).
+        allPeople: ps.filter((p) => p.role !== 'admin').map((p) => ({ ...p, startLevel: addPersonLevel(p.teamIds.map((t) => given.get(t) ?? null)) })),
         myTeamIds: ts.filter((t) => meId && t.memberIds.includes(meId)).map((t) => t.id),
       };
     },

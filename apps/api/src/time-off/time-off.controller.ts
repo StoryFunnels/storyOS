@@ -35,10 +35,14 @@ export class TimeOffController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Time off calendar: the people on it and their bookings in a window of days' })
+  @ApiOperation({
+    summary: 'Time off calendar: the people on it and their bookings in a window of days',
+    description:
+      'Each person carries carried_over and days_left (the year\'s balance), `holidays` (their public holidays in the window: date and name ONLY, visible to every member), and `used` / `booked` (working days of the year\'s vacations before / from `today` on; used + booked is what leaves days_left; present only for the caller and for an admin). Terms, allowance and approver are never part of it.',
+  })
   async calendar(@Req() req: WorkspaceRequest, @Query() query: TimeOffQueryDto) {
     await this.timeOff.assertEnabled(req.membership.workspaceId);
-    return this.timeOff.calendar(req.membership.workspaceId, req.user.id, query);
+    return this.timeOff.calendar(req.membership.workspaceId, { userId: req.user.id, role: req.membership.role }, query);
   }
 
   @Post('bookings')

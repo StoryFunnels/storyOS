@@ -221,7 +221,7 @@ describe('ticket #1262 - a short description carries its pointer, and the gramma
     expect(d('create_source')).toContain('CREDENTIALS NEVER PASS THROUGH THIS TOOL');
     expect(d('create_agent_trigger')).toContain("a send_email whose recipients (to and cc) are all active workspace members runs as configured unless the agent's approval_policy lists email");
     expect(d('delete_webhook')).toMatch(/permanently/);
-    expect(d('delete_space')).toMatch(/`confirm` must equal the space name/);
+    expect(d('delete_space')).toMatch(/`confirm` must be true \(boolean\)/);
   });
 
   it('the params that used to say "see the tool description" now name where the shapes are', () => {

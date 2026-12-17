@@ -5610,7 +5610,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Time off calendar: the people on it and their bookings in a window of days */
+        /**
+         * Time off calendar: the people on it and their bookings in a window of days
+         * @description Each person carries carried_over and days_left (the year's balance), `holidays` (their public holidays in the window: date and name ONLY, visible to every member), and `used` / `booked` (working days of the year's vacations before / from `today` on; used + booked is what leaves days_left; present only for the caller and for an admin). Terms, allowance and approver are never part of it.
+         */
         get: operations["TimeOffController_calendar"];
         put?: never;
         post?: never;
@@ -17526,6 +17529,8 @@ export interface operations {
                 year: number;
                 from: string;
                 to: string;
+                /** @description Your own calendar day (YYYY-MM-DD): days before it are `used`, from it on `booked`. Default: the server UTC day. */
+                today?: string;
             };
             header?: never;
             path?: never;
