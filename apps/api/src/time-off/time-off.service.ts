@@ -17,6 +17,7 @@ import type { Db } from '../db/client';
 import { memberships, timeOffBookings, timeOffExtraDays, timeOffLeaveTypes, user, workspaces } from '../db/schema';
 import { codedException } from '../common/coded-exception';
 import { TimeOffApprovalsNotifier } from './time-off-approvals-notifier';
+import { bookingsVisibleTo, canSeeBalance } from './leave-visibility';
 import { recordRequestApproved, recordRequestDeclined } from './time-off-audit';
 import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
 import { countedDays, holidaysOf, type StoredTerms } from './time-off-terms';
@@ -164,8 +165,10 @@ export class TimeOffService {
   }
 
   /**
-   * `viewer.role` decides who sees `used` and `booked` (ticket #1452): the caller's own, and everyone's for an admin. The holidays are
-   * the one thing about a teammate's terms a member reads, and only their dates and names.
+   * Who sees what (ticket #1455, rules in leave-visibility.ts): the BALANCE fields (`carried_over`, `days_left`, `used`, `booked`,
+   * `requested`) are the caller's own and, for an admin, everyone's; a teammate of a member has none of them. A teammate's sick, unpaid,
+   * named leave and swap read as `away`. The holidays are the one thing about a teammate's terms a member reads, and only their dates and
+   * names (ticket #1452).
    */
   async calendar(workspaceId: string, viewer: { userId: string; role: string }, q: TimeOffQuery): Promise<TimeOffCalendar> {
     const me = viewer.userId;
@@ -200,7 +203,7 @@ export class TimeOffService {
             holidays: new Map<string, Array<{ date: string; name: string; source: string }>>(),
           },
         ];
-    const sees = (id: string) => id === me || viewer.role === 'admin';
+    const sees = (id: string) => canSeeBalance(viewer, id);
     const names = new Map(people.map((p) => [p.userId, p.name]));
     // Ticket #1436: what the CALLER is told about their OWN approver - never anyone else's.
     const settings = await this.approvalSettings(workspaceId);
@@ -214,17 +217,22 @@ export class TimeOffService {
         user_id: p.userId,
         name: p.name,
         image: p.image,
-        carried_over: balances.carried.get(p.userId) ?? 0,
-        days_left: balances.left.get(p.userId) ?? 0,
         // An ADMIN-ADDED day may carry a personal name an admin typed: a teammate reads it as "Day off" (ticket #1452); a preset's public
         // name is public, and the person themself and an admin read every real name.
         holidays: (balances.holidays.get(p.userId) ?? [])
           .filter((h) => h.date >= q.from && h.date <= q.to)
           .map((h) => ({ date: h.date, name: sees(p.userId) || h.source === 'preset' ? h.name : 'Day off' })),
-        ...(sees(p.userId) ? { used: balances.used.get(p.userId) ?? 0, booked: balances.booked.get(p.userId) ?? 0 } : {}),
-        ...(balances.requested.get(p.userId) ? { requested: balances.requested.get(p.userId)! } : {}),
+        ...(sees(p.userId)
+          ? {
+              carried_over: balances.carried.get(p.userId) ?? 0,
+              days_left: balances.left.get(p.userId) ?? 0,
+              used: balances.used.get(p.userId) ?? 0,
+              booked: balances.booked.get(p.userId) ?? 0,
+              ...(balances.requested.get(p.userId) ? { requested: balances.requested.get(p.userId)! } : {}),
+            }
+          : {}),
       })),
-      bookings: rows.map((r) => toBooking(r, me, names)),
+      bookings: bookingsVisibleTo(viewer, rows.map((r) => toBooking(r, me, names))),
     };
   }
 
@@ -514,6 +522,22 @@ export class TimeOffService {
     }));
   }
 
+  /** Ticket #1455: each request's requester's days left for the year the request starts in, keyed by request id (before the request: pending days are not used). */
+  private async daysLeftFor(workspaceId: string, requests: TimeOffRequest[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (!requests.length) return out;
+    const today = new Date().toISOString().slice(0, 10);
+    const everyone = await this.people(workspaceId);
+    for (const year of new Set(requests.map((r) => Number(r.start.slice(0, 4))))) {
+      const ofYear = requests.filter((r) => Number(r.start.slice(0, 4)) === year);
+      const who = everyone.filter((p) => ofYear.some((r) => r.user_id === p.userId));
+      if (!who.length) continue;
+      const { left } = await this.balances(workspaceId, who, year, today);
+      for (const r of ofYear) if (left.has(r.user_id)) out.set(r.id, left.get(r.user_id)!);
+    }
+    return out;
+  }
+
   /** My own pending and declined bookings (a declined one carries the approver's note), and the pending ones I may decide. */
   async requests(workspaceId: string, me: { userId: string; role: string }): Promise<TimeOffRequests> {
     const rows = await this.db
@@ -529,11 +553,16 @@ export class TimeOffService {
       .orderBy(asc(timeOffBookings.startDate));
     const people = new Set((await this.people(workspaceId)).map((p) => p.userId));
     const views = await this.requestViews(workspaceId, rows.filter((r) => r.userId === me.userId || (r.status === 'pending' && people.has(r.userId))));
+    const waiting = views.filter((v) => v.status === 'pending' && v.user_id !== me.userId);
+    const left = await this.daysLeftFor(workspaceId, waiting);
     return {
       mine: views.filter((v) => v.user_id === me.userId),
-      waiting_for_me: views
-        .filter((v) => v.status === 'pending' && v.user_id !== me.userId)
-        .map((v) => ({ ...v, as: v.approver?.user_id === me.userId ? ('approver' as const) : ('admin' as const) })),
+      waiting_for_me: waiting.map((v) => ({
+        ...v,
+        as: v.approver?.user_id === me.userId ? ('approver' as const) : ('admin' as const),
+        // Ticket #1455: the ONE place an approver reads a requester's balance - inside the request, never on the calendar.
+        ...(left.has(v.id) ? { days_left: left.get(v.id)! } : {}),
+      })),
     };
   }
 

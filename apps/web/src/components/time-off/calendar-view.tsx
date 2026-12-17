@@ -40,7 +40,7 @@ import {
 import { useTimeOff } from './time-off-data';
 import { Balance, MyList } from './side-panel';
 
-const LEAVE_NAME: Record<Leave, string> = { vacation: 'Vacation', sick: 'Sick leave', unpaid: 'Unpaid leave', custom: 'Leave' };
+const LEAVE_NAME: Record<Leave, string> = { vacation: 'Vacation', sick: 'Sick leave', unpaid: 'Unpaid leave', custom: 'Leave', away: 'Away' };
 const short = (d: Iso) => `${Number(d.slice(8))} ${fmtMonth(d)}`;
 // #1404: deliberate — 44px targets (month arrows, Today, the range ends, the card's buttons), asked for by Anton (2026-12-01);
 // listed in the 28px button rule's exceptions (lib/button-single-size-1282.unit.test.ts) until Ievgen rules on it.

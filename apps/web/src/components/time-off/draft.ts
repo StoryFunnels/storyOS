@@ -41,7 +41,7 @@ export function useDraft(entries: Entry[], commit: Commit) {
   const [half, setHalf] = useState<'am' | 'pm' | undefined>();
   const { me, people, counting, allowance, approval } = useTimeOff();
   /** Would a booking of this kind wait for my approver (ticket #1444)? The server answers; this only words the button and the toast. */
-  const asks = (kind: Leave | 'swap') => approval.requires[kind];
+  const asks = (kind: Leave | 'swap') => (kind === 'away' ? false : approval.requires[kind]); // `away` is a teammate's, never something I book
   /** A word to the approver with the request (optional). */
   const [note, setNote] = useState('');
   const base = editing ? entries.filter((e) => e.group !== editing) : entries;

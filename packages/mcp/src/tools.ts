@@ -3201,7 +3201,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           // Ticket #1436: about YOU only - the kinds of booking that wait for this approver (never anyone else's).
           ...(Object.values(cal.requires_approval).some(Boolean) ? { requires_approval: Object.entries(cal.requires_approval).filter(([, v]) => v).map(([k]) => k), approver_name: cal.approver_name } : {}),
           // The server's count (24 a year, carried over, minus marked working days, planned included): quote it, never recount.
-          days_left: Object.fromEntries(cal.people.map((p) => [p.name, p.days_left])),
+          // Ticket #1455: the server sends a balance only for YOU (and for everyone when you are an admin); a teammate of a member has none,
+          // so they are simply absent here. Never fill a gap with 0 or a guess: an absent name means "not yours to know".
+          days_left: Object.fromEntries(cal.people.filter((p) => p.days_left !== undefined).map((p) => [p.name, p.days_left])),
           // Ticket #1452: each person's public holidays in the window (date and name), and the days of THIS year already taken (used)
           // or still ahead (booked): the server states them for you and for an admin's whole team, never for a member's teammates.
           holidays: Object.fromEntries(cal.people.filter((p) => p.holidays.length).map((p) => [p.name, p.holidays])),

@@ -179,11 +179,11 @@ describe('holidays: a teammate\'s days, dates and names only', () => {
     expect((await as(admin, 'GET', `${T()}?${q}`)).body).toContain('Dana wedding');
   });
 
-  it('NOTHING else about the terms leaves with them: a member\'s view of a teammate has exactly the old keys plus holidays', async () => {
+  it('NOTHING else about the terms leaves with them: a member\'s view of a teammate has exactly name, image, user_id and holidays (no balance since ticket #1455)', async () => {
     const res = await as(mate, 'GET', `${T()}?${WINDOW}&today=2027-06-15`);
     const body = res.json() as { people: Array<Record<string, unknown>> };
     const danaView = body.people.find((p) => p.user_id === dana.id)!;
-    expect(Object.keys(danaView).sort()).toEqual(['carried_over', 'days_left', 'holidays', 'image', 'name', 'user_id']);
+    expect(Object.keys(danaView).sort()).toEqual(['holidays', 'image', 'name', 'user_id']);
     for (const h of danaView.holidays as Array<Record<string, unknown>>) expect(Object.keys(h).sort()).toEqual(['date', 'name']);
     // The caller's OWN `approver_name` (ticket #1436) sits beside `people`; what must not leak is a teammate's, so scan the people.
     const raw = JSON.stringify(body.people);

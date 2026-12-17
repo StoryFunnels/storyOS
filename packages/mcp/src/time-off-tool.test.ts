@@ -19,16 +19,29 @@ const CALENDAR = {
   approver_name: null,
   people: [
     { user_id: 'u-anton', name: 'Anton', image: null, carried_over: 0, days_left: 21, holidays: [], used: 2, booked: 1 },
-    { user_id: 'u-ilya', name: 'Ilya', image: null, carried_over: 0, days_left: 23, holidays: [{ date: '2026-12-25', name: 'Christmas Day' }] },
-    { user_id: 'u-ievgen', name: 'Ievgen', image: null, carried_over: 0, days_left: 24, holidays: [] },
+    // Ticket #1455: a plain member's calendar carries no balance for a teammate (the server leaves them out), and reads a teammate's sick as away.
+    { user_id: 'u-ilya', name: 'Ilya', image: null, holidays: [{ date: '2026-12-25', name: 'Christmas Day' }] },
+    { user_id: 'u-ievgen', name: 'Ievgen', image: null, holidays: [] },
   ],
   bookings: [
     { id: 'b-1', user_id: 'u-ilya', kind: 'vacation', start: '2026-12-28', end: '2026-12-31' },
     { id: 'b-2', user_id: 'u-anton', kind: 'swap', pairs: [{ off: '2026-12-11', work: '2026-12-12' }] },
+    { id: 'b-3', user_id: 'u-ievgen', kind: 'away', start: '2026-12-14', end: '2026-12-15' },
   ],
 };
+/** What the same server sends an ADMIN: every entry carries its balance, and every kind is real. */
+const ADMIN_CALENDAR = {
+  ...CALENDAR,
+  me: 'u-ievgen',
+  people: [
+    { user_id: 'u-anton', name: 'Anton', image: null, carried_over: 0, days_left: 21, holidays: [], used: 2, booked: 1 },
+    { user_id: 'u-ilya', name: 'Ilya', image: null, carried_over: 3, days_left: 23, holidays: [{ date: '2026-12-25', name: 'Christmas Day' }], used: 1, booked: 0 },
+    { user_id: 'u-ievgen', name: 'Ievgen', image: null, carried_over: 0, days_left: 24, holidays: [], used: 0, booked: 0 },
+  ],
+  bookings: [...CALENDAR.bookings.slice(0, 2), { id: 'b-3', user_id: 'u-ievgen', kind: 'sick', start: '2026-12-14', end: '2026-12-15' }],
+};
 
-function setup({ off = false, scope = 'write' as EffectiveScope['scope'], role = 'member' as 'member' | 'admin', refusePatch = false } = {}) {
+function setup({ off = false, scope = 'write' as EffectiveScope['scope'], role = 'member' as 'member' | 'admin', refusePatch = false, calendar = CALENDAR as unknown, requests = undefined as unknown } = {}) {
   const calls: Call[] = [];
   const answer = (method: string) => async (path: string, init: Omit<Call, 'method' | 'path'> = {}) => {
     calls.push({ method, path, ...init });
@@ -39,7 +52,8 @@ function setup({ off = false, scope = 'write' as EffectiveScope['scope'], role =
         : { data: { id: 'ws-1', name: 'JCM Developers', settings: init.body } };
     }
     if (off) return { error: { error: { code: 'time_off_not_enabled', message: 'Time off is not turned on for this workspace' } } };
-    if (method === 'GET') return { data: CALENDAR };
+    if (method === 'GET' && path.endsWith('/time-off/requests')) return { data: requests };
+    if (method === 'GET') return { data: calendar };
     if (method === 'DELETE') return { data: undefined };
     return { data: { id: method === 'PUT' ? init.params?.path?.booking : 'b-new', user_id: 'u-anton', ...(init.body as object) } };
   };
@@ -73,13 +87,40 @@ describe('time_off: who is away', () => {
     expect(out.away).toEqual([
       { person: 'Ilya', mine: false, booking: 'b-1', kind: 'vacation', start: '2026-12-28', end: '2026-12-31' },
       { person: 'Anton', mine: true, booking: 'b-2', kind: 'swap', pairs: [{ off: '2026-12-11', work: '2026-12-12' }] },
+      { person: 'Ievgen', mine: false, booking: 'b-3', kind: 'away', start: '2026-12-14', end: '2026-12-15' },
     ]);
   });
 
   it("quotes each person's days left as the server counts them (no recount here)", async () => {
     const out = json(await setup().run({ from: '2026-12-01', to: '2026-12-31' }));
-    expect(out.days_left).toEqual({ Anton: 21, Ilya: 23, Ievgen: 24 });
+    // A member's calendar: only their OWN balance (ticket #1455). An absent teammate is "not yours to know", never 0.
+    expect(out.days_left).toEqual({ Anton: 21 });
     expect([out.from, out.to]).toEqual(['2026-12-01', '2026-12-31']);
+  });
+
+  it("an admin's list quotes everyone's days left and days used and booked, and a member's has no number of a teammate's anywhere", async () => {
+    const admin = json(await setup({ role: 'admin', calendar: ADMIN_CALENDAR }).run({ from: '2026-12-01', to: '2026-12-31' }));
+    expect(admin.days_left).toEqual({ Anton: 21, Ilya: 23, Ievgen: 24 });
+    expect(admin.days).toEqual({ Anton: { used: 2, booked: 1 }, Ilya: { used: 1, booked: 0 }, Ievgen: { used: 0, booked: 0 } });
+    const member = json(await setup().run({ from: '2026-12-01', to: '2026-12-31' }));
+    expect(Object.keys(member.days_left)).toEqual(['Anton']);
+    expect(Object.keys(member.days)).toEqual(['Anton']);
+    expect(JSON.stringify(member)).not.toContain('Ilya": 23');
+    expect(JSON.stringify(member)).not.toContain('"carried_over"');
+  });
+
+  it('a teammate\'s leave reaches the AI as the server sent it: away for a member, the real kind for an admin', async () => {
+    const asMember = json(await setup().run({ from: '2026-12-01', to: '2026-12-31' }));
+    expect(asMember.away.find((a: { booking: string }) => a.booking === 'b-3')).toMatchObject({ person: 'Ievgen', kind: 'away', start: '2026-12-14', end: '2026-12-15' });
+    expect(JSON.stringify(asMember)).not.toContain('sick');
+    const asAdmin = json(await setup({ role: 'admin', calendar: ADMIN_CALENDAR }).run({ from: '2026-12-01', to: '2026-12-31' }));
+    expect(asAdmin.away.find((a: { booking: string }) => a.booking === 'b-3')).toMatchObject({ kind: 'sick' });
+  });
+
+  it('time_off_requests hands the approver the server\'s list as it is: the requester\'s days_left rides inside the request', async () => {
+    const reply = { mine: [], waiting_for_me: [{ id: 'r-1', user_id: 'u-ilya', name: 'Ilya', kind: 'vacation', start: '2027-01-04', end: '2027-01-05', as: 'approver', days_left: 23 }] };
+    const res = await setup({ requests: reply }).handlers.get('time_off_requests')!({ workspace: 'JCM Developers' });
+    expect(json(res)).toEqual(reply);
   });
 
   it("shows teammates' holidays by name, and used and booked only where the server sent them (a member's teammates carry none)", async () => {

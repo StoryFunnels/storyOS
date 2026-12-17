@@ -13,7 +13,7 @@ const TEAM = ['var(--c7)', 'var(--c6)', 'var(--c3)', 'var(--c4)', 'var(--c8)', '
 
 export const toneColor = (kind: Kind) => TONE[kind];
 /** Sick, unpaid and named leave each their own tone on my calendar (never my vacation's c2 or swap's c5). */
-const LEAVE_TONE: Record<Leave, string> = { vacation: 'var(--c2)', sick: 'var(--c4)', unpaid: 'var(--c8)', custom: 'var(--c6)' };
+const LEAVE_TONE: Record<Leave, string> = { vacation: 'var(--c2)', sick: 'var(--c4)', unpaid: 'var(--c8)', custom: 'var(--c6)', away: 'var(--c8)' };
 export const leaveColor = (leave: Leave) => LEAVE_TONE[leave];
 /** A teammate's colour: by their place among the others on the calendar (names sorted), so it stays put between visits. */
 export function personColor(people: Person[], me: PersonId, person: PersonId): string {

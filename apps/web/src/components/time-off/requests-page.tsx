@@ -173,8 +173,9 @@ function MyBalance({ ws, me }: { ws: string; me: string }) {
   if (!terms.data || !balance.data) return null;
   const allowance = terms.data.terms.allowance_days;
   const extra = terms.data.extra_days.filter((e) => e.year === YEAR).reduce((n, e) => n + e.days, 0);
-  const carried = balance.data.carried_over;
-  const left = balance.data.days_left;
+  // My own entry always carries its balance (a teammate's does not, ticket #1455); usePersonBalance reads mine.
+  const carried = balance.data.carried_over ?? 0;
+  const left = balance.data.days_left ?? 0;
   // The server splits the year's vacation at today; if a response lacks the split, the old "used" is everything taken or booked.
   const split = balance.data.used !== undefined && balance.data.booked !== undefined ? { used: balance.data.used, booked: balance.data.booked } : null;
   const taken = allowance + carried + extra - left;

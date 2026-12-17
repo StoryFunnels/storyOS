@@ -103,11 +103,19 @@ const approvalFields = {
   request_note: z.string().optional(),
 };
 
+/**
+ * Ticket #1455 - what a booking's `kind` reads as to someone who may not know the real one. A member viewing a TEAMMATE's sick, unpaid,
+ * named leave or swap (unless the workspace allows leave types to be shown: ticket #1435) gets `away`: the day is on the calendar, the
+ * reason is not. The person themself and an admin read the real kind. Only ever a RESPONSE value: nobody can book `away`.
+ */
+export const TIME_OFF_AWAY = 'away' as const;
+
 export const timeOffBookingSchema = z.discriminatedUnion('kind', [
   z.object({
     id: z.uuid(),
     user_id: z.string(),
-    kind: z.enum(TIME_OFF_RANGE_KINDS),
+    /** `away` (ticket #1455) is what a member reads for a teammate's sick / unpaid / named leave / swap day: see TIME_OFF_AWAY. */
+    kind: z.enum([...TIME_OFF_RANGE_KINDS, TIME_OFF_AWAY]),
     start: isoDate,
     end: isoDate,
     /** Present only on a half day. */
@@ -138,6 +146,12 @@ export const timeOffQuerySchema = z
   });
 export type TimeOffQuery = z.infer<typeof timeOffQuerySchema>;
 
+/**
+ * Ticket #1455 - THE BALANCE FIELDS (`carried_over`, `days_left`, `used`, `booked`, `requested`) are present for the CALLER's own entry and
+ * for every entry when the caller is an admin; for a teammate of a plain member they are ABSENT (with per-person terms a balance reveals
+ * the deal). So they are optional here, and a reader must not treat "absent" as 0. Who may see them is decided in one place:
+ * apps/api/src/time-off/leave-visibility.ts.
+ */
 export const timeOffPersonSchema = z.object({
   user_id: z.string(),
   name: z.string(),
@@ -148,13 +162,13 @@ export const timeOffPersonSchema = z.object({
    * working days (their working weekdays, no holiday of theirs, a half day 0.5) of their vacations in those years. Negative when they took more than they had. 0 in their first year, and always 0 when an admin turned carry-over off. A whole number
    * until an admin sets a fractional allowance or someone books a half day (then a multiple of 0.5).
    */
-  carried_over: z.number(),
+  carried_over: z.number().optional(),
   /**
    * Days left for `year`: what it holds (TIME_OFF_DEFAULT_DAYS + carried_over) minus the working days of the person's vacations
    * in it, planned ones included — so it is also what will carry into `year + 1`. The one number to quote for "how many days
    * does X have left".
    */
-  days_left: z.number(),
+  days_left: z.number().optional(),
   /**
    * Ticket #1452 - this person's public holidays (their RESOLVED terms: own country, days added and removed, the workspace default behind)
    * that fall in the requested `from`..`to` window. Dates and names ONLY, for every person to every member (a day an ADMIN added for the person is named "Day off" to everyone but that person and admins; a preset's public name is shown to all): no source, country,
@@ -169,7 +183,10 @@ export const timeOffPersonSchema = z.object({
   used: z.number().optional(),
   /** Ticket #1452 - the same days from `today` on (today included): marked, not taken yet. Present only where `used` is. */
   booked: z.number().optional(),
-  /** Ticket #1436: working days of vacations waiting for approval in `year` (requested, not used: they are not in days_left). Present only when above 0. */
+  /**
+   * Ticket #1436: working days of vacations waiting for approval in `year` (requested, not used: they are not in days_left). Present only when above 0
+   * AND (ticket #1455) only where `used` is.
+   */
   requested: z.number().optional(),
 });
 export type TimeOffPerson = z.infer<typeof timeOffPersonSchema>;
@@ -395,6 +412,16 @@ export type TimeOffRequest = z.infer<typeof timeOffRequestSchema>;
 /** GET …/time-off/requests: `mine` = my bookings that are pending or declined; `waiting_for_me` = pending ones I can decide (I am the approver, or an admin), never my own. */
 export const timeOffRequestsSchema = z.object({
   mine: z.array(timeOffRequestSchema),
-  waiting_for_me: z.array(timeOffRequestSchema.extend({ as: z.enum(['approver', 'admin']) })),
+  waiting_for_me: z.array(
+    timeOffRequestSchema.extend({
+      as: z.enum(['approver', 'admin']),
+      /**
+       * Ticket #1455 - the requester's days left for the year the request starts in (what they have BEFORE this request: a pending request
+       * is not used yet), so the one who decides can see what the days are drawn from. Only here and never on the calendar: a plain member
+       * approver reads no balance anywhere else. Always present from the server; optional only so older mocks still type.
+       */
+      days_left: z.number().optional(),
+    }),
+  ),
 });
 export type TimeOffRequests = z.infer<typeof timeOffRequestsSchema>;
