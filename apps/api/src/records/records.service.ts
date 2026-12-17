@@ -75,7 +75,7 @@ import { DomainEventsService } from '../events/domain-events.service';
 import { MentionsService } from '../mentions/mentions.service';
 import { AbuseFlagsService } from '../abuse/abuse-flags.service';
 import { AccessService } from '../access/access.service';
-import { derivedFieldTaint, relationFieldReach } from './relation-reach';
+import { derivedFieldTaint, relationFieldReach, type RelationReach } from './relation-reach';
 import { WatcherEmailService } from './watcher-email.service';
 import type { EffectiveRole } from '../access/access.service';
 import { notDeleted } from '../db/soft-delete';
@@ -3808,6 +3808,40 @@ export class RecordsService implements OnModuleInit {
     ]);
     const [projected] = await this.attachLinks([this.project(row, defs)], defs, membership);
     return projected!;
+  }
+
+  /**
+   * Ticket #1429 — a record as a PERSON may read it, for code that acts as that person without being one of their HTTP requests (an
+   * automation run: the rule's owner, a button's presser, an agent's owner). `get()` with no membership is the system view and carries
+   * every relation chip, so a template token reaching across a relation (`{Group}`, `{Group Tier}`) copied the related record's title
+   * into a comment, a notification or an outbound request for people who cannot open that database. This runs the SAME `attachLinks`
+   * the read routes run, so the answer is whatever those routes would show this person: a chip to a database or record they cannot
+   * read is absent, and a lookup, rollup or formula derived from it is withheld with it.
+   *
+   * `null` is "nobody": no active membership (the owner left, or the rule has no owner), so nothing across a relation is readable.
+   * Fails closed; the run itself is refused by the action access guard before an action renders anything.
+   */
+  async getForReader(databaseId: string, recordId: string, membership: Membership | null): Promise<ProjectedRecord> {
+    if (membership) return this.get(databaseId, recordId, membership);
+    const [row, defs] = await Promise.all([this.getRow(databaseId, recordId), this.fieldDefs(databaseId)]);
+    const [projected] = await this.attachLinks([this.project(row, defs)], defs);
+    const reach: RelationReach = new Map(defs.filter((d) => d.type === 'relation').map((d) => [d.id, 'none' as const]));
+    const tainted = derivedFieldTaint(defs, new Map(defs.map((d) => [d.api_name, d])), reach);
+    for (const def of defs) {
+      if (def.type === 'relation' || tainted(def)) {
+        delete projected!.values[def.api_name];
+        if (projected!.computed_values) delete projected!.computed_values[def.id];
+      }
+    }
+    return projected!;
+  }
+
+  /** Ticket #1429 — can this person open this record at all (a grant on its database or space, or on the record itself)? `null` is nobody. */
+  async canReadRecord(membership: Membership | null, databaseId: string, recordId: string): Promise<boolean> {
+    if (!membership) return false;
+    const [database] = await this.db.select({ id: databases.id, spaceId: databases.spaceId }).from(databases).where(eq(databases.id, databaseId)).limit(1);
+    if (!database) return false;
+    return (await this.access.effectiveForRecord(membership, { id: recordId, databaseId, spaceId: database.spaceId })) !== null;
   }
 
   /**

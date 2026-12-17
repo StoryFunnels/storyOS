@@ -239,6 +239,18 @@ export class ActionAccessGuardService implements OnModuleInit {
     }
   }
 
+  /**
+   * Ticket #1429 — the actor as an ACTIVE member, read now, or null when there is none (the owner left, or the rule has no owner). Unlike
+   * `activeMembership` it never throws: the executor uses it to decide what the actor may READ before anything is rendered, and "no one"
+   * is an answer there (nothing across a relation), not an error. The refusal itself still comes from `check`, per action.
+   */
+  async readerOf(workspaceId: string, userId: string): Promise<Membership | null> {
+    const row = await this.db.query.memberships.findFirst({
+      where: and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId), eq(memberships.status, 'active')),
+    });
+    return row ?? null;
+  }
+
   /** The actor as an ACTIVE member, read now. A removed member's row is gone; a rule with no owner has no id to look up at all. */
   private async activeMembership(ctx: ActionGuardContext, isRule: boolean, actionType: string): Promise<Membership> {
     const row = await this.db.query.memberships.findFirst({
