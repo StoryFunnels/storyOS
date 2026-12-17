@@ -7,6 +7,10 @@ What changed in StoryOS, week by week, newest first. Each line links to the docs
 the change, and each docs change that documents a shipped change adds its line here. The date is the
 day the change reached the product.
 
+## Week of 14 December 2026
+
+- **17 Dec** — **Teams**: an admin shares a restricted space or database with a team at a level, instead of person by person. A person gets the highest of what they have, their teams' levels and their own; an exception can lower it or remove it, a space made by a team member goes to that member's teams at Can edit, and there is an access matrix, a page per person, invites with teams and MCP tools. [Teams](/guides/teams/)
+
 ## Week of 7 December 2026
 
 - **10 Dec** — Time off is part of the workspace: while it is on, a read-only **Time off** database beside **Members** holds one record per vacation and per day off, each linked to the person's **Members** record, with Table, Calendar and Timeline views. An admin is offered Time off once, and a connected AI can switch it on with `update_workspace` `time_off`. [The Time off database](/guides/time-off/#the-time-off-database)
