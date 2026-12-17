@@ -38,7 +38,7 @@ jobs:
   # #865 — the old single `ci` job ran everything in series and took ~19 min
   # against its own 20-min timeout; 948 s of that was @storyos/api's tests, which
   # run file-by-file (`fileParallelism: false`, one shared DB). So the work is
-  # split: `checks` (no tests), `test-api` (4 shards, each with its OWN postgres),
+  # split: `checks` (no tests), `test-api` (6 shards, see `matrix.total`, each with its OWN postgres),
   # `test-other`, and a `ci` gate at the bottom. The gate keeps the name `ci`
   # because that is the status check the `main` ruleset and merge queue require.
   checks:
@@ -199,18 +199,27 @@ jobs:
   # run side by side. Vitest splits by file, so the shards together run exactly
   # the files one serial run would.
   test-api:
-    name: test-api (${{ matrix.shard }}/4)
+    # ticket #1448 — the total comes from `matrix.total` so the name, the matrix and the
+    # `--shard` argument cannot drift apart. Only the `ci` job is a required check, so this
+    # name is free to change.
+    name: test-api (${{ matrix.shard }}/${{ matrix.total }})
     needs: changes
     # #953 — skipped on a docs-only diff; the `ci` gate accepts that skip ONLY then (scripts/ci-gate.mjs).
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # ticket #1448 — was 15. Shard 3 of 4 was cancelled at exactly 15 min in both merge-queue runs
+    # of PR #1730 (tests were still passing); 25 leaves headroom while the shard split is uneven.
+    timeout-minutes: 25
     strategy:
       # Let every shard finish: one red shard should not hide what the others
       # would have found.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # ticket #1448 — was [1, 2, 3, 4] of 4. vitest splits by file hash, not by time, so the
+        # slow files (test/linear-import-scope.test.ts alone is ~2.5 min) land in one shard; more
+        # shards shrink every shard. Keep `shard` = 1..total.
+        shard: [1, 2, 3, 4, 5, 6]
+        total: [6]
     services:
       postgres:
         # Docker Hub anonymous rate limit (429) on shared runner IPs: same postgres 16-alpine
@@ -267,10 +276,10 @@ jobs:
           docker pull mirror.gcr.io/library/alpine:latest
           docker tag mirror.gcr.io/library/alpine:latest alpine:latest
 
-      - name: Test (api shard ${{ matrix.shard }}/4)
+      - name: Test (api shard ${{ matrix.shard }}/${{ matrix.total }})
         env:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
-        run: pnpm --filter @storyos/api exec vitest run --shard=${{ matrix.shard }}/4
+        run: pnpm --filter @storyos/api exec vitest run --shard=${{ matrix.shard }}/${{ matrix.total }}
 
   # #865 — every other package's tests, plus the repo scripts' own tests: what
   # `pnpm test` ran besides @storyos/api.
