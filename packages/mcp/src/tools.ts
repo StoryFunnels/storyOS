@@ -601,6 +601,20 @@ export function coerceStringified<T extends z.ZodTypeAny>(schema: T): z.ZodTypeA
   return wrapped;
 }
 
+/**
+ * ticket #1419 - the ONE declaration of a `confirm` param. It was a string on delete_database / delete_space / delete_source /
+ * delete_webhook and a boolean on four others, and a wrong value said only "expected string, received boolean". Now every tool that
+ * takes `confirm` declares a boolean here (callers add `.optional()` where the guard is not always needed), the registry's
+ * coerceInputSchema already turns the string "true"/"false" into a boolean before this is checked, and a wrong value says what is
+ * expected. confirm-param.test.ts derives the tool list from the registry, so a new tool that declares its own confirm fails there.
+ */
+export const CONFIRM_EXPECTED = 'confirm must be the boolean true (the string "true" is also accepted)';
+export const confirmFlag = (describe: string) => z.boolean({ error: `${CONFIRM_EXPECTED}, got a different value` }).describe(describe);
+
+/** The refusal when a guarded tool is called without confirm: true. Names what would be affected so the caller can check it first. */
+export const confirmRefusal = (tool: string, what: string): string =>
+  `${tool} needs confirm: true (a boolean; the string "true" is also accepted) to ${what}. Nothing was deleted.`;
+
 /** Apply the coercion to every declared param of one tool's inputSchema. */
 export function coerceInputSchema(inputSchema: unknown): unknown {
   if (!inputSchema || typeof inputSchema !== 'object') return inputSchema;
@@ -3359,15 +3373,16 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
 
   // ============ Schema building (MN-146): databases, fields, views ============
 
-  async function resolveSpaceId(wsId: string, ref: string): Promise<string> {
+  async function resolveSpaceRow(wsId: string, ref: string): Promise<{ id: string; name: string }> {
     const spaces = await unwrap<Array<{ id: string; name: string; slug?: string }>>(
       client.GET('/api/v1/workspaces/{ws}/spaces', { params: { path: { ws: wsId } as never } }),
     );
     const lower = ref.trim().toLowerCase();
     const s = spaces.find((x) => x.id === ref || x.name.toLowerCase() === lower || x.slug?.toLowerCase() === lower);
     if (!s) throw new Error(`No space matches "${ref}". Available: ${spaces.map((x) => x.slug ?? x.name).join(', ') || '(none)'}.`);
-    return s.id;
+    return s;
   }
+  const resolveSpaceId = async (wsId: string, ref: string): Promise<string> => (await resolveSpaceRow(wsId, ref)).id;
 
   /** Resolve any field by name/api_name/id (no type filter). */
   const anyField = (detail: DatabaseDetail, ref: string): string => {
@@ -4845,7 +4860,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         workspace: z.string(),
         space: z.string(),
         document: z.string().describe('Document title or id (from list_documents).'),
-        confirm: z.boolean().optional().describe('Must be true — a title can resolve by exact match to the wrong page.'),
+        confirm: confirmFlag('Must be true — a title can resolve by exact match to the wrong page.').optional(),
       },
     },
     handle<{ workspace: string; space: string; document: string; confirm?: boolean }>(
@@ -5570,7 +5585,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       inputSchema: {
         workspace: z.string(),
         install_id: z.string().describe('Install id from list_installed_packs.'),
-        confirm: z.boolean().optional().describe('Must be true — this removes schema the workspace may now be using.'),
+        confirm: confirmFlag('Must be true — this removes schema the workspace may now be using.').optional(),
       },
     },
     handle<{ workspace: string; install_id: string; confirm?: boolean }>(async ({ workspace, install_id, confirm }) => {
@@ -6006,19 +6021,17 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Delete space',
       description:
-        'Soft delete: the space, every database and record inside it. Recoverable via restore_space (see list_spaces_trash). Guardrail: `confirm` must equal the space name exactly, as delete_database requires; an empty space needs no confirm.',
+        'Soft delete: the space, every database and record inside it. Recoverable via restore_space (see list_spaces_trash) as long as it stays undone — this tool does not warn "irreversible" the way it used to, because it no longer is one. Guardrail: `confirm` must be true (boolean); the tool then sends the resolved space name to the API. An empty space needs no confirm.',
       inputSchema: {
         workspace: z.string(),
         space: z.string().describe('Space name, slug or id.'),
-        confirm: z
-          .string()
-          .optional()
-          .describe('Must equal the space name exactly. Required when the space still holds databases.'),
+        confirm: confirmFlag('Must be true. Required when the space still holds databases.').optional(),
       },
     },
-    handle<{ workspace: string; space: string; confirm?: string }>(async ({ workspace, space, confirm }) => {
+    handle<{ workspace: string; space: string; confirm?: boolean }>(async ({ workspace, space, confirm }) => {
       const ws = await resolveWorkspace(client, workspace);
-      const spaceId = await resolveSpaceId(ws.id, space);
+      const spaceRow = await resolveSpaceRow(ws.id, space);
+      const spaceId = spaceRow.id;
       /*
        * #416 — the ratchet this closes: the MCP could CREATE a space and never
        * undo the creation, so a scratch space made by an agent had to be removed
@@ -6034,7 +6047,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         await unwrap<unknown>(
           client.DELETE('/api/v1/workspaces/{ws}/spaces/{space}', {
             params: { path: { ws: ws.id, space: spaceId } } as never,
-            body: { ...(confirm !== undefined ? { confirm } : {}) } as never,
+            // The API's own guard compares a typed name; the tool resolved the space, so confirm: true supplies that name.
+            body: { ...(confirm === true ? { confirm: spaceRow.name } : {}) } as never,
           }),
         ),
       );
@@ -6167,22 +6181,24 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'delete_database',
     {
       title: 'Delete database',
-      description: 'Soft delete: the database and all its records. Recoverable via restore_database (see list_databases_trash), unless sever_relations is set — that part IS irreversible (it hard-deletes the relation and its paired field on the other database, along with every link). Guardrail: `confirm` must equal the database name exactly.',
+      description: 'Soft delete: the database and all its records. Recoverable via restore_database (see list_databases_trash), unless sever_relations is set — that part IS irreversible (it hard-deletes the relation and its paired field on the other database, along with every link). Guardrail: `confirm` must be true (boolean).',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
-        confirm: z.string().describe('Must equal the database name exactly.'),
+        confirm: confirmFlag('Must be true.'),
         sever_relations: z.boolean().optional(),
       },
     },
-    handle<{ workspace: string; database: string; confirm: string; sever_relations?: boolean }>(
+    handle<{ workspace: string; database: string; confirm: boolean; sever_relations?: boolean }>(
       async ({ workspace, database, confirm, sever_relations }) => {
         const ws = await resolveWorkspace(client, workspace);
         const db = await resolveDatabase(client, ws.id, database);
+        if (confirm !== true) throw new Error(confirmRefusal('delete_database', `delete "${db.name}" and all its records`));
         const res = await unwrap<unknown>(
           client.DELETE('/api/v1/workspaces/{ws}/databases/{db}', {
             params: { path: { ws: ws.id, db: db.id } } as never,
-            body: { confirm, sever_relations } as never,
+            // The API's own guard compares a typed name; the tool resolved the database, so confirm: true supplies that name.
+            body: { confirm: db.name, sever_relations } as never,
           }),
         );
         return text(res ?? { deleted: true });
@@ -6722,10 +6738,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       inputSchema: {
         workspace: z.string(),
         skill: z.string().describe('Skill name or id (from list_skills).'),
-        confirm: z
-          .boolean()
-          .optional()
-          .describe('Must be true. The guard exists because this is unrecoverable and a name can resolve by partial match.'),
+        confirm: confirmFlag('Must be true. The guard exists because this is unrecoverable and a name can resolve by partial match.').optional(),
       },
     },
     handle<{ workspace: string; skill: string; confirm?: boolean }>(async ({ workspace, skill, confirm }) => {
@@ -8140,7 +8153,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       inputSchema: {
         workspace: z.string(),
         team: z.string().describe('Team name or id.'),
-        confirm: z.boolean().optional().describe('Must be true: this removes every space and database share the team held.'),
+        confirm: confirmFlag('Must be true: this removes every space and database share the team held.').optional(),
       },
     },
     handle<{ workspace: string; team: string; confirm?: boolean }>(async ({ workspace, team, confirm }) => {
@@ -9330,24 +9343,20 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       description:
         'Stop syncing and discard the source configuration — its field mapping, schedule and sync cursor. ' +
         'RECORDS ARE NOT DELETED: every record the source ever created stays in the database, it simply stops being updated. ' +
-        'The configuration itself is NOT recoverable, so `confirm` must equal the source\'s name exactly. A sync can be paused temporarily with update_source status:"paused", which keeps the configuration.',
+        'The configuration itself is NOT recoverable, so `confirm` must be true (boolean). A sync can be paused temporarily with update_source status:"paused", which keeps the configuration.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),
         source: z.string().describe('Source name or id (from list_sources).'),
-        confirm: z.string().describe('The source\'s exact name, as a guard against deleting the wrong one.'),
+        confirm: confirmFlag('Must be true: the source configuration is not recoverable.'),
       },
     },
-    handle<{ workspace: string; database: string; source: string; confirm: string }>(
+    handle<{ workspace: string; database: string; source: string; confirm: boolean }>(
       async ({ workspace, database, source, confirm }) => {
         const ws = await resolveWorkspace(client, workspace);
         const db = await resolveDatabase(client, ws.id, database);
         const src = await resolveSource(ws.id, db.id, source);
-        if (confirm !== src.name) {
-          throw new Error(
-            `confirm must equal the source's exact name to delete it. Got "${confirm}", expected "${src.name}". Nothing was deleted.`,
-          );
-        }
+        if (confirm !== true) throw new Error(confirmRefusal('delete_source', `delete source "${src.name}" (records are kept)`));
         const res = await unwrap<unknown>(
           client.DELETE('/api/v1/workspaces/{ws}/databases/{db}/sources/{id}', {
             params: { path: { ws: ws.id, db: db.id, id: src.id } } as never,
@@ -9630,21 +9639,17 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'Delete a webhook subscription permanently, along with its signing secret. ' +
         'THIS CANNOT BE UNDONE, and it cannot be re-created over MCP: minting a subscription returns a live signing secret, which is why create is not exposed here — a replacement has to be made in the app, and it gets a NEW secret that every receiver must be updated with. ' +
         'To stop deliveries reversibly, use update_webhook with enabled:false instead. ' +
-        '`confirm` must equal the webhook\'s exact url.',
+        '`confirm` must be true (boolean).',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         webhook: z.string().describe('Webhook id, or its exact url (from list_webhooks).'),
-        confirm: z.string().describe('The webhook\'s exact url, as a guard against deleting the wrong subscription.'),
+        confirm: confirmFlag('Must be true: the subscription and its signing secret are gone for good.'),
       },
     },
-    handle<{ workspace: string; webhook: string; confirm: string }>(async ({ workspace, webhook, confirm }) => {
+    handle<{ workspace: string; webhook: string; confirm: boolean }>(async ({ workspace, webhook, confirm }) => {
       const ws = await resolveWorkspace(client, workspace);
       const hook = await resolveWebhook(ws.id, webhook);
-      if (confirm !== hook.url) {
-        throw new Error(
-          `confirm must equal the webhook's exact url to delete it. Got "${confirm}", expected "${hook.url}". Nothing was deleted.`,
-        );
-      }
+      if (confirm !== true) throw new Error(confirmRefusal('delete_webhook', `delete the webhook ${hook.url}`));
       await unwrap<unknown>(
         client.DELETE('/api/v1/workspaces/{ws}/webhooks/{id}', {
           params: { path: { ws: ws.id, id: hook.id } } as never,
@@ -10086,7 +10091,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),
         automation: z.string().describe('Automation rule id (from list_automations).'),
-        confirm: z.boolean().describe('Must be true — deleting a rule is irreversible.'),
+        confirm: confirmFlag('Must be true — deleting a rule is irreversible.'),
       },
     },
     handle<{ workspace: string; database: string; automation: string; confirm?: boolean }>(

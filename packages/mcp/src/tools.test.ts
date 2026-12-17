@@ -2651,15 +2651,20 @@ describe('space lifecycle over MCP (#416)', () => {
     expect((del.params as { path: { space: string } }).path.space).toBe('sp-1');
   });
 
-  it('forwards `confirm` so the API can enforce the typed-name guard', async () => {
+  it('turns confirm: true into the resolved space name so the API can enforce its typed-name guard', async () => {
     /*
-     * The tool deliberately does NOT implement the guard. #417 put it in
-     * SpacesService.remove so every caller meets it; re-implementing it here
-     * would be a second copy of a safety rule, and the copy is what rots.
+     * ticket #1419: `confirm` is a boolean on every tool. The tool deliberately does NOT implement the guard (#417 put it in
+     * SpacesService.remove so every caller meets it); it resolves the space and hands the API the name the API compares.
      */
     const { call, sent } = harness();
-    await call('delete_space', { workspace: 'Eng', space: 'Scratch', confirm: 'Scratch' });
+    await call('delete_space', { workspace: 'Eng', space: 'Scratch', confirm: true });
     expect(sent.find((s) => s.method === 'DELETE')!.body).toEqual({ confirm: 'Scratch' });
+  });
+
+  it('does not send a name for confirm: false', async () => {
+    const { call, sent } = harness();
+    await call('delete_space', { workspace: 'Eng', space: 'Scratch', confirm: false });
+    expect(sent.find((s) => s.method === 'DELETE')!.body).toEqual({});
   });
 
   it('omits `confirm` entirely when not given — an empty space needs none', async () => {
@@ -4327,23 +4332,25 @@ describe('sources: discover → propose → apply (#438)', () => {
     expect(res.content[0]!.text).toContain('matches 2 sources');
   });
 
-  it('delete_source requires the exact name and promises records are kept', async () => {
+  it('delete_source requires confirm: true and promises records are kept', async () => {
     const { handlers, deleted } = reg();
     const refused = await call(handlers.get('delete_source')!, {
       workspace: 'JCM Agency',
       database: 'videos',
       source: 'src-1',
-      confirm: 'youtube videos',
+      confirm: false,
     });
     expect(refused.isError).toBe(true);
     expect(refused.content[0]!.text).toContain('Nothing was deleted');
+    expect(refused.content[0]!.text).toContain('confirm: true (a boolean');
+    expect(refused.content[0]!.text).toContain('YouTube videos');
     expect(deleted).toEqual([]);
 
     const done = await call(handlers.get('delete_source')!, {
       workspace: 'JCM Agency',
       database: 'videos',
       source: 'src-1',
-      confirm: 'YouTube videos',
+      confirm: true,
     });
     expect(done.isError).toBeUndefined();
     expect(deleted).toHaveLength(1);
@@ -4511,20 +4518,22 @@ describe('webhooks: manage and debug, never mint (#443)', () => {
     expect(empty.content[0]!.text).toContain('Nothing to update');
   });
 
-  it('delete_webhook is gated on the exact url and says the secret dies with it', async () => {
+  it('delete_webhook is gated on confirm: true and says the secret dies with it', async () => {
     const { handlers, deleted } = harness();
     const refused = await call(handlers.get('delete_webhook')!, {
       workspace: 'JCM Agency',
       webhook: 'wh-1',
-      confirm: 'https://example.com/HOOK',
+      confirm: false,
     });
     expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toContain('confirm: true (a boolean');
+    expect(refused.content[0]!.text).toContain('https://example.com/hook');
     expect(deleted).toEqual([]);
 
     const done = await call(handlers.get('delete_webhook')!, {
       workspace: 'JCM Agency',
       webhook: 'wh-1',
-      confirm: 'https://example.com/hook',
+      confirm: true,
     });
     expect(done.isError).toBeUndefined();
     expect(deleted).toHaveLength(1);
