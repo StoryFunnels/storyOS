@@ -127,12 +127,12 @@ describe('the bookings, projected', () => {
     expect(chipIds(row.values['time_off'])).toEqual(theirs);
   });
 
-  it('a swap is one record per day off, Start and End that day, Worked on the day worked instead', async () => {
+  it('a swap is one record per day off, Start and End that day; the kind and the day worked instead are not projected (ticket #1458: Away)', async () => {
     await book(other, { kind: 'swap', pairs: [{ off: '2027-03-12', work: '2027-03-13' }, { off: '2027-03-19', work: '2027-03-20' }] });
-    const days = (await recordsOf((await timeOffDb())!.id)).filter((r) => r.title === 'Onto Other · Day off');
-    expect(days.map((r) => [r.values['start'], r.values['end'], r.values['worked_on']]).sort()).toEqual([
-      ['2027-03-12', '2027-03-12', '2027-03-13'],
-      ['2027-03-19', '2027-03-19', '2027-03-20'],
+    const days = (await recordsOf((await timeOffDb())!.id)).filter((r) => r.title === 'Onto Other · Away');
+    expect(days.map((r) => [r.values['start'], r.values['end'], r.values['worked_on'] ?? null]).sort()).toEqual([
+      ['2027-03-12', '2027-03-12', null],
+      ['2027-03-19', '2027-03-19', null],
     ]);
     expect(chipIds(days[0]!.values['person'])).toEqual([(await memberRow(other)).id]);
   });
@@ -287,7 +287,7 @@ describe('off removes it, on rebuilds it', () => {
   it('turning it on again rebuilds them from the bookings', async () => {
     await setSwitch(true);
     const rows = await recordsOf((await timeOffDb())!.id);
-    expect(rows.map((r) => r.title).sort()).toEqual(['Onto Member · Vacation', 'Onto Other · Day off', 'Onto Other · Day off']);
+    expect(rows.map((r) => r.title).sort()).toEqual(['Onto Member · Vacation', 'Onto Other · Away', 'Onto Other · Away']);
     expect(chipIds((await memberRow(member)).values['time_off'])).toHaveLength(1);
   });
 });

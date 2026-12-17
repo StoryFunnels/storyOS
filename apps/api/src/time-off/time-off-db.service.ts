@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import {
@@ -11,7 +11,6 @@ import {
   relations as relationsTable,
   selectOptions,
   timeOffBookings,
-  timeOffLeaveTypes,
   user,
   views as viewsTable,
   workspaces,
@@ -25,6 +24,7 @@ import { RelationsService } from '../relations/relations.service';
 import { ViewsService } from '../views/views.service';
 import { READ_ONLY_SYSTEM_WRITERS } from '../common/system-databases';
 import { daysOf } from './time-off.service';
+import { dayId, kindShownTo } from './leave-visibility';
 import { countedDays, holidaysOf, resolveTerms } from './time-off-terms';
 import { resolvedTermsOf } from './time-off-terms-store';
 
@@ -38,16 +38,20 @@ export const TIME_OFF_DB_NAME = 'Time off';
 export const TIME_OFF_PROJECTION_ACTOR = READ_ONLY_SYSTEM_WRITERS.time_off!;
 
 const VACATION = 'Vacation';
-const DAY_OFF = 'Day off';
-/** Ticket #1432 - the other kinds. A `custom` leave is "Other" in the Kind column and carries its own name in the title. */
-const SICK = 'Sick';
-const UNPAID = 'Unpaid';
-const OTHER = 'Other';
+/**
+ * Ticket #1458 - the ONLY kinds the database may hold. Every other leave (sick, unpaid, a named leave type, a swap's day off) is `Away`:
+ * the day is on the calendar, the reason is not. The database is one set of records read by every member, guest, export, search and
+ * agent, so there is no viewer to mask for; what is written here is what everyone reads. The real kind stays in `time_off_bookings`.
+ */
+const AWAY = 'Away';
+/** Who `kindShownTo` is asked about: a member who is neither the owner nor an admin, so it answers what a teammate may know. */
+const STRANGER = { userId: '', role: 'member' };
+/** Options a database provisioned before ticket #1458 still carries. Each names a kind; `pruneKindOptions` removes them once no record uses them. */
+const LEGACY_KINDS = ['Day off', 'Sick', 'Unpaid', 'Other'];
 /** Ticket #1436: the Status column's options. The column exists only while "Bookings need approval" is on. */
 const PENDING = 'Pending';
 const APPROVED = 'Approved';
 const DECLINED = 'Declined';
-const KIND_LABEL: Record<string, string> = { vacation: VACATION, sick: SICK, unpaid: UNPAID, custom: OTHER };
 
 /** One record the database should hold: a whole vacation, or one day off of a swap. `key` is the projection key. */
 interface Entry {
@@ -57,7 +61,6 @@ interface Entry {
   kind: string;
   start: string;
   end: string;
-  workedOn: string | null;
   workingDays: number | null;
   /** Ticket #1436: 'Pending' | 'Approved' | 'Declined' - written only while approvals are on. */
   status: string;
@@ -74,9 +77,17 @@ interface Entry {
  * (`READ_ONLY_SYSTEM_KEYS`) — and `reconcile` rebuilds it from the table on every booking change, the switch, a membership change,
  * an erasure and API start, so whatever slipped past is put back. Turning Time off off removes the database and the reverse field.
  *
- * A vacation is one record (Start..End, Working days). A swap is one record per day off (Start = End = the day off, Worked on = the
- * day worked instead): a swap's days off are rarely next to each other, and one record spanning them would show days nobody is
- * away. Only current admins and members are projected, exactly the people the calendar page shows.
+ * A vacation is one record (Start..End, Working days). Every other leave is "Away" (ticket #1458: see AWAY): a sick, unpaid or named
+ * leave is one record (Start..End), and a swap is one record per day off (Start = End = the day off, the day worked instead is not
+ * projected): a swap's days off are rarely next to each other, and one record spanning them would show days nobody is away. Only
+ * current admins and members are projected, exactly the people the calendar page shows.
+ *
+ * Ticket #1458 - THE KIND IS MASKED WHEN THE DATABASE IS WRITTEN, for every reader alike. Sick leave is health data, and this database is
+ * ordinary records: every member and guest reads it through the list, query, search, export, aggregates, relation chips, history,
+ * webhooks and MCP. A database with no per-viewer masking can only be safe by never holding the secret, so `kindShownTo` (the one place
+ * that decides what a teammate may know, ticket #1455) is asked once with a plain member who is not the owner, and its answer is what
+ * is stored. The person themself and an admin read the real kind where it is masked per viewer: the Time off page and MCP `time_off`.
+ * A record whose kind changes is REPLACED, not updated: an in-place update would keep the old kind in the record's history.
  */
 @Injectable()
 export class TimeOffDbService {
@@ -113,6 +124,7 @@ export class TimeOffDbService {
     const database = existing ?? (await this.createDb(workspaceId, members.spaceId));
     const schema = await this.ensureSchema(workspaceId, database.id, members.id, approvals);
     await this.writeEntries(workspaceId, database.id, schema, await this.entries(workspaceId, approvals));
+    await this.pruneKindOptions(database.id);
   }
 
   /**
@@ -166,17 +178,20 @@ export class TimeOffDbService {
       type: 'select',
       options: [
         { label: VACATION, color: 'green' },
-        { label: DAY_OFF, color: 'blue' },
-        { label: SICK, color: 'red' },
-        { label: UNPAID, color: 'gray' },
-        { label: OTHER, color: 'purple' },
+        { label: AWAY, color: 'gray' },
       ],
     });
     await this.ensureKindOptions(databaseId);
     await this.ensureField(databaseId, 'start', { display_name: 'Start', type: 'date' });
     await this.ensureField(databaseId, 'end', { display_name: 'End', type: 'date' });
-    await this.ensureField(databaseId, 'worked_on', { display_name: 'Worked on', type: 'date', description: 'A day off of a swap: the day worked instead.' });
-    await this.ensureField(databaseId, 'working_days', { display_name: 'Working days', type: 'number', description: 'A vacation, sick or unpaid leave: its working days (the person’s working weekdays, no holiday of theirs; a half day is 0.5).' });
+    // Ticket #1458: a swap's day worked instead is not projected (it would name the leave), so the column that held it goes. A hard delete: it is derived.
+    await this.db.delete(fieldsTable).where(and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'worked_on')));
+    await this.ensureField(databaseId, 'working_days', { display_name: 'Working days', type: 'number', description: 'Its working days (the person’s working weekdays, no holiday of theirs; a half day is 0.5).' });
+    // A database provisioned before ticket #1458 describes the column by the kinds it counted: say it without them.
+    await this.db
+      .update(fieldsTable)
+      .set({ description: 'Its working days (the person’s working weekdays, no holiday of theirs; a half day is 0.5).' })
+      .where(and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'working_days'), sql`${fieldsTable.description} IS DISTINCT FROM 'Its working days (the person’s working weekdays, no holiday of theirs; a half day is 0.5).'`));
     // The projection key: the booking id, plus the day off for a swap. Hidden like Members' `user_id`: plumbing, not content.
     await this.ensureField(databaseId, 'entry_key', { display_name: 'Entry key', type: 'text', config: { entity_hidden: true } });
 
@@ -209,7 +224,7 @@ export class TimeOffDbService {
     await this.syncDeclinedFilter(databaseId, statusId ? (statusOptions.find((o) => o.label === DECLINED)?.id ?? null) : null);
     return {
       relationId: relation.id,
-      ids: { kind: id('kind'), start: id('start'), end: id('end'), workedOn: id('worked_on'), workingDays: id('working_days'), key: id('entry_key'), status: statusId },
+      ids: { kind: id('kind'), start: id('start'), end: id('end'), workingDays: id('working_days'), key: id('entry_key'), status: statusId },
       kindOption: new Map(kindOptions.map((o) => [o.label, o.id])),
       statusOption: new Map(statusOptions.map((o) => [o.label, o.id])),
     };
@@ -231,14 +246,22 @@ export class TimeOffDbService {
     }
   }
 
-  /** A database provisioned before ticket #1432 has only Vacation and Day off: add the other kinds, each only if missing. */
+  /** A database provisioned before ticket #1458 has no Away option: add it, only if missing. */
   private async ensureKindOptions(databaseId: string) {
     const kind = await this.db.query.fields.findFirst({ where: and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'kind')) });
     if (!kind) return;
     const have = new Set((await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, kind.id) })).map((o) => o.label));
-    for (const [label, color] of [[SICK, 'red'], [UNPAID, 'gray'], [OTHER, 'purple']] as const) {
-      if (!have.has(label)) await this.fields.addOption(databaseId, kind.id, { label, color });
-    }
+    if (!have.has(AWAY)) await this.fields.addOption(databaseId, kind.id, { label: AWAY, color: 'gray' });
+  }
+
+  /**
+   * Ticket #1458: once the records are rewritten, the options that name a kind go (Sick, Unpaid, Other, Day off). A leftover option is a
+   * list of the kinds the workspace uses, and a view's "Kind is Sick" filter would still be offered. A hard delete, like every derived part.
+   */
+  private async pruneKindOptions(databaseId: string) {
+    const kind = await this.db.query.fields.findFirst({ where: and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'kind')) });
+    if (!kind) return;
+    await this.db.delete(selectOptions).where(and(eq(selectOptions.fieldId, kind.id), inArray(selectOptions.label, LEGACY_KINDS)));
   }
 
   private async ensureField(databaseId: string, apiName: string, spec: Parameters<FieldsService['create']>[1]) {
@@ -300,36 +323,35 @@ export class TimeOffDbService {
       if (!h) holidayCache.set(userId, (h = new Set(holidaysOf(termsBy.get(userId) ?? defaults).keys())));
       return h;
     };
-    const typeRows = await this.db.select().from(timeOffLeaveTypes).where(eq(timeOffLeaveTypes.workspaceId, workspaceId));
-    const typeName = new Map(typeRows.map((t) => [t.id, t.name]));
     const statusLabel = (status: string) => (status === 'pending' ? PENDING : status === 'declined' ? DECLINED : APPROVED);
     return bookings.flatMap((b): Entry[] => {
       // Declined bookings are projected only while approvals are on (a Status of Declined); with them off nothing is ever declined.
       if (b.status === 'declined' && !approvals) return [];
+      // Ticket #1458: what a plain member who is not the owner may know. A named leave's name (it could say why), a swap's day worked
+      // instead and a count of working days (a swap has none: a number would tell a swap from a sick day) go with the kind.
+      const masked = kindShownTo(STRANGER, b.userId, b.kind) !== 'vacation';
       if (b.kind === 'swap') {
         return (b.pairs ?? []).map((p) => ({
-          key: `${b.id}:${p.off}`,
+          // The key is readable (it is a value of the record): a swap's day carries the same derived id the calendar shows a teammate, so it does not look unlike the rest.
+          key: dayId(b.id, p.off),
           userId: b.userId,
-          title: `${name.get(b.userId)} · ${DAY_OFF}`,
-          kind: DAY_OFF,
+          title: `${name.get(b.userId)} · ${AWAY}`,
+          kind: AWAY,
           start: p.off,
           end: p.off,
-          workedOn: p.work,
           workingDays: null,
           status: statusLabel(b.status),
         }));
       }
-      const label = b.kind === 'custom' ? (typeName.get(b.leaveTypeId ?? '') ?? OTHER) : (KIND_LABEL[b.kind] ?? VACATION);
       return [
         {
           key: b.id,
           userId: b.userId,
-          title: `${name.get(b.userId)} · ${label}`,
-          kind: KIND_LABEL[b.kind] ?? VACATION,
+          title: `${name.get(b.userId)} · ${masked ? AWAY : VACATION}`,
+          kind: masked ? AWAY : VACATION,
           start: b.startDate,
           end: b.endDate,
-          workedOn: null,
-          workingDays: countedDays(termsBy.get(b.userId) ?? defaults, holidaysFor(b.userId), daysOf({ kind: b.kind, start: b.startDate, end: b.endDate }), b.halfDay),
+          workingDays: masked ? null : countedDays(termsBy.get(b.userId) ?? defaults, holidaysFor(b.userId), daysOf({ kind: b.kind, start: b.startDate, end: b.endDate }), b.halfDay),
           status: statusLabel(b.status),
         },
       ];
@@ -364,6 +386,20 @@ export class TimeOffDbService {
       if (r.deletedAt || typeof key !== 'string' || byKey.has(key)) doomed.push(r.id);
       else byKey.set(key, r);
     }
+    // Ticket #1458: a record whose KIND changes is replaced, never updated. An update would write the old kind into the record's history
+    // (versions, field changes, activity) where a member reads it; deleting the record takes its history with it (cascade), and the
+    // entry is created again below. This is also how a database provisioned before the ticket (Kind Sick, a leave type's name in the
+    // title) is corrected on the first run after the deploy.
+    const replaced: string[] = [];
+    for (const e of wanted) {
+      const row = byKey.get(e.key);
+      if (row && (row.values as Record<string, unknown>)[ids.kind] !== (kindOption.get(e.kind) ?? null)) {
+        replaced.push(row.id);
+        byKey.delete(e.key);
+      }
+    }
+    // The orphans of the key change (a swap's old `booking:day` key) are not in `wanted`: they fall to `doomed` below, history and all.
+    if (replaced.length) await this.db.delete(recordsTable).where(inArray(recordsTable.id, replaced));
     const memberRow = await this.membersDb.resolveMembersForUsers(workspaceId, [...new Set(wanted.map((e) => e.userId))]);
 
     for (const e of wanted) {
@@ -375,7 +411,6 @@ export class TimeOffDbService {
         kind: kindOption.get(e.kind) ?? null,
         start: e.start,
         end: e.end,
-        worked_on: e.workedOn,
         working_days: e.workingDays,
         entry_key: e.key,
         ...(ids.status ? { status: statusOption.get(e.status) ?? null } : {}),
@@ -384,11 +419,11 @@ export class TimeOffDbService {
       const row = byKey.get(e.key);
       byKey.delete(e.key);
       if (!row) {
-        const { worked_on, working_days, ...rest } = values;
+        const { working_days, ...rest } = values;
         await this.records.create(
           workspaceId,
           databaseId,
-          { ...rest, ...(worked_on ? { worked_on } : {}), ...(working_days !== null ? { working_days } : {}) },
+          { ...rest, ...(working_days !== null ? { working_days } : {}) },
           TIME_OFF_PROJECTION_ACTOR,
           0,
           'automation',
@@ -402,7 +437,6 @@ export class TimeOffDbService {
         v[ids.kind] === values.kind &&
         v[ids.start] === e.start &&
         v[ids.end] === e.end &&
-        (v[ids.workedOn] ?? null) === e.workedOn &&
         (v[ids.workingDays] ?? null) === e.workingDays &&
         (!ids.status || v[ids.status] === values.status) &&
         (!person || (linked.length === 1 && linked[0] === person));

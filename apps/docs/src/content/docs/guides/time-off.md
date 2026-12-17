@@ -153,11 +153,13 @@ While Time off is on, the workspace also has a **Time off** database in the spac
 **Members** (usually **General**). It is how the rest of StoryOS sees who is away, and you open and
 read it like any other database.
 
-- **One record per vacation, sick or unpaid leave, or named leave**, titled "Name · Vacation" (or
-  "Name · Sick", "Name · Unpaid", "Name · " and the type's name), with **Kind**, **Start**, **End** and
-  **Working days**: the days that count after the person's working weekdays, holidays and half days.
-- **One record per day off of a swap**, titled "Name · Day off", with **Start** and **End** on the day
-  off and **Worked on** on the day worked instead.
+- **One record per vacation**, titled "Name · Vacation", with **Kind**, **Start**, **End** and **Working
+  days**: the days that count after the person's working weekdays, holidays and half days.
+- **One record per other leave, titled "Name · Away"**: a sick, unpaid or named leave is one record, and
+  a swap is one record per day off. They carry only **Start** and **End**, and **Kind** reads **Away**.
+  The database is read by every member, so it never holds why someone is away: sick leave is health
+  data. The person themselves and admins read the real kind on the Time off page, where the calendar
+  is shown per viewer.
 - **Person** links each record to the person's row in **Members**. Open a **Person** to see their
   **Members** record: its **Time off** field lists their days.
 - Three views: **All records** (a table, newest first), **Calendar**, which places each absence on its

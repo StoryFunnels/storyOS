@@ -41,7 +41,7 @@ export function kindShownTo(viewer: LeaveViewer, ownerId: string, kind: string, 
  * A distinct, stable uuid for one day of a masked swap (a swap is one booking with several days off; `away` is one range, so each day
  * off becomes its own booking). Derived from the swap's id and the day: the same on every read, never equal to a real booking's id.
  */
-function dayId(swapId: string, day: string): string {
+export function dayId(swapId: string, day: string): string {
   const h = createHash('sha1').update(`away:${swapId}:${day}`).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }

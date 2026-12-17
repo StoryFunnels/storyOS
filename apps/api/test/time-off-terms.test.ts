@@ -418,7 +418,7 @@ describe('carry-over, year boundaries and changing terms afterwards', () => {
 });
 
 describe('the Time off database follows the terms', () => {
-  it('Working days is counted from the person’s terms, and a Sick leave is a record of its own kind', async () => {
+  it('Working days is counted from the person’s terms, and a Sick leave is projected as Away, with no count (ticket #1458)', async () => {
     const p = await person('Terms Projected');
     await setTerms(admin, p.id, { country: 'UA', working_weekdays: [1, 2, 3, 4] });
     expect((await book(p, vac('2026-12-21', '2026-12-25'))).statusCode).toBe(201); // Mon-Thu = 4; Fri 25 is a holiday and not a day they work
@@ -430,10 +430,12 @@ describe('the Time off database follows the terms', () => {
       (await as(admin, 'GET', `/workspaces/${ws}/databases/${toDb.id}/records?limit=200`)).json().data as Array<{ title: string; values: Record<string, unknown> }>;
     const vacation = (await read()).find((r) => r.title === 'Terms Projected · Vacation')!;
     expect(vacation.values['working_days']).toBe(4);
-    const sick = (await read()).find((r) => r.title === 'Terms Projected · Sick')!;
-    expect(sick.values['working_days']).toBe(2); // Mon 28, Tue 29
+    // Ticket #1458: the database is read by every member, so a sick day is "Away" with no count: a count would tell it from a swap (which has none).
+    const sick = (await read()).find((r) => r.title === 'Terms Projected · Away')!;
+    expect(sick.values['working_days'] ?? null).toBeNull();
+    expect(sick.values['start']).toBe('2026-12-28');
     const kindLabel = async (v: unknown) => (await db.query.selectOptions.findFirst({ where: eq(selectOptions.id, v as string) }))?.label;
-    expect(await kindLabel(sick.values['kind'])).toBe('Sick');
+    expect(await kindLabel(sick.values['kind'])).toBe('Away');
     expect(await kindLabel(vacation.values['kind'])).toBe('Vacation');
     // A change of terms reaches the database too.
     await setTerms(admin, p.id, { working_weekdays: [1, 2] });
