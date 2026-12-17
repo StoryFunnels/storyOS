@@ -33,7 +33,8 @@ creator).
    has the baseline, and a database open inside a restricted space is opened by the space's grant, so both are 422), and never sits on
    a team grant or a record. It is applied where the grants list is built (`applyNoAccess`), so every consumer sees what the pick sees.
    Without the flag, a lower personal grant changes nothing: highest wins, as before. Only a personal grant can be an
-   exception (CHECK `access_grants_exception_personal`).
+   exception (CHECK `access_grants_exception_personal`). The effective-access endpoint names the source accordingly: a plain
+   personal grant is `person`; only a grant carrying `overrides_teams` is `exception` (a lower level or No access).
 6. **A new space belongs to its creator's teams.** A member who is in one or more teams and creates a space gets it **restricted**,
    shared with each of their teams at editor, and keeps a personal `creator` grant (admins hold everything already). Other teams get
    nothing until an admin shares wider. A creator in no team gets an open space, exactly as before. System paths with no person behind

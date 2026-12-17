@@ -278,6 +278,13 @@ export const ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   list_members: read(),
   list_grants: read(),
   list_invites: read(),
+  // ticket #1428 - teams. Every route is admin only; what removes or replaces access is destructive, what only adds is not.
+  list_teams: read(),
+  create_team: add(),
+  update_team: overwrite(), // can remove people from a team, which removes what the team gave them
+  delete_team: remove(), // deletes the team and every share it held
+  share_with_team: overwrite({ same: true }), // replaces the earlier level; "remove" stops sharing
+  get_effective_access: read(),
   list_audit_log: read(),
   list_notifications: read(),
   get_unread_count: read(),

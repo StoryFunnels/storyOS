@@ -10,6 +10,9 @@ import {
   updateMemberSchema,
   updateSpaceSchema,
   updateWorkspaceSchema,
+  workspaceAdminViewSchema,
+  workspaceGuestViewSchema,
+  workspaceMemberViewSchema,
 } from '@storyos/schemas';
 
 export class CreateWorkspaceDto extends createZodDto(createWorkspaceSchema) {}
@@ -24,3 +27,7 @@ export class AcceptInviteDto extends createZodDto(acceptInviteSchema) {}
 export class UpdateMemberDto extends createZodDto(updateMemberSchema) {}
 /** Ticket #1302 — response shape of the unauthenticated invite-details read (documents the OpenAPI; the pipe does not run on responses). */
 export class InviteDetailsResponseDto extends createZodDto(inviteDetailsResponseSchema) {}
+/** Ticket #1446 - what a workspace read answers: ONE of these three, by the caller's role (documents the OpenAPI; the pipe does not run on responses). */
+export class WorkspaceGuestViewDto extends createZodDto(workspaceGuestViewSchema) {}
+export class WorkspaceMemberViewDto extends createZodDto(workspaceMemberViewSchema) {}
+export class WorkspaceAdminViewDto extends createZodDto(workspaceAdminViewSchema) {}
