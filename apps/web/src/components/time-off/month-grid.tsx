@@ -195,6 +195,8 @@ export function WeekRows({
         );
         // A public holiday of mine, on a day I work: hatched, named, and never counted (ticket #1433). Absent unless an admin set one.
         const holiday = counting.weekdays.includes(weekday(d) || 7) ? holidayNames[d] : undefined;
+        // Teammates' public holidays (ticket #1457): hatched chips with their initials, named on hover. An admin-added day reads "Day off".
+        const off = isWeekend(d) ? [] : people.flatMap((p) => (p.id === me ? [] : p.holidays.filter((h) => h.date === d).map((h) => ({ who: p.name, what: h.name }))));
         const m = d.slice(0, 7);
         const odd = Number(d.slice(5, 7)) % 2 === 1;
         const mon = weekday(d) === 1;
@@ -212,7 +214,7 @@ export function WeekRows({
             type="button"
             data-day={d}
             title={holiday ? `${holiday} · public holiday, not counted` : undefined}
-            aria-label={`${fmtDay(d)}${holiday ? `, public holiday: ${holiday}` : ''}${away.length ? `, away: ${away.map((p) => p.name).join(', ')}` : ''}`}
+            aria-label={`${fmtDay(d)}${holiday ? `, public holiday: ${holiday}` : ''}${off.length ? `, public holiday for: ${off.map((o) => `${o.who} (${o.what})`).join(', ')}` : ''}${away.length ? `, away: ${away.map((p) => p.name).join(', ')}` : ''}`}
             aria-pressed={Boolean(look)}
             onPointerDown={(e) => {
               pointer.current = e.pointerType;
@@ -284,6 +286,21 @@ export function WeekRows({
                 </span>
               )}
             </span>
+            {off.length > 0 && (
+              <span data-testid="teammate-holidays" className="pointer-events-none absolute bottom-1 left-1.5 z-[1] flex max-w-[calc(100%-12px)] items-center gap-0.5 max-lg:left-1">
+                {off.slice(0, 3).map((o) => (
+                  <span
+                    key={o.who}
+                    title={`${o.who} · ${o.what}`}
+                    className="flex h-4 min-w-4 items-center justify-center rounded-[4px] px-0.5 text-micro font-semibold leading-none text-ink-secondary"
+                    style={{ backgroundImage: 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--text-primary) 18%, transparent) 0 2px, transparent 2px 5px)', boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 14%, transparent)' }}
+                  >
+                    {o.who.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+                  </span>
+                ))}
+                {off.length > 3 && <span className="text-micro text-muted">+{off.length - 3}</span>}
+              </span>
+            )}
             {look?.badge !== undefined && (
               <span
                 aria-hidden

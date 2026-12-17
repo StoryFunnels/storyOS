@@ -51,6 +51,11 @@ export interface Person {
   id: PersonId;
   name: string;
   carriedOver: number;
+  /** Ticket #1457: their public holidays in the loaded window (dates and names only; an admin-added day reads "Day off" to teammates). */
+  holidays: { date: Iso; name: string }[];
+  /** Present only on my own row (and every row for an admin): working days of vacation before today / from today on. */
+  used?: number;
+  booked?: number;
 }
 
 // Today is the real local date. Computed once per page load: a page left open over midnight keeps yesterday until a reload.

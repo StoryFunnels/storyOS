@@ -64,6 +64,9 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
   const carried = balance.data?.carried_over ?? 0;
   const left = balance.data?.days_left ?? server.allowance_days + carried + extraTotal;
   const taken = server.allowance_days + carried + extraTotal - left;
+  // Ticket #1457: the server splits the year's vacation into used (before today) and booked (from today). Absent = not this viewer's to see.
+  const split = balance.data?.used !== undefined && balance.data?.booked !== undefined ? { used: balance.data.used, booked: balance.data.booked } : null;
+  const minus = (n: number) => (n === 0 ? '0' : `−${num(n)}`);
   const wsCountry = workspace.data?.terms.country;
 
   const onSave = () =>
@@ -78,15 +81,22 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
   return (
     <>
       <SettingsBox title={`${YEAR} balance`} aside="Holidays are not counted">
-        <dl className="grid grid-cols-2 sm:grid-cols-5">
+        <dl className={cn('grid grid-cols-2', split ? 'sm:grid-cols-6' : 'sm:grid-cols-5')}>
           <Cell label="Allowance" value={num(server.allowance_days)} />
           <Cell label={`Carried over from ${YEAR - 1}`} value={signed(carried)} />
           <Cell label="Extra days" value={signed(extraTotal)} />
-          <Cell label="Taken & booked" value={taken === 0 ? '0' : `−${num(taken)}`} />
+          {split ? (
+            <>
+              <Cell label="Used" value={minus(split.used)} />
+              <Cell label="Booked" value={minus(split.booked)} />
+            </>
+          ) : (
+            <Cell label="Taken & booked" value={minus(taken)} />
+          )}
           <Cell label="Left" value={num(left)} tone={left < 0 ? 'warn' : 'good'} />
         </dl>
         <p className="border-t border-border-default px-3.5 py-2.5 text-label text-muted" data-testid="balance-explained">
-          {num(server.allowance_days)} + {num(carried)} carried{extraTotal ? ` + ${num(extraTotal)} extra${extraYear[0]?.note ? ` (${extraYear.map((e) => e.note).filter(Boolean).join(', ')})` : ''}` : ''} − {num(taken)} taken = {num(left)} days.
+          {num(server.allowance_days)} + {num(carried)} carried{extraTotal ? ` + ${num(extraTotal)} extra${extraYear[0]?.note ? ` (${extraYear.map((e) => e.note).filter(Boolean).join(', ')})` : ''}` : ''} {split ? <>− {num(split.used)} − {num(split.booked)}</> : <>− {num(taken)} taken</>} = {num(left)} days.
           {draft.country ? ` ${countedHolidays} public ${countedHolidays === 1 ? 'holiday' : 'holidays'} (${COUNTRY_NAME[draft.country]}) fall on working days and are not counted.` : ' No holiday list is set, so every working day counts.'}
         </p>
       </SettingsBox>

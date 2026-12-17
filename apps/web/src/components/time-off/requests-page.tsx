@@ -166,7 +166,7 @@ export function RequestsPage() {
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const plain = (n: number) => (n === 0 ? '0' : `${n > 0 ? '+' : '−'}${num(Math.abs(n))}`);
 
-/** My year in the server's numbers (Dara's mock 10): allowance, carried over, extra days, used, requested, left. Used is what is left over after the rest. */
+/** My year in the server's numbers (Dara's mock 10): allowance, carried over, extra days, used (before today), booked (from today), requested, left. Same meaning as the Time off tab (ticket #1457). */
 function MyBalance({ ws, me }: { ws: string; me: string }) {
   const terms = usePersonTerms(ws, me, YEAR);
   const balance = usePersonBalance(ws, me, YEAR);
@@ -175,7 +175,9 @@ function MyBalance({ ws, me }: { ws: string; me: string }) {
   const extra = terms.data.extra_days.filter((e) => e.year === YEAR).reduce((n, e) => n + e.days, 0);
   const carried = balance.data.carried_over;
   const left = balance.data.days_left;
-  const used = allowance + carried + extra - left;
+  // The server splits the year's vacation at today; if a response lacks the split, the old "used" is everything taken or booked.
+  const split = balance.data.used !== undefined && balance.data.booked !== undefined ? { used: balance.data.used, booked: balance.data.booked } : null;
+  const taken = allowance + carried + extra - left;
   const cell = (label: string, value: string, good = false) => (
     <div className="border-r border-border-default px-3.5 py-2.5 last:border-r-0">
       <dt className="text-label text-muted">{label}</dt>
@@ -187,11 +189,12 @@ function MyBalance({ ws, me }: { ws: string; me: string }) {
       <h2 className="flex items-center justify-between border-b border-border-default px-3.5 py-2.5 text-body font-semibold text-ink">
         {YEAR} balance<span className="text-label font-normal text-muted">Holidays are not counted</span>
       </h2>
-      <dl className="grid grid-cols-3 sm:grid-cols-6">
+      <dl className={split ? 'grid grid-cols-3 sm:grid-cols-7' : 'grid grid-cols-3 sm:grid-cols-6'}>
         {cell('Allowance', num(allowance))}
         {cell('Carried over', plain(carried))}
         {cell('Extra days', plain(extra))}
-        {cell('Used', num(used))}
+        {split ? cell('Used', num(split.used)) : cell('Taken & booked', num(taken))}
+        {split && cell('Booked', num(split.booked))}
         {cell('Requested', num(balance.data.requested ?? 0))}
         {cell('Left', num(left), true)}
       </dl>
