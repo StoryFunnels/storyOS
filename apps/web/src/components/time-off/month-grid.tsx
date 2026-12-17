@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Bar, personColor, toneColor } from './marks';
+import { Bar, leaveColor, personColor, toneColor } from './marks';
 import {
   TODAY,
   eachDay,
@@ -25,15 +25,23 @@ import {
   span,
   without,
   workingDays,
+  leaveOf,
   type Entry,
   type Iso,
   type SwapDay,
+  type Vacation,
 } from './model';
 import { useTimeOff } from './time-off-data';
 
 export const THIS_MONTH = `${TODAY.slice(0, 7)}-01`;
 export const VAC = toneColor('vacation');
 export const SWAP = toneColor('swap');
+/** What a range is called on a bar: "Vacation", "Sick", "Unpaid", or the admin's own name for it; a half day says which half. */
+export function leaveLabel(e: Vacation, custom: { id: string; name: string }[] = [], withHalf = true): string {
+  const l = leaveOf(e);
+  const name = l === 'custom' ? (custom.find((t) => t.id === e.leaveTypeId)?.name ?? 'Leave') : l === 'vacation' ? 'Vacation' : l === 'sick' ? 'Sick' : 'Unpaid';
+  return e.half && withHalf ? `${name} · ${e.half === 'am' ? 'AM' : 'PM'}` : name;
+}
 export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 /** The weekend shade: ink at low strength, so it reads in the light and the dark theme. */
@@ -151,7 +159,7 @@ export function WeekRows({
   dimGroup?: string | null;
   picking?: boolean;
 }) {
-  const { me, people } = useTimeOff();
+  const { me, people, holidayNames, counting } = useTimeOff();
   const mine = entries.filter((e) => e.person === me);
   const tags = swapTags(mine);
   const pointer = useRef<string | null>(null);
@@ -185,6 +193,8 @@ export function WeekRows({
                 !isWeekend(d),
             ),
         );
+        // A public holiday of mine, on a day I work: hatched, named, and never counted (ticket #1433). Absent unless an admin set one.
+        const holiday = counting.weekdays.includes(weekday(d) || 7) ? holidayNames[d] : undefined;
         const m = d.slice(0, 7);
         const odd = Number(d.slice(5, 7)) % 2 === 1;
         const mon = weekday(d) === 1;
@@ -201,7 +211,8 @@ export function WeekRows({
             key={d}
             type="button"
             data-day={d}
-            aria-label={`${fmtDay(d)}${away.length ? `, away: ${away.map((p) => p.name).join(', ')}` : ''}`}
+            title={holiday ? `${holiday} · public holiday, not counted` : undefined}
+            aria-label={`${fmtDay(d)}${holiday ? `, public holiday: ${holiday}` : ''}${away.length ? `, away: ${away.map((p) => p.name).join(', ')}` : ''}`}
             aria-pressed={Boolean(look)}
             onPointerDown={(e) => {
               pointer.current = e.pointerType;
@@ -240,6 +251,17 @@ export function WeekRows({
                 boxShadow: isWeekend(d) ? `inset 0 0 0 999px ${WEEKEND}` : undefined,
               }}
             />
+            {holiday && (
+              <span
+                aria-hidden
+                data-holiday={d}
+                className="pointer-events-none absolute"
+                style={{
+                  top: gap(up), bottom: gap(down), left: gap(left), right: gap(right),
+                  backgroundImage: 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--text-primary) 14%, transparent) 0 2px, transparent 2px 7px)',
+                }}
+              />
+            )}
             {look && <Piece look={look} rowStart={mon} rowEnd={sun} />}
             <span className="relative z-[1] flex items-center gap-1.5 max-lg:gap-0.5">
               <span
@@ -325,7 +347,7 @@ function MarkLayer({ marks, tight }: { marks: WeekMark[]; tight?: boolean }) {
 export function describe(e: Entry, entries: Entry[]): { title: string; sub: string } {
   if (e.kind === 'vacation')
     return {
-      title: 'Vacation',
+      title: leaveLabel(e),
       sub: `${fmtSpan(e.from, e.to)} · ${plural(workingDays(e.from, e.to), 'day')}`,
     };
   return {
@@ -394,7 +416,7 @@ export function SwapTag({ letter }: { letter?: string }) {
 /** One booking (all entries of a group) in words: `title` "Vacation" / "Swap", `detail` its days. */
 export function bookingLabel(list: Entry[]): { title: string; detail: string } {
   const v = list.find((e) => e.kind === 'vacation');
-  if (v?.kind === 'vacation') return { title: 'Vacation', detail: fmtRange(v.from, v.to) };
+  if (v?.kind === 'vacation') return { title: leaveLabel(v), detail: fmtRange(v.from, v.to) };
   return { title: 'Day off', detail: swapWords(list).join('; ') };
 }
 /** What a toast says: "Vacation 14–18 Dec marked", "Day off marked: Fri 4 Dec off, work Sat 5 Dec". */
@@ -426,7 +448,7 @@ function WeekMarks({
   onMark?: (e: Entry) => void;
   dimGroup?: string | null;
 }) {
-  const { me, people } = useTimeOff();
+  const { me, people, leaveTypes } = useTimeOff();
   const col = (d: Iso) => days.indexOf(d) + 1;
   const clip = (from: Iso, to: Iso) => segment(days, from, to, true);
   const mine = entries.filter((e) => e.person === me);
@@ -471,7 +493,12 @@ function WeekMarks({
     if (e.kind === 'vacation') {
       const s = clip(e.from, e.to);
       if (!s) continue;
-      const bar = <Bar color={VAC}>Vacation</Bar>;
+      // A narrow single-day bar keeps its name and carries the half at its end, so "Vacation" is not cut to "Vacatio…".
+      const bar = (
+        <Bar color={leaveColor(leaveOf(e))} end={e.half ? (e.half === 'am' ? 'AM' : 'PM') : undefined}>
+          {leaveLabel(e, leaveTypes, false)}
+        </Bar>
+      );
       marks.push({
         key: e.id,
         start: s.start,
@@ -502,7 +529,7 @@ function WeekMarks({
       const [from, to] = span(e);
       const s = clip(from, to);
       if (!s) continue;
-      const kind = e.kind === 'vacation' ? 'Vacation' : 'Day off';
+      const kind = e.kind === 'vacation' ? leaveLabel(e, leaveTypes) : 'Day off';
       marks.push({
         key: e.id,
         start: s.start,
@@ -639,7 +666,7 @@ export function MarkPopover({
         <span
           aria-hidden
           className="mt-1.5 h-3 w-3 shrink-0 rounded-full"
-          style={{ background: entry.kind === 'vacation' ? VAC : SWAP }}
+          style={{ background: entry.kind === 'vacation' ? leaveColor(leaveOf(entry)) : SWAP }}
         />
         <div className="min-w-0 flex-1">
           <p className="text-title font-semibold text-ink">{d.title}</p>

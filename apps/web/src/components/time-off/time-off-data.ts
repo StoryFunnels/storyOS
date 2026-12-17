@@ -5,16 +5,27 @@
 import { createContext, useCallback, useContext, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import type { TimeOffBookingInput, TimeOffCalendar } from '@storyos/schemas';
+import { TIME_OFF_DEFAULT_DAYS, type TimeOffBookingInput, type TimeOffCalendar, type TimeOffExtraDay, type TimeOffTerms } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
 import type { Commit } from './draft';
-import { type BookingOp, type Entry, type Iso, type Person, diffBookings, inverseOf } from './model';
+import { type BookingOp, type Counting, type Entry, type Iso, type Person, DEFAULT_COUNTING, diffBookings, inverseOf } from './model';
 
 /** Who is looking and who is on the calendar: read by every part of the page through useTimeOff(). */
 export interface TimeOffContextValue {
   me: string;
   people: Person[];
+  /** My own terms (ticket #1433): which days count, my allowance with this year's extra days, and the named leave types. Defaults = today's rule. */
+  counting: Counting;
+  allowance: number;
+  terms: TimeOffTerms | null;
+  extraDays: TimeOffExtraDay[];
+  leaveTypes: { id: string; name: string }[];
+  /** My holidays by day (name), from my terms: drawn hatched on the days, and not counted. Empty = none set. */
+  holidayNames: Record<string, string>;
+  /** True when nothing is set for me: I have exactly the defaults, so the page explains nothing extra. */
+  isDefault: boolean;
 }
+export const DEFAULT_TERMS_CONTEXT: Pick<TimeOffContextValue, 'counting' | 'allowance' | 'terms' | 'extraDays' | 'leaveTypes' | 'holidayNames' | 'isDefault'> = { counting: DEFAULT_COUNTING, allowance: TIME_OFF_DEFAULT_DAYS, terms: null, extraDays: [], leaveTypes: [], holidayNames: {}, isDefault: true };
 export const TimeOffContext = createContext<TimeOffContextValue | null>(null);
 export function useTimeOff(): TimeOffContextValue {
   const ctx = useContext(TimeOffContext);
