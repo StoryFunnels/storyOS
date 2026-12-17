@@ -6,9 +6,9 @@ sidebar:
 ---
 
 **Time off** is a team calendar of who is away. Each member marks their own vacation and days off,
-and everyone sees everyone's. There are no requests and no approvals, and there is no manager: an
-admin marks their own days the same way a member does. It is **off** until an admin of the workspace
-turns it on.
+and everyone sees everyone's. By default there are no requests and no approvals: an admin marks their
+own days the same way a member does. An admin can turn on [approvals](#approvals) so that days wait for a
+person's approver. Time off is **off** until an admin of the workspace turns it on.
 
 Admins and members are on the calendar. **Guests are not**: they see no Time off link, no calendar
 and no Time off database.
@@ -53,6 +53,19 @@ existed can go in too.
 You only ever write your **own** days. Your teammates' days are on the same calendar, and listed under
 yours as "Name · Vacation".
 
+### What your teammates see
+
+Everyone on the calendar sees **who is away and when**. What they can tell about *why*, and about
+your balance, depends on who is looking:
+
+- **You and admins** see everything: the real kind of each day (vacation, sick, unpaid, a named type, a swap)
+  and the balance.
+- **A teammate** sees a vacation as a vacation. Any other kind (sick, unpaid, a named type, a swap) shows to
+  them only as **Away**: the days are on the calendar, the reason is not. A named type's name is never shown.
+- **A teammate never sees your balance**: not your days left, carried over, taken or booked. They do see
+  your public holidays, so they can see when you are off for a national day.
+- An approver sees the days left of the person asking, on the request (see [Approvals](#approvals)).
+
 ### Swaps
 
 A **swap** is a day off that you work back on another day, such as taking Friday off and working the
@@ -86,6 +99,41 @@ Until an admin sets something for you, the rule is:
 
 The panel beside the calendar shows the days you have left, and "+N carried over from" last year when
 that is not zero.
+
+## Approvals
+
+Approvals are **off** until an admin turns them on. With nothing set, time off counts as soon as it is added,
+exactly as above.
+
+**Turn them on:** an admin opens **Time off** in the rail, then the settings icon at the top
+(**Time off settings**, admins only). There are two switches:
+
+- **Bookings need approval**: new and changed time off waits for the person's approver.
+- **Sick leave skips approval** (on by default): sick days are rarely asked for in advance.
+
+**Choose who approves whom:** on the person's **Time off** tab in **Settings → Members**, pick their
+**Approver**. A person with no approver is not asked: their days count as soon as they are added. Admins can
+approve anyone's time off, and **nobody approves their own**.
+
+**What happens:**
+
+1. With approvals on, a new vacation or other leave, or a change to the dates of an approved one, is
+   **pending**. It shows as pending on the calendar, is counted as requested rather than used, and the approver
+   gets an Inbox item and an email. Cancelling never needs approval.
+2. The approver opens **Time off → Requests** (the button appears when there is something to see). **Waiting for
+   you** lists each request with the person's **days left** and who else is off then. They press **Approve**, or
+   **Decline** with an optional note.
+3. The person gets one notification for the decision. A declined request disappears from the calendar; the
+   person sees the approver's note under **My requests**, and can **Dismiss** it or **Request other dates**.
+4. If a request is still waiting after **three working days**, the approver gets one reminder. If the approver
+   has left the workspace, the request stays pending and the admins are asked.
+
+You can add a short note (up to 500 characters) when you ask. The approver sees it on the request; teammates do
+not.
+
+**Turning approvals off** while requests are waiting asks first: it approves all of them, and they count from
+then on. Every decision is a line in the audit log. A person's notes and
+decisions are in their data export and removed when they are erased.
 
 ## Terms: set by an admin, person by person
 
@@ -224,8 +272,17 @@ those records' history. Their name is blanked in the audit-log lines about their
   member or a guest. `GET .../time-off/holiday-presets` lists the built-in presets with their days.
   `GET`, `POST`, `PATCH` and `DELETE .../time-off/leave-types` list, add, rename and delete the named
   leave types (a type with bookings answers 409).
+- **Approvals (REST)**: the workspace switches are `time_off_approvals`, `time_off_sick_exempt` and, when turning
+  approvals off with requests waiting, `approve_pending_count` (409 `time_off_pending_confirm` until it matches),
+  all on `PATCH /api/v1/workspaces/{ws}` (admin). A person's approver is `approver_id` in their terms.
+  `GET .../time-off/requests` returns `{ mine, waiting_for_me }`; `POST .../time-off/requests/{booking}/approve`
+  and `.../decline` take `{ note? }` (your own request answers 403 `time_off_own_request`).
+- **Who sees what (REST)**: on `GET .../time-off`, balances (`carried_over`, `days_left`, `used`, `booked`,
+  `requested`) are present only on your own entry, and on every entry for an admin. A teammate's leave of any
+  kind but vacation reads `kind: "away"`.
 - **MCP**: setting terms and naming leave types has no MCP tool yet. The `time_off` tool lists who is away (by default the next four weeks, with everyone's days
-  left), and marks, changes or removes your own days. An admin turns Time off on or off with
+  left where you may see them), and marks, changes or removes your own days. `time_off_requests` lists your
+  requests and those waiting for you, and approves or declines (approver or admin). An admin turns Time off on or off with
   `update_workspace` and `time_off: true` or `false`. See [MCP tools](/mcp/tools/).
 - The Time off database answers the ordinary database and record routes and MCP read tools
   (`list_databases`, `query_records`) like any database, and refuses every write.
