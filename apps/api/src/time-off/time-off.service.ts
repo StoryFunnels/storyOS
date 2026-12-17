@@ -105,7 +105,12 @@ export class TimeOffService {
       .orderBy(asc(user.name));
   }
 
-  async calendar(workspaceId: string, me: string, q: TimeOffQuery): Promise<TimeOffCalendar> {
+  /**
+   * `viewer.role` decides who sees `used` and `booked` (ticket #1452): the caller's own, and everyone's for an admin. The holidays are
+   * the one thing about a teammate's terms a member reads, and only their dates and names.
+   */
+  async calendar(workspaceId: string, viewer: { userId: string; role: string }, q: TimeOffQuery): Promise<TimeOffCalendar> {
+    const me = viewer.userId;
     const people = await this.people(workspaceId);
     const ids = people.map((p) => p.userId);
     const [rows, balances] = ids.length
@@ -122,9 +127,19 @@ export class TimeOffService {
               ),
             )
             .orderBy(asc(timeOffBookings.startDate)),
-          this.balances(workspaceId, people, q.year),
+          this.balances(workspaceId, people, q.year, q.today ?? new Date().toISOString().slice(0, 10)),
         ])
-      : [[], { carried: new Map<string, number>(), left: new Map<string, number>() }];
+      : [
+          [],
+          {
+            carried: new Map<string, number>(),
+            left: new Map<string, number>(),
+            used: new Map<string, number>(),
+            booked: new Map<string, number>(),
+            holidays: new Map<string, Array<{ date: string; name: string }>>(),
+          },
+        ];
+    const sees = (id: string) => id === me || viewer.role === 'admin';
     return {
       me,
       people: people.map((p) => ({
@@ -133,6 +148,8 @@ export class TimeOffService {
         image: p.image,
         carried_over: balances.carried.get(p.userId) ?? 0,
         days_left: balances.left.get(p.userId) ?? 0,
+        holidays: (balances.holidays.get(p.userId) ?? []).filter((h) => h.date >= q.from && h.date <= q.to),
+        ...(sees(p.userId) ? { used: balances.used.get(p.userId) ?? 0, booked: balances.booked.get(p.userId) ?? 0 } : {}),
       })),
       bookings: rows.map(toBooking),
     };
@@ -173,7 +190,7 @@ export class TimeOffService {
    * a year below zero does not follow the person into the next). The terms are the CURRENT terms for every year, so changing one
    * recomputes the whole history: nothing is snapshotted.
    */
-  private async balances(workspaceId: string, people: Array<{ userId: string; joinedAt: Date }>, year: number) {
+  private async balances(workspaceId: string, people: Array<{ userId: string; joinedAt: Date }>, year: number, today: string) {
     const startOf = new Map(people.map((p) => [p.userId, Math.max(TIME_OFF_FIRST_YEAR, p.joinedAt.getUTCFullYear())]));
     const earliest = Math.min(...startOf.values());
     const [bookings, resolved, extras] = await Promise.all([
@@ -204,6 +221,8 @@ export class TimeOffService {
     }
     // used[user][year] = the days their vacations take in that year.
     const used = new Map<string, Map<number, number>>();
+    // Ticket #1452: of the days in `year`, the ones behind `today` (used) and the rest (booked); the two add up to used[user][year].
+    const behind = new Map<string, number>();
     for (const b of bookings) {
       const mine = terms.get(b.userId)!;
       const from = `${startOf.get(b.userId)}-01-01`;
@@ -213,6 +232,7 @@ export class TimeOffService {
         if (d < from || d > to) continue;
         const n = countedDays(mine.t, mine.holidays, [d], b.half);
         if (n) perYear.set(Number(d.slice(0, 4)), (perYear.get(Number(d.slice(0, 4))) ?? 0) + n);
+        if (n && d < today && Number(d.slice(0, 4)) === year) behind.set(b.userId, (behind.get(b.userId) ?? 0) + n);
       }
       used.set(b.userId, perYear);
     }
@@ -238,7 +258,17 @@ export class TimeOffService {
         left.set(userId, year >= start ? t.allowance_days + extraIn(year, year) - useIn(year, year) : 0);
       }
     }
-    return { carried, left };
+    const usedNow = new Map<string, number>();
+    const booked = new Map<string, number>();
+    const holidays = new Map<string, Array<{ date: string; name: string }>>();
+    for (const [userId, { t }] of terms) {
+      const total = used.get(userId)?.get(year) ?? 0;
+      usedNow.set(userId, behind.get(userId) ?? 0);
+      booked.set(userId, total - (behind.get(userId) ?? 0));
+      // Date and name only: where a day came from (preset or added) is the admin's business, not a teammate's.
+      holidays.set(userId, [...holidaysOf(t).values()].map((h) => ({ date: h.date, name: h.name })).sort((a, b) => (a.date < b.date ? -1 : 1)));
+    }
+    return { carried, left, used: usedNow, booked, holidays };
   }
 
   async create(workspaceId: string, userId: string, input: TimeOffBookingInput): Promise<TimeOffBooking> {

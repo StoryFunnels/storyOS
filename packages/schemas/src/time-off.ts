@@ -108,6 +108,11 @@ export const timeOffQuerySchema = z
     year: z.coerce.number().int().min(2000).max(2100),
     from: isoDate,
     to: isoDate,
+    /**
+     * Ticket #1452 - the viewer's own calendar day, which splits `used` (before it) from `booked` (from it on). Default: the server's
+     * UTC day. A calendar day, not an instant, so no time zone is guessed on the server.
+     */
+    today: isoDate.describe('Your own calendar day (YYYY-MM-DD): days before it are `used`, from it on `booked`. Default: the server UTC day.').optional(),
   })
   .refine((q) => q.from <= q.to && daysBetween(q.from, q.to) <= 1100, {
     message: 'from must be on or before to, and the window at most three years',
@@ -132,6 +137,20 @@ export const timeOffPersonSchema = z.object({
    * does X have left".
    */
   days_left: z.number(),
+  /**
+   * Ticket #1452 - this person's public holidays (their RESOLVED terms: own country, days added and removed, the workspace default behind)
+   * that fall in the requested `from`..`to` window. Dates and names ONLY, for every person to every member: no source, country,
+   * allowance, working weekdays, carry-over or approver comes with them. Always present (an empty list when none).
+   */
+  holidays: z.array(z.object({ date: isoDate, name: z.string() })),
+  /**
+   * Ticket #1452 - the working days of this person's vacations in `year` that are already behind them (before `today`), counted by the
+   * same rule as `days_left` (their working weekdays, no holiday of theirs, a half day 0.5). Present only for the caller themself and
+   * for an admin: a member never gets a teammate's. `used + booked` is exactly what the year's vacations take out of `days_left`.
+   */
+  used: z.number().optional(),
+  /** Ticket #1452 - the same days from `today` on (today included): marked, not taken yet. Present only where `used` is. */
+  booked: z.number().optional(),
 });
 export type TimeOffPerson = z.infer<typeof timeOffPersonSchema>;
 
