@@ -3539,6 +3539,8 @@ export const timeOffTerms = pgTable(
     workingWeekdays: integer('working_weekdays').array(),
     /** null = on (today's rule). */
     carryOver: boolean('carry_over'),
+    /** Ticket #1436: who approves this person's bookings (user id); null = nobody, so bookings are approved at once. */
+    approverId: text('approver_id'),
     /** Single days the admin added to the person's holidays: `[{ date, name? }]`. */
     addedHolidays: jsonb('added_holidays').$type<Array<{ date: string; name?: string }>>(),
     /** Preset days the admin removed from the person's holidays: `['YYYY-MM-DD']`. */
@@ -3578,9 +3580,21 @@ export const timeOffBookings = pgTable(
     leaveTypeId: uuid('leave_type_id').references(() => timeOffLeaveTypes.id, { onDelete: 'restrict' }),
     /** `am` | `pm` on a single-day range that takes half a day; null = the whole day. */
     halfDay: text('half_day'),
+    /** Ticket #1436: `approved` (every booking before approvals, and with approvals off) | `pending` | `declined`. */
+    status: text('status').notNull().default('approved'),
+    /** Who a pending request waits for (null = any admin). Re-pointed when an admin changes the person's approver. */
+    approverId: text('approver_id'),
+    requestedAt: timestamp('requested_at', { withTimezone: true }),
+    decidedBy: text('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionNote: text('decision_note'),
+    /** Set once when the approver was reminded (after 3 working days): the claim that makes the reminder idempotent. */
+    remindedAt: timestamp('reminded_at', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
+    check('time_off_bookings_status_valid', sql`${t.status} IN ('pending', 'approved', 'declined')`),
+    index('time_off_bookings_pending_idx').on(t.workspaceId).where(sql`${t.status} = 'pending'`),
     index('time_off_bookings_workspace_idx').on(t.workspaceId, t.startDate),
     check('time_off_bookings_kind_valid', sql`${t.kind} IN ('vacation', 'swap', 'sick', 'unpaid', 'custom')`),
     check('time_off_bookings_range_valid', sql`${t.endDate} >= ${t.startDate}`),

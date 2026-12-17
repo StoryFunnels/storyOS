@@ -1053,6 +1053,8 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   watch_record: 'write',
   // Time off (ticket #1405): reads the team calendar and writes the caller's own days; write, like watch_record.
   time_off: 'write',
+  // Ticket #1436: lists the caller's requests and decides the ones they are the approver of (or any, for an admin); write, like time_off.
+  time_off_requests: 'write',
   attach_file: 'write',
   delete_attachment: 'write',
   run_button: 'write',
@@ -3174,9 +3176,13 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
             mine: b.user_id === cal.me,
             booking: b.id,
             ...(b.kind === 'swap' ? { kind: 'swap', pairs: b.pairs } : { kind: b.kind, start: b.start, end: b.end, ...(b.half_day ? { half_day: b.half_day } : {}) }),
+            // Ticket #1436: only a booking waiting for an answer carries a status (approved ones look as before).
+            ...(b.status ? { status: b.status, waiting_for: b.approver?.name ?? 'an admin' } : {}),
           })),
           // The server's count (24 a year, carried over, minus marked working days, planned included): quote it, never recount.
           days_left: Object.fromEntries(cal.people.map((p) => [p.name, p.days_left])),
+          // Ticket #1436: days asked for and not yet approved, per person (they are not in days_left).
+          ...(cal.people.some((p) => p.requested) ? { requested: Object.fromEntries(cal.people.filter((p) => p.requested).map((p) => [p.name, p.requested])) } : {}),
           year,
         });
       }
@@ -3192,7 +3198,41 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           ? client.PUT('/api/v1/workspaces/{ws}/time-off/bookings/{booking}', { params: { path: { ...path, booking } }, body } as never)
           : client.POST('/api/v1/workspaces/{ws}/time-off/bookings', { params: { path }, body } as never),
       );
-      return text({ [action === 'change' ? 'changed' : 'marked']: saved });
+      // Ticket #1436: with approvals on, a booking by a person with an approver is a REQUEST: say so, and who it waits for.
+      const waiting = saved['status'] === 'pending' ? { note: `requested, waiting for ${(saved['approver'] as { name?: string } | null)?.name ?? 'an admin'}` } : {};
+      return text({ [action === 'change' ? 'changed' : 'marked']: saved, ...waiting });
+    }),
+  );
+
+  // ============ Time off approvals (ticket #1436) ============
+  // A separate tool from time_off, so its role gate is its own (ticket #1422: a gate is derived from every route a tool's block calls).
+  // Anyone can list their own requests; the API answers 403 unless the caller is the request's approver or an admin (never its owner).
+  reg(
+    'time_off_requests',
+    {
+      title: 'Time off requests',
+      description: 'Time off approvals: requests waiting for you; approve or decline one (its approver, or an admin).',
+      inputSchema: {
+        workspace: z.string(),
+        action: z.enum(['list', 'approve', 'decline']).optional().describe('list (default): waiting_for_me, and mine (pending or declined, with the note).'),
+        booking: z.string().optional().describe('approve/decline: the request id from list.'),
+        note: z.string().max(500).optional().describe('approve/decline: optional note, shown to the person.'),
+      },
+    },
+    handle<{ workspace: string; action?: 'list' | 'approve' | 'decline'; booking?: string; note?: string }>(async ({ workspace, action = 'list', booking, note }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const path = { ws: ws.id };
+      if (action === 'list') return text(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/time-off/requests', { params: { path } } as never)));
+      if (!booking) throw new Error(`${action} needs \`booking\`: the request id from action "list". Nothing was sent.`);
+      const args = { params: { path: { ...path, booking } }, body: note ? { note } : {} } as never;
+      // Two literal routes (not one computed): coverage.test.ts finds the routes a tool reaches by reading these strings.
+      return text(
+        await unwrap<unknown>(
+          action === 'approve'
+            ? client.POST('/api/v1/workspaces/{ws}/time-off/requests/{booking}/approve', args)
+            : client.POST('/api/v1/workspaces/{ws}/time-off/requests/{booking}/decline', args),
+        ),
+      );
     }),
   );
 
@@ -6099,6 +6139,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           .optional()
           .describe('Accent colour for the public portal page, as a 6-digit hex like "#3366ff". Pass null to clear.'),
         time_off: z.boolean().optional().describe('Time off, the team calendar of days away: true turns it on, false off.'),
+        time_off_approvals: z.boolean().optional().describe('Time off: bookings need approval (off by default). People with an approver wait for them; false approves everything still waiting.'),
+        time_off_sick_exempt: z.boolean().optional().describe('Time off approvals: sick leave is exempt (default true); false makes it need approval too.'),
+        approve_pending_count: z.number().int().min(0).optional().describe('With time_off_approvals false: how many waiting requests this approves. Refused with the count until you send it; ask the admin first.'),
       },
     },
     handle<{
@@ -6108,7 +6151,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       portal_logo_url?: string | null;
       portal_accent_color?: string | null;
       time_off?: boolean;
-    }>(async ({ workspace, rename_to, description, portal_logo_url, portal_accent_color, time_off }) => {
+      time_off_approvals?: boolean;
+      time_off_sick_exempt?: boolean;
+      approve_pending_count?: number;
+    }>(async ({ workspace, rename_to, description, portal_logo_url, portal_accent_color, time_off, time_off_approvals, time_off_sick_exempt, approve_pending_count }) => {
       const ws = await resolveWorkspace(client, workspace);
       const body: Record<string, unknown> = {};
       if (rename_to) body.name = rename_to;
@@ -6139,6 +6185,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
        * description above rather than excluded like private_attachments.
        */
       if (time_off !== undefined) body.time_off = time_off;
+      // Ticket #1436: the approvals switch and the sick-leave exemption, the same kind of setup an admin asks an AI for.
+      if (time_off_approvals !== undefined) body.time_off_approvals = time_off_approvals;
+      if (time_off_sick_exempt !== undefined) body.time_off_sick_exempt = time_off_sick_exempt;
+      if (approve_pending_count !== undefined) body.approve_pending_count = approve_pending_count;
       if (portal_logo_url !== undefined || portal_accent_color !== undefined) {
         body.branding = {
           ...(portal_logo_url !== undefined ? { logo_url: portal_logo_url } : {}),

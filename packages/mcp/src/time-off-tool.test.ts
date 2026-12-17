@@ -170,3 +170,91 @@ describe('switching Time off on or off from an AI (ticket #1422)', () => {
     expect(setup().handlers.has('update_workspace')).toBe(false);
   });
 });
+
+/**
+ * Ticket #1436 - approvals. `time_off` says when a booking is a REQUEST ("requested, waiting for Dana") and shows each booking's status
+ * in the list; the approver's queue, approve and decline are the separate `time_off_requests` tool (its own role gate, ticket #1422's
+ * lesson: a tool's gate is derived from every route its block calls). The API is faked and records every request.
+ */
+describe('time off approvals (ticket #1436)', () => {
+  const PENDING = { id: 'b-9', user_id: 'u-anton', kind: 'vacation', start: '2027-01-13', end: '2027-01-15', status: 'pending', approver: { user_id: 'u-dana', name: 'Dana' } };
+  function approvals(opts: { pending?: boolean } = {}) {
+    const calls: Call[] = [];
+    const reply = (method: string) => async (path: string, init: Omit<Call, 'method' | 'path'> = {}) => {
+      calls.push({ method, path, ...init });
+      if (path === '/api/v1/workspaces') return { data: [{ id: 'ws-1', name: 'JCM Developers', slug: 'jcm-developers' }] };
+      if (path.endsWith('/time-off/requests')) return { data: { mine: [PENDING], waiting_for_me: [{ id: 'b-7', name: 'Omar', status: 'pending', as: 'approver' }] } };
+      if (path.endsWith('/approve') || path.endsWith('/decline')) {
+        return { data: { id: init.params?.path?.booking, status: path.endsWith('/approve') ? 'approved' : 'declined', note: (init.body as { note?: string }).note ?? null } };
+      }
+      if (method === 'GET') {
+        return {
+          data: {
+            ...CALENDAR,
+            people: [{ ...CALENDAR.people[0]!, requested: 3 }, ...CALENDAR.people.slice(1)],
+            bookings: [...CALENDAR.bookings, PENDING],
+          },
+        };
+      }
+      return { data: { id: 'b-9', user_id: 'u-anton', ...(init.body as object), ...(opts.pending === false ? {} : { status: 'pending', approver: { user_id: 'u-dana', name: 'Dana' } }) } };
+    };
+    const client = { GET: reply('GET'), POST: reply('POST'), PUT: reply('PUT'), DELETE: reply('DELETE'), PATCH: reply('PATCH') };
+    const handlers = new Map<string, (a: unknown) => Promise<ToolResult>>();
+    registerTools(
+      { registerTool: (n: string, _c: unknown, h: (a: unknown) => Promise<ToolResult>) => handlers.set(n, h) } as unknown as McpServer,
+      { client, baseUrl: '', token: '' } as never,
+      { scope: 'write', allowRunButton: true, role: 'member' },
+    );
+    return { calls, run: (tool: string, args: Record<string, unknown>) => handlers.get(tool)!({ workspace: 'JCM Developers', ...args }), handlers };
+  }
+
+  it('time_off list shows a waiting booking with its status and who it waits for, and the days asked for apart from days_left', async () => {
+    const out = json(await approvals().run('time_off', { from: '2027-01-01', to: '2027-01-31' }));
+    const waiting = out.away.find((a: { booking: string }) => a.booking === 'b-9');
+    expect(waiting).toMatchObject({ status: 'pending', waiting_for: 'Dana' });
+    expect(out.away.find((a: { booking: string }) => a.booking === 'b-1')).not.toHaveProperty('status');
+    expect(out.requested).toEqual({ Anton: 3 });
+    expect(out.days_left.Anton).toBe(21);
+  });
+
+  it('time_off mark and change say it is a request and who it waits for; an approved booking carries no such note', async () => {
+    const a = approvals();
+    expect(json(await a.run('time_off', { action: 'mark', start: '2027-01-13', end: '2027-01-15' })).note).toBe('requested, waiting for Dana');
+    expect(json(await a.run('time_off', { action: 'change', booking: 'b-9', start: '2027-01-14' })).note).toBe('requested, waiting for Dana');
+    expect(json(await approvals({ pending: false }).run('time_off', { action: 'mark', start: '2027-01-13' }))).not.toHaveProperty('note');
+  });
+
+  it('time_off_requests lists the queue, approves and declines with an optional note, through the decision routes', async () => {
+    const { run, calls } = approvals();
+    expect(json(await run('time_off_requests', {})).waiting_for_me).toEqual([expect.objectContaining({ id: 'b-7', as: 'approver' })]);
+    expect(json(await run('time_off_requests', { action: 'approve', booking: 'b-7' }))).toMatchObject({ id: 'b-7', status: 'approved' });
+    expect(json(await run('time_off_requests', { action: 'decline', booking: 'b-7', note: 'Release week' }))).toMatchObject({ status: 'declined', note: 'Release week' });
+    expect(calls.filter((c) => c.path.includes('/time-off/requests')).map((c) => [c.method, c.path, c.params?.path?.booking, c.body])).toEqual([
+      ['GET', '/api/v1/workspaces/{ws}/time-off/requests', undefined, undefined],
+      ['POST', '/api/v1/workspaces/{ws}/time-off/requests/{booking}/approve', 'b-7', {}],
+      ['POST', '/api/v1/workspaces/{ws}/time-off/requests/{booking}/decline', 'b-7', { note: 'Release week' }],
+    ]);
+  });
+
+  it('time_off_requests refuses a decision without a request id before sending anything', async () => {
+    const { run, calls } = approvals();
+    for (const action of ['approve', 'decline']) expect((await run('time_off_requests', { action })).isError, action).toBe(true);
+    expect(calls.filter((c) => c.path.includes('/time-off/requests'))).toEqual([]);
+  });
+
+  it('is a tool of its own with its own gate: members (approvers are members) reach it; a read-only connection does not', () => {
+    expect(TOOL_MIN_ROLE['time_off_requests']).toBe('member');
+    expect(TOOL_MIN_ROLE['time_off']).toBe('member');
+    expect(approvals().handlers.has('time_off_requests')).toBe(true);
+    expect(setup({ scope: 'read' }).handlers.has('time_off_requests')).toBe(false);
+  });
+
+  it('an admin switches approvals and the sick-leave exemption with update_workspace, each sending only its own key', async () => {
+    const { handlers, patches } = setup({ role: 'admin', scope: 'admin' });
+    const update = (args: Record<string, unknown>) => handlers.get('update_workspace')!({ workspace: 'JCM Developers', ...args });
+    expect((await update({ time_off_approvals: true })).isError).toBeFalsy();
+    await update({ time_off_sick_exempt: false });
+    await update({ time_off_approvals: false, approve_pending_count: 3 });
+    expect(patches().map((c) => c.body)).toEqual([{ time_off_approvals: true }, { time_off_sick_exempt: false }, { time_off_approvals: false, approve_pending_count: 3 }]);
+  });
+});

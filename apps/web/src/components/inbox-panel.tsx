@@ -53,7 +53,11 @@ export type NotificationType =
   | 'runner_offline'
   | 'agent_wake_failed'
   | 'agent_budget_warning'
-  | 'agent_budget_paused';
+  | 'agent_budget_paused'
+  // Ticket #1436: Time off approvals, bare (no record); the snippet says who and which days, `ref_id` is the booking.
+  | 'time_off_requested'
+  | 'time_off_decided'
+  | 'time_off_reminder';
 export interface NotificationRow {
   id: string;
   type: NotificationType;

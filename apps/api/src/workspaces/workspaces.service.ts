@@ -1,10 +1,12 @@
 import { HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { normalizeDescription } from '@storyos/schemas';
 import type { WorkspaceBranding } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { memberships, spaces, workspaces } from '../db/schema';
+import { memberships, spaces, timeOffBookings, user, workspaces } from '../db/schema';
+import { recordApprovalsSwitched, recordRequestApproved } from '../time-off/time-off-audit';
+import { codedException } from '../common/coded-exception';
 import { EntitlementsService } from '../billing/entitlements.service';
 import { MembershipEventsService } from '../events/membership-events.service';
 import { WorkspaceEventsService } from '../events/workspace-events.service';
@@ -135,9 +137,24 @@ export class WorkspacesService {
       branding?: WorkspaceBranding;
       /** Time off (ticket #1403) — the team calendar's switch. */
       time_off?: boolean;
+      /** Ticket #1436 - "Bookings need approval" (off by default) and the sick-leave exemption (on by default). */
+      time_off_approvals?: boolean;
+      time_off_sick_exempt?: boolean;
+      /** Ticket #1436 - the number of waiting requests the caller expects turning approvals off to approve. */
+      approve_pending_count?: number;
     },
   ) {
-    const { private_attachments, agents_may_publish_skills, default_agent_model, description, branding, time_off, ...rest } = patch;
+    const { private_attachments, agents_may_publish_skills, default_agent_model, description, branding, time_off, time_off_approvals, time_off_sick_exempt, approve_pending_count, ...rest } = patch;
+    // Ticket #1436 - refuse BEFORE anything is written: turning approvals off approves what is waiting, and only with the count in hand.
+    if (time_off_approvals === false) {
+      const [cur] = await this.db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, id));
+      if ((cur?.settings as Record<string, unknown> | undefined)?.['time_off_approvals'] === true) {
+        const [{ n } = { n: 0 }] = await this.db.select({ n: sql<number>`count(*)::int` }).from(timeOffBookings).where(and(eq(timeOffBookings.workspaceId, id), eq(timeOffBookings.status, 'pending')));
+        if (n > 0 && approve_pending_count !== n) {
+          throw codedException(409, 'time_off_pending_confirm', `${n} pending request${n === 1 ? '' : 's'} will be approved. Send approve_pending_count: ${n} to confirm.`, { pending_count: n });
+        }
+      }
+    }
     const set: { name?: string; settings?: Record<string, unknown>; description?: string | null } = {
       ...rest,
       // #400: normalized here, not in the zod schema — templates and the
@@ -148,7 +165,7 @@ export class WorkspacesService {
     // Same read-modify-write as the integration settings blobs (slack/github/linear
     // services): `settings` is a shared jsonb bag, so a flag write must merge over
     // the current value rather than clobber it.
-    if (private_attachments !== undefined || agents_may_publish_skills !== undefined || default_agent_model !== undefined || branding !== undefined || time_off !== undefined) {
+    if (private_attachments !== undefined || agents_may_publish_skills !== undefined || default_agent_model !== undefined || branding !== undefined || time_off !== undefined || time_off_approvals !== undefined || time_off_sick_exempt !== undefined) {
       const current = await this.db.query.workspaces.findFirst({ where: eq(workspaces.id, id) });
       const currentSettings = (current?.settings as Record<string, unknown>) ?? {};
       const kept = { ...currentSettings };
@@ -159,6 +176,8 @@ export class WorkspacesService {
         ...(private_attachments !== undefined ? { private_attachments } : {}),
         ...(agents_may_publish_skills !== undefined ? { agents_may_publish_skills } : {}),
         ...(time_off !== undefined ? { time_off } : {}),
+        ...(time_off_approvals !== undefined ? { time_off_approvals } : {}),
+        ...(time_off_sick_exempt !== undefined ? { time_off_sick_exempt } : {}),
         // #539 — a SUB-merge, not a replace: patching just `accent_color`
         // must not clear an already-set `logo_url`, the same "field omitted =
         // untouched" rule the outer patch itself follows.
@@ -167,15 +186,60 @@ export class WorkspacesService {
           : {}),
       };
     }
+    // Ticket #1436 - what the two approval switches did, for the audit event (only a CHANGE is recorded).
+    const was = ((await this.db.query.workspaces.findFirst({ where: eq(workspaces.id, id), columns: { settings: true } }))?.settings ?? {}) as Record<string, unknown>;
     const [ws] = await this.db
       .update(workspaces)
       .set(set)
       .where(eq(workspaces.id, id))
       .returning();
+    await this.afterApprovalSwitches(id, was, { time_off_approvals, time_off_sick_exempt });
     // Ticket #1421 — after the write: the Time off projection reads the switch back, so it must already be stored.
     if (time_off !== undefined) this.workspaceEvents.emit({ type: 'time_off_switched', workspaceId: id });
     // Only an admin reaches PATCH (`@MinRole('admin')`), so the answer is the admin view: the same shape GET gives that admin.
     return workspaceView(ws!, 'admin');
+  }
+
+  /**
+   * Ticket #1436 - turning "Bookings need approval" OFF approves every request still waiting (decided by nobody: `decided_by` null),
+   * so off is exactly today's behaviour and nothing is left pending where no one can see it; the Time off database follows through the
+   * switch event. Either switch, when it really changed, is one audit event.
+   */
+  private async afterApprovalSwitches(
+    workspaceId: string,
+    was: Record<string, unknown>,
+    now: { time_off_approvals?: boolean; time_off_sick_exempt?: boolean },
+  ) {
+    const approvalsWas = was['time_off_approvals'] === true;
+    const sickWas = was['time_off_sick_exempt'] !== false;
+    const approvals = now.time_off_approvals !== undefined && now.time_off_approvals !== approvalsWas ? now.time_off_approvals : undefined;
+    const sick = now.time_off_sick_exempt !== undefined && now.time_off_sick_exempt !== sickWas ? now.time_off_sick_exempt : undefined;
+    if (approvals === undefined && sick === undefined) return;
+    let approvedPending = 0;
+    if (approvals === false) {
+      const waiting = await this.db
+        .select({ id: timeOffBookings.id, userId: timeOffBookings.userId, kind: timeOffBookings.kind, name: user.name })
+        .from(timeOffBookings)
+        .innerJoin(user, eq(user.id, timeOffBookings.userId))
+        .where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.status, 'pending')));
+      const done = await this.db
+        .update(timeOffBookings)
+        .set({ status: 'approved', approverId: null, requestedAt: null, remindedAt: null, decidedBy: null, decidedAt: null, decisionNote: null })
+        .where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.status, 'pending')))
+        .returning({ id: timeOffBookings.id });
+      const ids = new Set(done.map((d) => d.id));
+      // One audit event PER request approved by the switch (the actor is the admin who flipped it), never a lone summary.
+      for (const w of waiting.filter((x) => ids.has(x.id))) {
+        await recordRequestApproved(this.db, { workspaceId, object: { kind: 'person', id: w.userId, name: w.name }, extra: { booking: { id: w.id, kind: w.kind }, note: null, auto: true } });
+      }
+      approvedPending = done.length;
+    }
+    await recordApprovalsSwitched(this.db, {
+      workspaceId,
+      object: { kind: 'workspace', id: workspaceId, name: 'Time off approvals' },
+      extra: { ...(approvals !== undefined ? { approvals, approved_pending: approvedPending } : {}), ...(sick !== undefined ? { sick_exempt: sick } : {}) },
+    });
+    this.workspaceEvents.emit({ type: 'time_off_switched', workspaceId });
   }
 
   /** #1180 — the workspace's default model for agents on a Runner, or null (= pass nothing: the customer's own tool default). */

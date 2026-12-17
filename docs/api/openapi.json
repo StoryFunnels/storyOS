@@ -13920,6 +13920,107 @@
         "x-min-role": "member"
       }
     },
+    "/api/v1/workspaces/{ws}/time-off/requests": {
+      "get": {
+        "operationId": "TimeOffController_requests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My pending and declined bookings (a declined one carries the approver’s note) and the pending requests I can decide",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/requests/{booking}/approve": {
+      "post": {
+        "operationId": "TimeOffController_approve",
+        "parameters": [
+          {
+            "name": "booking",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve a pending request (its approver, or an admin; never its owner). The days then count.",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/requests/{booking}/decline": {
+      "post": {
+        "operationId": "TimeOffController_decline",
+        "parameters": [
+          {
+            "name": "booking",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeOffDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Decline a pending request with an optional note (its approver, or an admin; never its owner). It leaves the calendar; its owner reads the note.",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
     "/api/v1/workspaces/{ws}/time-off/holiday-presets": {
       "get": {
         "operationId": "TimeOffController_presets",
@@ -15015,6 +15116,17 @@
           },
           "time_off": {
             "type": "boolean"
+          },
+          "time_off_approvals": {
+            "type": "boolean"
+          },
+          "time_off_sick_exempt": {
+            "type": "boolean"
+          },
+          "approve_pending_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           },
           "description": {
             "type": "string",
@@ -25361,6 +25473,15 @@
           "kind"
         ]
       },
+      "TimeOffDecisionDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
       "TimeOffTermsPatchDto": {
         "type": "object",
         "properties": {
@@ -25393,6 +25514,11 @@
           },
           "carry_over": {
             "type": "boolean",
+            "nullable": true
+          },
+          "approver_id": {
+            "type": "string",
+            "minLength": 1,
             "nullable": true
           },
           "added_holidays": {

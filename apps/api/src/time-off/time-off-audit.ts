@@ -13,6 +13,10 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
  *   time_off.leave_type_created / time_off.leave_type_renamed / time_off.leave_type_deleted - an admin-named leave type
  *   time_off.default_terms_changed / time_off.default_terms_reset - an admin changed the WORKSPACE default terms (object kind 'workspace')
  *   time_off.extra_days_added / time_off.extra_days_removed - an admin gave or took one-off days for a person (`year`, `days`, `note`)
+ *   time_off.request_approved / time_off.request_declined (ticket #1436) - a decision on a booking; the object is the person it is for, the
+ *     actor is who decided; `booking` (id, kind - never the days) and `note`. An `auto` flag marks the approval made by switching approvals off.
+ *   time_off.approvals_switched (ticket #1436) - an admin turned "Bookings need approval" on or off (`on`, `approved_pending` = how many waiting
+ *     requests were approved by turning it off)
  * The object is the person (or the leave type) with its id and name. The audit log is admin-only, so naming the person and the values
  * (their allowance, the days added or removed) is fine; no booking and no day away is ever in a payload.
  */
@@ -25,7 +29,10 @@ type TimeOffAuditType =
   | 'time_off.default_terms_changed'
   | 'time_off.default_terms_reset'
   | 'time_off.extra_days_added'
-  | 'time_off.extra_days_removed';
+  | 'time_off.extra_days_removed'
+  | 'time_off.request_approved'
+  | 'time_off.request_declined'
+  | 'time_off.approvals_switched';
 
 interface Event {
   workspaceId: string;
@@ -57,3 +64,6 @@ export const recordDefaultTermsChanged = (db: Db | Tx, e: Event) => write(db, { 
 export const recordDefaultTermsReset = (db: Db | Tx, e: Event) => write(db, { type: 'time_off.default_terms_reset', ...e });
 export const recordExtraDaysAdded = (db: Db | Tx, e: Event) => write(db, { type: 'time_off.extra_days_added', ...e });
 export const recordExtraDaysRemoved = (db: Db | Tx, e: Event) => write(db, { type: 'time_off.extra_days_removed', ...e });
+export const recordRequestApproved = (db: Db | Tx, e: Event) => write(db, { type: 'time_off.request_approved', ...e });
+export const recordRequestDeclined = (db: Db | Tx, e: Event) => write(db, { type: 'time_off.request_declined', ...e });
+export const recordApprovalsSwitched = (db: Db | Tx, e: Event) => write(db, { type: 'time_off.approvals_switched', ...e });

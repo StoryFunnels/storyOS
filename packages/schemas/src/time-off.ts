@@ -86,6 +86,18 @@ export const timeOffBookingInputSchema = z
   });
 export type TimeOffBookingInput = z.infer<typeof timeOffBookingInputSchema>;
 
+/**
+ * Ticket #1436 - approvals. Present ONLY when a booking is not simply approved (so, with approvals off, a booking looks exactly as
+ * before): `status` 'pending' (waiting for its approver; shown as Pending, counted as requested, not used) or 'declined' (only ever
+ * returned to its owner). `approver` is who it waits for; null = no one in particular, any admin can decide.
+ */
+export const timeOffStatusSchema = z.enum(['pending', 'approved', 'declined']);
+export type TimeOffStatus = z.infer<typeof timeOffStatusSchema>;
+const approvalFields = {
+  status: timeOffStatusSchema.optional(),
+  approver: z.object({ user_id: z.string(), name: z.string() }).nullable().optional(),
+};
+
 export const timeOffBookingSchema = z.discriminatedUnion('kind', [
   z.object({
     id: z.uuid(),
@@ -97,8 +109,9 @@ export const timeOffBookingSchema = z.discriminatedUnion('kind', [
     half_day: timeOffHalfDaySchema.optional(),
     /** Present only on a `custom` leave. */
     leave_type_id: z.uuid().optional(),
+    ...approvalFields,
   }),
-  z.object({ id: z.uuid(), user_id: z.string(), kind: z.literal('swap'), pairs: z.array(timeOffSwapPairSchema) }),
+  z.object({ id: z.uuid(), user_id: z.string(), kind: z.literal('swap'), pairs: z.array(timeOffSwapPairSchema), ...approvalFields }),
 ]);
 export type TimeOffBooking = z.infer<typeof timeOffBookingSchema>;
 
@@ -132,6 +145,8 @@ export const timeOffPersonSchema = z.object({
    * does X have left".
    */
   days_left: z.number(),
+  /** Ticket #1436: working days of vacations waiting for approval in `year` (requested, not used: they are not in days_left). Present only when above 0. */
+  requested: z.number().optional(),
 });
 export type TimeOffPerson = z.infer<typeof timeOffPersonSchema>;
 
@@ -183,6 +198,8 @@ export const timeOffTermsPatchSchema = z
       .optional(),
     working_weekdays: z.array(timeOffWeekdaySchema).min(1).max(7).nullable().optional(),
     carry_over: z.boolean().nullable().optional(),
+    /** Ticket #1436: who approves this person's bookings (an active admin or member, never the person). null = nobody: auto-approved. Per person only. */
+    approver_id: z.string().min(1).nullable().optional(),
     added_holidays: z.array(timeOffAddedHolidaySchema).max(100).optional(),
     removed_holidays: z.array(isoDate).max(100).optional(),
   })
@@ -204,6 +221,8 @@ export const timeOffTermsSchema = z.object({
   allowance_days: z.number(),
   working_weekdays: z.array(timeOffWeekdaySchema),
   carry_over: z.boolean(),
+  /** Ticket #1436: the person's approver, or null (always null on the workspace default: an approver is per person). */
+  approver_id: z.string().nullable(),
   added_holidays: z.array(timeOffAddedHolidaySchema),
   removed_holidays: z.array(isoDate),
   /** The years the country's preset holds days for (`null` with no country): outside them the preset contributes no holiday. */
@@ -300,3 +319,39 @@ export const timeOffExtraDaySchema = z.object({
   created_at: z.string(),
 });
 export type TimeOffExtraDay = z.infer<typeof timeOffExtraDaySchema>;
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Ticket #1436 - approvals. Off by default (workspace setting `time_off_approvals`, PATCH /workspaces/{ws}). With it on, a new or changed
+// booking of a person who HAS an approver is pending until the approver (or any admin, never the person) decides. Sick leave is exempt
+// unless `time_off_sick_exempt` is turned off. Cancelling never needs approval.
+// ---------------------------------------------------------------------------------------------------------------------------------
+export const TIME_OFF_REMINDER_WORKING_DAYS = 3;
+export const timeOffDecisionInputSchema = z.object({ note: z.string().trim().max(500).optional() });
+export type TimeOffDecisionInput = z.infer<typeof timeOffDecisionInputSchema>;
+
+export const timeOffRequestSchema = z.object({
+  id: z.uuid(),
+  user_id: z.string(),
+  name: z.string(),
+  kind: z.enum(TIME_OFF_KINDS),
+  start: isoDate,
+  end: isoDate,
+  pairs: z.array(timeOffSwapPairSchema).optional(),
+  half_day: timeOffHalfDaySchema.optional(),
+  leave_type_id: z.uuid().optional(),
+  status: timeOffStatusSchema,
+  approver: z.object({ user_id: z.string(), name: z.string() }).nullable(),
+  requested_at: z.string().nullable(),
+  decided_by: z.object({ user_id: z.string().nullable(), name: z.string().nullable() }).nullable(),
+  decided_at: z.string().nullable(),
+  /** The approver's note on a decision, if any. */
+  note: z.string().nullable(),
+});
+export type TimeOffRequest = z.infer<typeof timeOffRequestSchema>;
+
+/** GET …/time-off/requests: `mine` = my bookings that are pending or declined; `waiting_for_me` = pending ones I can decide (I am the approver, or an admin), never my own. */
+export const timeOffRequestsSchema = z.object({
+  mine: z.array(timeOffRequestSchema),
+  waiting_for_me: z.array(timeOffRequestSchema.extend({ as: z.enum(['approver', 'admin']) })),
+});
+export type TimeOffRequests = z.infer<typeof timeOffRequestsSchema>;

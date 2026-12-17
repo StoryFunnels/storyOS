@@ -48,6 +48,7 @@ const SAMPLES: Record<EmailKind, () => { html: string }> = {
     const d = digest();
     return renderEmail({ kind: 'my-work-digest', to: 'a@b.c', subject: d.subject, html: d.html, text: d.text, unsubscribeUrl: 'https://api.test/u' });
   },
+  'time-off-request': () => renderEmail({ kind: 'time-off-request', to: 'a@b.c', stage: 'requested', personName: 'Omar', days: '2027-01-13 - 2027-01-15', workspaceName: 'Acme', url: 'https://x/t' }),
   invite: () => renderEmail({ kind: 'invite', to: 'a@b.c', role: 'member', acceptUrl: 'https://x/i', workspaceName: 'Acme' }),
   mention: () => renderEmail({ kind: 'mention', to: 'a@b.c', actorName: 'Ada', recordTitle: 'R', excerpt: 'e', url: 'https://x/r' }),
   'record-changed': () => renderEmail({ kind: 'record-changed', to: 'a@b.c', actorName: 'Ada', recordTitle: 'R', summary: 's', url: 'https://x/r' }),
