@@ -3142,6 +3142,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         end: z.string().optional().describe('Vacation: last day (default start).'),
         pairs: z.array(z.object({ off: z.string(), work: z.string() })).optional().describe('Swap: day off + day worked instead.'),
         booking: z.string().optional().describe('change/remove: id from list.'),
+        request_note: z.string().max(500).optional().describe('mark/change: a word to your approver with the request (shown to them).'),
       },
     },
     handle<{
@@ -3153,7 +3154,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       end?: string;
       pairs?: Array<{ off: string; work: string }>;
       booking?: string;
-    }>(async ({ workspace, action = 'list', from, to, start, end, pairs, booking }) => {
+      request_note?: string;
+    }>(async ({ workspace, action = 'list', from, to, start, end, pairs, booking, request_note }) => {
       const bad = Object.entries({ from, to, start, end }).find(([, d]) => d !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(d));
       if (bad) throw new Error(`\`${bad[0]}\` must be a date as YYYY-MM-DD, got "${bad[1]}". Nothing was read or written.`);
       if (pairs && (start || end)) throw new Error('Give either `start`/`end` (a vacation) or `pairs` (a swap), not both. Nothing was written.');
@@ -3177,8 +3179,11 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
             booking: b.id,
             ...(b.kind === 'swap' ? { kind: 'swap', pairs: b.pairs } : { kind: b.kind, start: b.start, end: b.end, ...(b.half_day ? { half_day: b.half_day } : {}) }),
             // Ticket #1436: only a booking waiting for an answer carries a status (approved ones look as before).
-            ...(b.status ? { status: b.status, waiting_for: b.approver?.name ?? 'an admin' } : {}),
+            ...(b.status ? { status: b.status, ...(b.user_id === cal.me ? { waiting_for: b.approver?.name ?? 'an admin' } : {}) } : {}),
+            ...(b.request_note ? { request_note: b.request_note } : {}),
           })),
+          // Ticket #1436: about YOU only - your new bookings wait for this approver (never anyone else's).
+          ...(cal.requires_approval ? { requires_approval: true, approver_name: cal.approver_name } : {}),
           // The server's count (24 a year, carried over, minus marked working days, planned included): quote it, never recount.
           days_left: Object.fromEntries(cal.people.map((p) => [p.name, p.days_left])),
           // Ticket #1436: days asked for and not yet approved, per person (they are not in days_left).
@@ -3192,7 +3197,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         return text({ removed: booking });
       }
       if (!pairs && !start) throw new Error(`${action} needs \`start\` (and \`end\`) for a vacation, or \`pairs\` for a swap. Nothing was written.`);
-      const body = pairs ? { kind: 'swap', pairs } : { kind: 'vacation', start, end: end ?? start };
+      const body = { ...(pairs ? { kind: 'swap', pairs } : { kind: 'vacation', start, end: end ?? start }), ...(request_note ? { request_note } : {}) };
       const saved = await unwrap<Record<string, unknown>>(
         action === 'change'
           ? client.PUT('/api/v1/workspaces/{ws}/time-off/bookings/{booking}', { params: { path: { ...path, booking } }, body } as never)

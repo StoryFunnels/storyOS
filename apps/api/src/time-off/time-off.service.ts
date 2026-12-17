@@ -60,16 +60,21 @@ function toRow(input: TimeOffBookingInput) {
   return { kind: 'swap', startDate: days[0]!, endDate: days.at(-1)!, pairs, leaveTypeId: null, halfDay: null };
 }
 
-/** Ticket #1436: a booking shows `status` and `approver` only when it is not simply approved, so with approvals off it is unchanged. */
-function toBooking(row: BookingRow, approverName?: Map<string, string>): TimeOffBooking {
+/**
+ * Ticket #1436: a booking shows `status` only when it is not simply approved, so with approvals off it is unchanged. Its `approver` and
+ * `request_note` are shown ONLY to its owner (`viewerId`): a teammate sees a pending booking as pending and nothing about who decides it or why.
+ */
+function toBooking(row: BookingRow, viewerId: string, approverName?: Map<string, string>): TimeOffBooking {
+  const own = row.userId === viewerId;
   const approval =
     row.status === 'approved'
       ? {}
       : {
           status: row.status as TimeOffStatus,
-          approver: row.approverId && approverName?.has(row.approverId) ? { user_id: row.approverId, name: approverName.get(row.approverId)! } : null,
+          ...(own ? { approver: row.approverId && approverName?.has(row.approverId) ? { user_id: row.approverId, name: approverName.get(row.approverId)! } : null } : {}),
         };
-  if (row.kind === 'swap') return { id: row.id, user_id: row.userId, kind: 'swap', pairs: row.pairs ?? [], ...approval };
+  const note = own && row.requestNote ? { request_note: row.requestNote } : {};
+  if (row.kind === 'swap') return { id: row.id, user_id: row.userId, kind: 'swap', pairs: row.pairs ?? [], ...approval, ...note };
   return {
     id: row.id,
     user_id: row.userId,
@@ -79,6 +84,7 @@ function toBooking(row: BookingRow, approverName?: Map<string, string>): TimeOff
     ...(row.halfDay ? { half_day: row.halfDay as 'am' | 'pm' } : {}),
     ...(row.leaveTypeId ? { leave_type_id: row.leaveTypeId } : {}),
     ...approval,
+    ...note,
   };
 }
 
@@ -171,8 +177,13 @@ export class TimeOffService {
         ])
       : [[], { carried: new Map<string, number>(), left: new Map<string, number>(), requested: new Map<string, number>() }];
     const names = new Map(people.map((p) => [p.userId, p.name]));
+    // Ticket #1436: what the CALLER is told about their OWN approver - never anyone else's.
+    const settings = await this.approvalSettings(workspaceId);
+    const myApprover = settings.on ? ((await storedTermsOf(this.db, workspaceId, [me])).get(me)?.approverId ?? null) : null;
     return {
       me,
+      requires_approval: myApprover !== null,
+      approver_name: myApprover ? (names.get(myApprover) ?? null) : null,
       people: people.map((p) => ({
         user_id: p.userId,
         name: p.name,
@@ -181,7 +192,7 @@ export class TimeOffService {
         days_left: balances.left.get(p.userId) ?? 0,
         ...(balances.requested.get(p.userId) ? { requested: balances.requested.get(p.userId)! } : {}),
       })),
-      bookings: rows.map((r) => toBooking(r, names)),
+      bookings: rows.map((r) => toBooking(r, me, names)),
     };
   }
 
@@ -303,13 +314,13 @@ export class TimeOffService {
       await this.assertLeaveType(tx, workspaceId, input);
       const [created] = await tx
         .insert(timeOffBookings)
-        .values({ workspaceId, userId, ...toRow(input), ...this.requestColumns(ask) })
+        .values({ workspaceId, userId, ...toRow(input), requestNote: input.request_note?.trim() || null, ...this.requestColumns(ask) })
         .returning();
       return created!;
     });
     this.projection.dispatch(workspaceId);
     if (ask.pending) await this.announce(workspaceId, row, ask.recipients);
-    return toBooking(row, await this.namesOf(row));
+    return toBooking(row, userId, await this.namesOf(row));
   }
 
   /** The columns of a booking that is (re-)requested, or approved at once. */
@@ -351,19 +362,25 @@ export class TimeOffService {
         before.leaveTypeId === next.leaveTypeId &&
         before.halfDay === next.halfDay;
       // Same days, and not declined: nothing to decide again.
-      if (same && before.status !== 'declined') return { row: before, announce: false };
+      const requestNote = input.request_note?.trim() || null;
+      if (same && before.status !== 'declined') {
+        // Nothing to decide again; a changed note is still saved.
+        if (before.requestNote === requestNote) return { row: before, announce: false };
+        const [noted] = await tx.update(timeOffBookings).set({ requestNote, updatedAt: new Date() }).where(eq(timeOffBookings.id, id)).returning();
+        return { row: noted!, announce: false };
+      }
       const stillWaiting = before.status === 'pending' && ask.pending;
       const columns = stillWaiting ? { status: 'pending', approverId: ask.approverId } : this.requestColumns(ask);
       const [updated] = await tx
         .update(timeOffBookings)
-        .set({ ...next, ...columns, updatedAt: new Date() })
+        .set({ ...next, requestNote, ...columns, updatedAt: new Date() })
         .where(eq(timeOffBookings.id, id))
         .returning();
       return { row: updated!, announce: ask.pending && !stillWaiting };
     });
     this.projection.dispatch(workspaceId);
     if (announce) await this.announce(workspaceId, row, ask.recipients);
-    return toBooking(row, await this.namesOf(row));
+    return toBooking(row, userId, await this.namesOf(row));
   }
 
   async remove(workspaceId: string, userId: string, id: string): Promise<void> {
@@ -443,6 +460,7 @@ export class TimeOffService {
       ...(r.leaveTypeId ? { leave_type_id: r.leaveTypeId } : {}),
       status: r.status as TimeOffStatus,
       approver: r.approverId ? { user_id: r.approverId, name: names.get(r.approverId) ?? '' } : null,
+      request_note: r.requestNote,
       requested_at: r.requestedAt?.toISOString() ?? null,
       decided_by: r.decidedAt ? { user_id: r.decidedBy, name: r.decidedBy ? (names.get(r.decidedBy) ?? null) : null } : null,
       decided_at: r.decidedAt?.toISOString() ?? null,
@@ -499,7 +517,7 @@ export class TimeOffService {
         .where(and(eq(timeOffBookings.id, id), eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.status, 'pending')))
         .returning();
       if (!updated) throw codedException(409, 'time_off_not_pending', 'This request has already been decided or changed', { booking_id: id });
-      const event = { workspaceId, object: { kind: 'person' as const, id: pre.userId, name: person?.name ?? '' }, extra: { booking: { id, kind: pre.kind }, note: text } };
+      const event = { workspaceId, object: { kind: 'person' as const, id: pre.userId, name: person?.name ?? '' }, extra: { booking: { id, kind: pre.kind }, note: text, request_note: pre.requestNote } };
       await (decision === 'approved' ? recordRequestApproved(tx, event) : recordRequestDeclined(tx, event));
       return updated;
     });

@@ -8758,6 +8758,7 @@ export interface components {
             leave_type_id?: string;
             /** @enum {string} */
             half_day?: "am" | "pm";
+            request_note?: string;
         };
         TimeOffDecisionDto: {
             note?: string;

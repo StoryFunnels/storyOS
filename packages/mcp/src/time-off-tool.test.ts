@@ -15,6 +15,8 @@ type ToolResult = { content: Array<{ text: string }>; isError?: boolean };
 
 const CALENDAR = {
   me: 'u-anton',
+  requires_approval: false,
+  approver_name: null,
   people: [
     { user_id: 'u-anton', name: 'Anton', image: null, carried_over: 0, days_left: 21 },
     { user_id: 'u-ilya', name: 'Ilya', image: null, carried_over: 0, days_left: 23 },
@@ -192,7 +194,10 @@ describe('time off approvals (ticket #1436)', () => {
           data: {
             ...CALENDAR,
             people: [{ ...CALENDAR.people[0]!, requested: 3 }, ...CALENDAR.people.slice(1)],
-            bookings: [...CALENDAR.bookings, PENDING],
+            requires_approval: true,
+            approver_name: 'Dana',
+            // Someone else's pending booking: the API sends it without an approver, and the list must not invent one.
+            bookings: [...CALENDAR.bookings, { ...PENDING, request_note: 'Wedding' }, { id: 'b-8', user_id: 'u-ilya', kind: 'vacation', start: '2027-02-01', end: '2027-02-02', status: 'pending' }],
           },
         };
       }
@@ -213,6 +218,11 @@ describe('time off approvals (ticket #1436)', () => {
     const waiting = out.away.find((a: { booking: string }) => a.booking === 'b-9');
     expect(waiting).toMatchObject({ status: 'pending', waiting_for: 'Dana' });
     expect(out.away.find((a: { booking: string }) => a.booking === 'b-1')).not.toHaveProperty('status');
+    expect(waiting).toMatchObject({ request_note: 'Wedding' });
+    const theirs = out.away.find((a: { booking: string }) => a.booking === 'b-8');
+    expect(theirs).toMatchObject({ status: 'pending', mine: false });
+    expect(theirs, 'a teammate\'s request never says who decides it').not.toHaveProperty('waiting_for');
+    expect(out).toMatchObject({ requires_approval: true, approver_name: 'Dana' });
     expect(out.requested).toEqual({ Anton: 3 });
     expect(out.days_left.Anton).toBe(21);
   });
@@ -222,6 +232,12 @@ describe('time off approvals (ticket #1436)', () => {
     expect(json(await a.run('time_off', { action: 'mark', start: '2027-01-13', end: '2027-01-15' })).note).toBe('requested, waiting for Dana');
     expect(json(await a.run('time_off', { action: 'change', booking: 'b-9', start: '2027-01-14' })).note).toBe('requested, waiting for Dana');
     expect(json(await approvals({ pending: false }).run('time_off', { action: 'mark', start: '2027-01-13' }))).not.toHaveProperty('note');
+    const withNote = approvals();
+    await withNote.run('time_off', { action: 'mark', start: '2027-01-13', request_note: 'Wedding' });
+    await withNote.run('time_off', { action: 'mark', start: '2027-01-20' });
+    const posts = withNote.calls.filter((c) => c.method === 'POST').map((c) => c.body as Record<string, unknown>);
+    expect(posts[0]).toMatchObject({ kind: 'vacation', request_note: 'Wedding' });
+    expect(posts[1], 'no note sent when none given').not.toHaveProperty('request_note');
   });
 
   it('time_off_requests lists the queue, approves and declines with an optional note, through the decision routes', async () => {

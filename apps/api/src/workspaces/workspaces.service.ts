@@ -218,7 +218,7 @@ export class WorkspacesService {
     let approvedPending = 0;
     if (approvals === false) {
       const waiting = await this.db
-        .select({ id: timeOffBookings.id, userId: timeOffBookings.userId, kind: timeOffBookings.kind, name: user.name })
+        .select({ id: timeOffBookings.id, userId: timeOffBookings.userId, kind: timeOffBookings.kind, requestNote: timeOffBookings.requestNote, name: user.name })
         .from(timeOffBookings)
         .innerJoin(user, eq(user.id, timeOffBookings.userId))
         .where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.status, 'pending')));
@@ -230,7 +230,7 @@ export class WorkspacesService {
       const ids = new Set(done.map((d) => d.id));
       // One audit event PER request approved by the switch (the actor is the admin who flipped it), never a lone summary.
       for (const w of waiting.filter((x) => ids.has(x.id))) {
-        await recordRequestApproved(this.db, { workspaceId, object: { kind: 'person', id: w.userId, name: w.name }, extra: { booking: { id: w.id, kind: w.kind }, note: null, auto: true } });
+        await recordRequestApproved(this.db, { workspaceId, object: { kind: 'person', id: w.userId, name: w.name }, extra: { booking: { id: w.id, kind: w.kind }, note: null, request_note: w.requestNote, auto: true } });
       }
       approvedPending = done.length;
     }

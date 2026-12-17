@@ -3588,6 +3588,8 @@ export const timeOffBookings = pgTable(
     decidedBy: text('decided_by'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     decisionNote: text('decision_note'),
+    /** What the person wrote with the request (ticket #1436, at most 500 characters). */
+    requestNote: text('request_note'),
     /** Set once when the approver was reminded (after 3 working days): the claim that makes the reminder idempotent. */
     remindedAt: timestamp('reminded_at', { withTimezone: true }),
     ...timestamps,

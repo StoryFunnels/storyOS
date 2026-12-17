@@ -59,6 +59,8 @@ export const timeOffBookingInputSchema = z
     leave_type_id: z.uuid().optional(),
     /** A single-day booking that takes only the morning or the afternoon: counts 0.5 (a vacation) or nothing (the other kinds). */
     half_day: timeOffHalfDaySchema.optional(),
+    /** Ticket #1436: a word to the approver with the request (at most 500 characters). Kept on the booking; only its owner, the approver and admins read it. */
+    request_note: z.string().trim().max(500).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.kind !== 'swap') {
@@ -95,7 +97,10 @@ export const timeOffStatusSchema = z.enum(['pending', 'approved', 'declined']);
 export type TimeOffStatus = z.infer<typeof timeOffStatusSchema>;
 const approvalFields = {
   status: timeOffStatusSchema.optional(),
+  /** Only on the CALLER's own booking: another person's approver is never shown to anyone on the calendar (admins and approvers read it on /requests). */
   approver: z.object({ user_id: z.string(), name: z.string() }).nullable().optional(),
+  /** Only on the caller's own booking, and only when they sent one. */
+  request_note: z.string().optional(),
 };
 
 export const timeOffBookingSchema = z.discriminatedUnion('kind', [
@@ -153,6 +158,13 @@ export type TimeOffPerson = z.infer<typeof timeOffPersonSchema>;
 export const timeOffCalendarSchema = z.object({
   /** The caller's user id. */
   me: z.string(),
+  /**
+   * Ticket #1436 - about the CALLER only: does a new or changed vacation of theirs wait for an approver (approvals are on AND they have one)?
+   * `approver_name` is that approver's name, null when there is none, when approvals are off, or when the approver has since left
+   * (admins decide then). Never anyone else's approver.
+   */
+  requires_approval: z.boolean(),
+  approver_name: z.string().nullable(),
   /** Every member and admin of the workspace (no guests), the caller included. */
   people: z.array(timeOffPersonSchema),
   /** Bookings of those people that touch the requested window. */
@@ -341,6 +353,8 @@ export const timeOffRequestSchema = z.object({
   leave_type_id: z.uuid().optional(),
   status: timeOffStatusSchema,
   approver: z.object({ user_id: z.string(), name: z.string() }).nullable(),
+  /** What the person wrote with the request, if anything. */
+  request_note: z.string().nullable(),
   requested_at: z.string().nullable(),
   decided_by: z.object({ user_id: z.string().nullable(), name: z.string().nullable() }).nullable(),
   decided_at: z.string().nullable(),
