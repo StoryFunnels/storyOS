@@ -5612,7 +5612,7 @@ export interface paths {
         };
         /**
          * Time off calendar: the people on it and their bookings in a window of days
-         * @description Each person carries carried_over and days_left (the year's balance), `holidays` (their public holidays in the window: date and name ONLY, visible to every member), and `used` / `booked` (working days of the year's vacations before / from `today` on; used + booked is what leaves days_left; present only for the caller and for an admin). Terms, allowance and approver are never part of it.
+         * @description Each person carries `holidays` (their public holidays in the window: date and name ONLY, visible to every member). The BALANCE (carried_over, days_left, `used` / `booked`: working days of the year's vacations before / from `today` on, `requested`) is present only for the caller's own entry and for everyone when the caller is an admin: a member never gets a teammate's (ticket #1455). A teammate's sick, unpaid, named leave and swap days read as kind `away` to a member (the person and admins read the real kind); a vacation stays a vacation. Terms, allowance and approver are never part of it.
          */
         get: operations["TimeOffController_calendar"];
         put?: never;
@@ -5665,7 +5665,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My pending and declined bookings (a declined one carries the approver’s note) and the pending requests I can decide */
+        /** My pending and declined bookings (a declined one carries the approver’s note) and the pending requests I can decide (each with the requester’s days_left: the one place an approver reads it) */
         get: operations["TimeOffController_requests"];
         put?: never;
         post?: never;

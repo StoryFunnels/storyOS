@@ -286,7 +286,8 @@ describe('sick, unpaid and named leave: tracked and shown, never counted', () =>
     expect((await book(p, { kind: 'unpaid', start: '2027-07-12', end: '2027-07-16' })).statusCode).toBe(201);
     expect((await book(p, { kind: 'sick', start: '2027-07-19', end: '2027-07-19', half_day: 'am' })).statusCode).toBe(201);
     expect(await numbers(p, 2027)).toEqual(before);
-    const cal = await as(member, 'GET', `${T()}?year=2027&from=2027-07-01&to=2027-07-31`);
+    // Read as the person: a member reads a teammate's sick and unpaid as "away" (ticket #1455, time-off-privacy.test.ts).
+    const cal = await as(p, 'GET', `${T()}?year=2027&from=2027-07-01&to=2027-07-31`);
     const mine = (cal.json().bookings as Array<{ user_id: string; kind: string }>).filter((b) => b.user_id === p.id);
     expect(mine.map((b) => b.kind).sort()).toEqual(['sick', 'sick', 'unpaid']);
     // And a day already marked is not marked twice, whatever the kind.

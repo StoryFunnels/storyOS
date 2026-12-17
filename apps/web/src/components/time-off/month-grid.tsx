@@ -39,7 +39,7 @@ export const SWAP = toneColor('swap');
 /** What a range is called on a bar: "Vacation", "Sick", "Unpaid", or the admin's own name for it; a half day says which half. */
 export function leaveLabel(e: Vacation, custom: { id: string; name: string }[] = [], withHalf = true): string {
   const l = leaveOf(e);
-  const name = l === 'custom' ? (custom.find((t) => t.id === e.leaveTypeId)?.name ?? 'Leave') : l === 'vacation' ? 'Vacation' : l === 'sick' ? 'Sick' : 'Unpaid';
+  const name = l === 'custom' ? (custom.find((t) => t.id === e.leaveTypeId)?.name ?? 'Leave') : l === 'vacation' ? 'Vacation' : l === 'sick' ? 'Sick' : l === 'away' ? 'Away' : 'Unpaid';
   return e.half && withHalf ? `${name} · ${e.half === 'am' ? 'AM' : 'PM'}` : name;
 }
 export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;

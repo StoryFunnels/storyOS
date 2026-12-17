@@ -12,7 +12,8 @@ export type PersonId = string;
 
 /** `group` = the booking an entry belongs to (the API's booking id): "Change" reopens the whole group. */
 /** What a range of days is (ticket #1432): only `vacation` is counted against the person's days. */
-export type Leave = 'vacation' | 'sick' | 'unpaid' | 'custom';
+/** `away` (ticket #1455): what the server says for a TEAMMATE's sick / unpaid / named leave / swap day when the reader may not know which. Never mine, never saved. */
+export type Leave = 'vacation' | 'sick' | 'unpaid' | 'custom' | 'away';
 export type Vacation = {
   id: string;
   group: string;
@@ -113,7 +114,8 @@ export function toBookingInput(group: Entry[]): TimeOffBookingInput | null {
   if (vac) {
     const leave = leaveOf(vac);
     return {
-      kind: leave,
+      // `away` is only ever a teammate's entry as the server shows it to me: it is never mine, so it is never saved.
+      kind: leave as TimeOffBookingInput['kind'],
       start: vac.from,
       end: vac.to,
       ...(leave === 'custom' && vac.leaveTypeId ? { leave_type_id: vac.leaveTypeId } : {}),
