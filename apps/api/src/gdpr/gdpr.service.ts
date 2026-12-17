@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
@@ -356,6 +356,10 @@ export class GdprService {
     // Time off (ticket #1403) — a person's days away are their personal data.
     const ownTimeOff = and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId));
     const timeOffRows = await this.db.select().from(timeOffBookings).where(ownTimeOff);
+    const decisionRows = await this.db
+      .select({ id: timeOffBookings.id, status: timeOffBookings.status, decidedAt: timeOffBookings.decidedAt, decisionNote: timeOffBookings.decisionNote })
+      .from(timeOffBookings)
+      .where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.decidedBy, userId), ne(timeOffBookings.userId, userId)));
     // Ticket #1432 - the terms an admin set for them, and the names of the leave types their bookings point at.
     const [termsRow] = await this.db
       .select()
@@ -422,9 +426,19 @@ export class GdprService {
           pairs: b.pairs,
           half_day: b.halfDay,
           leave_type: b.leaveTypeId ? { id: b.leaveTypeId, name: leaveTypeNames.get(b.leaveTypeId) ?? null } : null,
+          // Ticket #1436 - the approval of each booking: its status, who it waited for / who decided, when, and the note.
+          status: b.status,
+          approver_id: b.approverId,
+          requested_at: b.requestedAt,
+          decided_by: b.decidedBy,
+          decided_at: b.decidedAt,
+          decision_note: b.decisionNote,
+          request_note: b.requestNote,
           created_at: b.createdAt,
         })),
       },
+      // Ticket #1436 - the decisions THEY made on other people's requests: the booking, the outcome, when, and their note. Nothing about the other person.
+      time_off_decisions_made: decisionRows.map((d) => ({ booking_id: d.id, decision: d.status, decided_at: d.decidedAt, note: d.decisionNote })),
       // Ticket #1432 - null when an admin never set anything for them (they have the defaults).
       time_off_terms: termsRow
         ? {
@@ -432,6 +446,7 @@ export class GdprService {
             allowance_days: termsRow.allowanceDays,
             working_weekdays: termsRow.workingWeekdays,
             carry_over: termsRow.carryOver,
+            approver_id: termsRow.approverId,
             added_holidays: termsRow.addedHolidays,
             removed_holidays: termsRow.removedHolidays,
             updated_at: termsRow.updatedAt,
@@ -489,18 +504,38 @@ export class GdprService {
     const notifs = (await tx.delete(notifications).where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId))).returning()).length;
     // Time off (ticket #1403) — their days away in THIS workspace.
     const timeOff = (await tx.delete(timeOffBookings).where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.userId, userId))).returning({ id: timeOffBookings.id })).length;
+    // Ticket #1436 - approvals: the Inbox notices about THEIR bookings (to an approver) go with the bookings; decisions THEY made on others'
+    // requests keep the decision but lose the decider and the note; where they were someone's approver, the person simply has none now.
+    await tx.delete(notifications).where(and(eq(notifications.workspaceId, workspaceId), sql`${notifications.type} IN ('time_off_requested', 'time_off_decided', 'time_off_reminder')`, sql`(${notifications.actorId} = ${userId} OR ${notifications.refId} IN (SELECT ${timeOffBookings.id}::text FROM ${timeOffBookings} WHERE ${timeOffBookings.workspaceId} = ${workspaceId} AND ${timeOffBookings.userId} = ${userId}))`));
+    await tx.update(timeOffBookings).set({ decidedBy: null, decisionNote: null }).where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.decidedBy, userId)));
+    await tx.update(timeOffBookings).set({ approverId: null }).where(and(eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.approverId, userId)));
+    await tx.update(timeOffTerms).set({ approverId: null }).where(and(eq(timeOffTerms.workspaceId, workspaceId), eq(timeOffTerms.approverId, userId)));
     // Ticket #1432 - the terms an admin set for them in THIS workspace.
     const timeOffTermsRemoved = (await tx.delete(timeOffTerms).where(and(eq(timeOffTerms.workspaceId, workspaceId), eq(timeOffTerms.userId, userId))).returning({ id: timeOffTerms.id })).length;
     const timeOffExtraRemoved = (await tx.delete(timeOffExtraDays).where(and(eq(timeOffExtraDays.workspaceId, workspaceId), eq(timeOffExtraDays.userId, userId))).returning({ id: timeOffExtraDays.id })).length;
     // ... and the person's NAME (and an extra-days NOTE, which is about them) in the audit events about those terms (the event stays, it says an admin changed someone's terms).
     await tx
       .update(activityEvents)
-      .set({ payload: sql`CASE WHEN ${activityEvents.payload} ? 'note' THEN jsonb_set(jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb), '{note}', 'null'::jsonb) ELSE jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb) END` })
+      // `request_note` is what the PERSON wrote with a request (ticket #1436): it goes with them, like the decision note.
+      .set({
+        payload: sql`(CASE WHEN ${activityEvents.payload} ? 'note' THEN jsonb_set(jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb), '{note}', 'null'::jsonb) ELSE jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb) END) || CASE WHEN ${activityEvents.payload} ? 'request_note' THEN '{"request_note": null}'::jsonb ELSE '{}'::jsonb END`,
+      })
       .where(
         and(
           eq(activityEvents.workspaceId, workspaceId),
-          sql`${activityEvents.type} IN ('time_off.terms_changed', 'time_off.terms_reset', 'time_off.extra_days_added', 'time_off.extra_days_removed')`,
+          sql`${activityEvents.type} IN ('time_off.terms_changed', 'time_off.terms_reset', 'time_off.extra_days_added', 'time_off.extra_days_removed', 'time_off.request_approved', 'time_off.request_declined')`,
           sql`${activityEvents.payload} -> 'object' ->> 'id' = ${userId}`,
+        ),
+      );
+    // Ticket #1436 - ... and the NOTE of a decision THEY made (it is their words), wherever the event is about someone else.
+    await tx
+      .update(activityEvents)
+      .set({ payload: sql`jsonb_set(${activityEvents.payload}, '{note}', 'null'::jsonb)` })
+      .where(
+        and(
+          eq(activityEvents.workspaceId, workspaceId),
+          eq(activityEvents.actorId, userId),
+          sql`${activityEvents.type} IN ('time_off.request_approved', 'time_off.request_declined')`,
         ),
       );
     const userFieldsCleared = await this.clearUserFieldReferences(tx, userFieldRefs, userId);

@@ -13,6 +13,7 @@ export function storedOf(r: {
   allowanceDays: number | null;
   workingWeekdays: number[] | null;
   carryOver: boolean | null;
+  approverId?: string | null;
   addedHolidays: Array<{ date: string; name?: string }> | null;
   removedHolidays: string[] | null;
 }): StoredTerms {
@@ -21,6 +22,7 @@ export function storedOf(r: {
     allowanceDays: r.allowanceDays,
     workingWeekdays: r.workingWeekdays,
     carryOver: r.carryOver,
+    approverId: r.approverId ?? null,
     addedHolidays: r.addedHolidays,
     removedHolidays: r.removedHolidays,
   };

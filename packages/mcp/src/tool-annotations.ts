@@ -109,6 +109,7 @@ export const ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   watch_record: add({ same: true }), // the caller's own subscription only
   run_button: overwrite(), // sets values, comments, notifies, updates linked records
   time_off: overwrite(), // list | mark | change | remove the caller's own days
+  time_off_requests: overwrite(), // list | approve | decline: a decision changes the request (a declined one leaves the calendar)
 
   // --- comments ---
   add_comment: add(),

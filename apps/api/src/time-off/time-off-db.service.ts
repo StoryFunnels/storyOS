@@ -43,6 +43,10 @@ const DAY_OFF = 'Day off';
 const SICK = 'Sick';
 const UNPAID = 'Unpaid';
 const OTHER = 'Other';
+/** Ticket #1436: the Status column's options. The column exists only while "Bookings need approval" is on. */
+const PENDING = 'Pending';
+const APPROVED = 'Approved';
+const DECLINED = 'Declined';
 const KIND_LABEL: Record<string, string> = { vacation: VACATION, sick: SICK, unpaid: UNPAID, custom: OTHER };
 
 /** One record the database should hold: a whole vacation, or one day off of a swap. `key` is the projection key. */
@@ -55,6 +59,8 @@ interface Entry {
   end: string;
   workedOn: string | null;
   workingDays: number | null;
+  /** Ticket #1436: 'Pending' | 'Approved' | 'Declined' - written only while approvals are on. */
+  status: string;
 }
 
 /**
@@ -95,6 +101,7 @@ export class TimeOffDbService {
   async reconcile(workspaceId: string): Promise<void> {
     const [ws] = await this.db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, workspaceId));
     const on = (ws?.settings as Record<string, unknown> | undefined)?.['time_off'] === true;
+    const approvals = (ws?.settings as Record<string, unknown> | undefined)?.['time_off_approvals'] === true;
     let existing = await this.findDb(workspaceId);
     if (existing && (!on || existing.deletedAt)) {
       await this.teardown(workspaceId, existing.id);
@@ -104,8 +111,8 @@ export class TimeOffDbService {
 
     const members = await this.membersDb.ensureMembersDb(workspaceId);
     const database = existing ?? (await this.createDb(workspaceId, members.spaceId));
-    const schema = await this.ensureSchema(workspaceId, database.id, members.id);
-    await this.writeEntries(workspaceId, database.id, schema, await this.entries(workspaceId));
+    const schema = await this.ensureSchema(workspaceId, database.id, members.id, approvals);
+    await this.writeEntries(workspaceId, database.id, schema, await this.entries(workspaceId, approvals));
   }
 
   /**
@@ -140,7 +147,7 @@ export class TimeOffDbService {
    * finishes on the next run. The relation is checked against the CURRENT Members database: if Members was ever re-provisioned,
    * the old relation went with it and a new one is made.
    */
-  private async ensureSchema(workspaceId: string, databaseId: string, membersId: string) {
+  private async ensureSchema(workspaceId: string, databaseId: string, membersId: string, approvals: boolean) {
     let relation = await this.db.query.relations.findFirst({
       where: and(eq(relationsTable.databaseAId, databaseId), eq(relationsTable.databaseBId, membersId)),
     });
@@ -173,17 +180,55 @@ export class TimeOffDbService {
     // The projection key: the booking id, plus the day off for a swap. Hidden like Members' `user_id`: plumbing, not content.
     await this.ensureField(databaseId, 'entry_key', { display_name: 'Entry key', type: 'text', config: { entity_hidden: true } });
 
+    // Ticket #1436: the Status column exists only while approvals are on (so with them off the database is exactly what it was). It is what
+    // an agent's state-change trigger binds to ("a request entered Pending / Approved / Declined").
+    if (approvals) {
+      await this.ensureField(databaseId, 'status', {
+        display_name: 'Status',
+        type: 'select',
+        description: 'Whether the approver has answered: Pending, Approved or Declined.',
+        options: [
+          { label: PENDING, color: 'yellow' },
+          { label: APPROVED, color: 'green' },
+          { label: DECLINED, color: 'red' },
+        ],
+      });
+    } else {
+      // A hard delete, not `fields.remove` (a soft delete): the column comes back when approvals are switched on again, and a tombstone
+      // under the same api_name would be found by `ensureField` and never recreated. Its options go with it (cascade).
+      await this.db.delete(fieldsTable).where(and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'status')));
+    }
     const defs = await this.db.query.fields.findMany({ where: eq(fieldsTable.databaseId, databaseId) });
     const id = (api: string) => defs.find((f) => f.apiName === api)!.id;
+    const statusId = defs.find((f) => f.apiName === 'status')?.id ?? null;
     const kindOptions = await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, id('kind')) });
     // The Timeline's rows show only who and what; every other column (dates, counts, created/updated, the id) is what its bars draw.
     const timelineHidden = defs.filter((f) => !['name', 'person', 'kind'].includes(f.apiName)).map((f) => f.id);
     await this.ensureViews(databaseId, { start: id('start'), end: id('end'), key: id('entry_key'), timelineHidden });
+    const statusOptions = statusId ? await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, statusId) }) : [];
+    await this.syncDeclinedFilter(databaseId, statusId ? (statusOptions.find((o) => o.label === DECLINED)?.id ?? null) : null);
     return {
       relationId: relation.id,
-      ids: { kind: id('kind'), start: id('start'), end: id('end'), workedOn: id('worked_on'), workingDays: id('working_days'), key: id('entry_key') },
+      ids: { kind: id('kind'), start: id('start'), end: id('end'), workedOn: id('worked_on'), workingDays: id('working_days'), key: id('entry_key'), status: statusId },
       kindOption: new Map(kindOptions.map((o) => [o.label, o.id])),
+      statusOption: new Map(statusOptions.map((o) => [o.label, o.id])),
     };
+  }
+
+  /**
+   * Ticket #1436: a declined request disappears from the calendar. The Table keeps it (with Status Declined, which is also what an agent can
+   * wake on); the Calendar and the Timeline filter it out. Off = no Status column, so the filter is taken out again rather than left dangling.
+   */
+  private async syncDeclinedFilter(databaseId: string, declinedOptionId: string | null) {
+    const views = await this.db.query.views.findMany({ where: eq(viewsTable.databaseId, databaseId) });
+    for (const v of views.filter((x) => x.type === 'calendar' || x.type === 'timeline')) {
+      const config = (v.config ?? {}) as Record<string, unknown>;
+      const wanted = declinedOptionId ? { field: 'status', op: 'neq', value: declinedOptionId } : null;
+      if (JSON.stringify(config['filters'] ?? null) === JSON.stringify(wanted)) continue;
+      const rest = { ...config };
+      delete rest['filters'];
+      await this.db.update(viewsTable).set({ config: wanted ? { ...rest, filters: wanted } : rest }).where(eq(viewsTable.id, v.id));
+    }
   }
 
   /** A database provisioned before ticket #1432 has only Vacation and Day off: add the other kinds, each only if missing. */
@@ -234,7 +279,7 @@ export class TimeOffDbService {
   }
 
   /** What the database should hold: the bookings of the workspace's current admins and members (the calendar's people). */
-  private async entries(workspaceId: string): Promise<Entry[]> {
+  private async entries(workspaceId: string, approvals: boolean): Promise<Entry[]> {
     const people = await this.db
       .select({ userId: memberships.userId, name: user.name })
       .from(memberships)
@@ -257,7 +302,10 @@ export class TimeOffDbService {
     };
     const typeRows = await this.db.select().from(timeOffLeaveTypes).where(eq(timeOffLeaveTypes.workspaceId, workspaceId));
     const typeName = new Map(typeRows.map((t) => [t.id, t.name]));
+    const statusLabel = (status: string) => (status === 'pending' ? PENDING : status === 'declined' ? DECLINED : APPROVED);
     return bookings.flatMap((b): Entry[] => {
+      // Declined bookings are projected only while approvals are on (a Status of Declined); with them off nothing is ever declined.
+      if (b.status === 'declined' && !approvals) return [];
       if (b.kind === 'swap') {
         return (b.pairs ?? []).map((p) => ({
           key: `${b.id}:${p.off}`,
@@ -268,6 +316,7 @@ export class TimeOffDbService {
           end: p.off,
           workedOn: p.work,
           workingDays: null,
+          status: statusLabel(b.status),
         }));
       }
       const label = b.kind === 'custom' ? (typeName.get(b.leaveTypeId ?? '') ?? OTHER) : (KIND_LABEL[b.kind] ?? VACATION);
@@ -281,6 +330,7 @@ export class TimeOffDbService {
           end: b.endDate,
           workedOn: null,
           workingDays: countedDays(termsBy.get(b.userId) ?? defaults, holidaysFor(b.userId), daysOf({ kind: b.kind, start: b.startDate, end: b.endDate }), b.halfDay),
+          status: statusLabel(b.status),
         },
       ];
     });
@@ -297,7 +347,7 @@ export class TimeOffDbService {
     schema: Awaited<ReturnType<TimeOffDbService['ensureSchema']>>,
     wanted: Entry[],
   ): Promise<void> {
-    const { ids, kindOption, relationId } = schema;
+    const { ids, kindOption, statusOption, relationId } = schema;
     const rows = await this.db.select().from(recordsTable).where(eq(recordsTable.databaseId, databaseId));
     const links = rows.length
       ? await this.db
@@ -328,6 +378,7 @@ export class TimeOffDbService {
         worked_on: e.workedOn,
         working_days: e.workingDays,
         entry_key: e.key,
+        ...(ids.status ? { status: statusOption.get(e.status) ?? null } : {}),
         ...(person ? { person: [person] } : {}),
       };
       const row = byKey.get(e.key);
@@ -353,6 +404,7 @@ export class TimeOffDbService {
         v[ids.end] === e.end &&
         (v[ids.workedOn] ?? null) === e.workedOn &&
         (v[ids.workingDays] ?? null) === e.workingDays &&
+        (!ids.status || v[ids.status] === values.status) &&
         (!person || (linked.length === 1 && linked[0] === person));
       if (!same) await this.records.update(workspaceId, databaseId, row.id, values, TIME_OFF_PROJECTION_ACTOR, 0, 'automation');
     }

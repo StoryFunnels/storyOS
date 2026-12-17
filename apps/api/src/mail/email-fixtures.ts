@@ -34,6 +34,8 @@ export const EMAIL_FIXTURES: Record<EmailKind, () => { html: string }> = {
     const d = digest();
     return renderEmail({ kind: 'my-work-digest', to: LONG_EMAIL, subject: d.subject, html: d.html, text: d.text, unsubscribeUrl: LONG_URL });
   },
+  'time-off-request': () =>
+    renderEmail({ kind: 'time-off-request', to: LONG_EMAIL, stage: 'declined', personName: LONG_NAME, days: '13 Jan - 15 Jan', deciderName: LONG_NAME, note: LONG_TITLE, workspaceName: LONG_NAME, url: LONG_URL }),
   invite: () => renderEmail({ kind: 'invite', to: LONG_EMAIL, role: 'member', acceptUrl: LONG_URL, workspaceName: LONG_NAME }),
   mention: () => renderEmail({ kind: 'mention', to: LONG_EMAIL, actorName: LONG_NAME, recordTitle: LONG_TITLE, excerpt: LONG_URL, url: LONG_URL }),
   'record-changed': () =>

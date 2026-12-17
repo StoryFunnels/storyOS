@@ -185,7 +185,8 @@ describe('holidays: a teammate\'s days, dates and names only', () => {
     const danaView = body.people.find((p) => p.user_id === dana.id)!;
     expect(Object.keys(danaView).sort()).toEqual(['carried_over', 'days_left', 'holidays', 'image', 'name', 'user_id']);
     for (const h of danaView.holidays as Array<Record<string, unknown>>) expect(Object.keys(h).sort()).toEqual(['date', 'name']);
-    const raw = res.body;
+    // The caller's OWN `approver_name` (ticket #1436) sits beside `people`; what must not leak is a teammate's, so scan the people.
+    const raw = JSON.stringify(body.people);
     for (const word of ['allowance', 'working_weekdays', 'country', 'approver', 'source', 'removed_holidays', 'added_holidays', 'preset_years', 'extra_days']) {
       expect(raw, `"${word}" must not appear in a member's calendar`).not.toContain(word);
     }
@@ -205,6 +206,40 @@ describe('holidays: a teammate\'s days, dates and names only', () => {
       expect(of(await read(mate), dana).holidays.find((h) => h.date === '2027-08-24')?.name).toBe('Independence Day');
     } finally {
       expect((await as(admin, 'DELETE', `${T()}/workspace-terms`)).statusCode).toBe(204);
+    }
+  });
+});
+
+describe('with approvals on (ticket #1436): only APPROVED days are used or booked, the same days days_left lost', () => {
+  it('a pending request counts in neither, a declined one in neither, an approved one in booked; used + booked still = what days_left lost', async () => {
+    const pia = await person('Hub Pia');
+    expect((await as(admin, 'PATCH', `/workspaces/${ws}`, { time_off_approvals: true })).statusCode).toBe(200);
+    try {
+      expect((await as(admin, 'PATCH', `${T()}/terms/${pia.id}`, { approver_id: admin.id, carry_over: false })).statusCode).toBe(200);
+      const ask = async (start: string, end: string) => {
+        const res = await as(pia, 'POST', `${T()}/bookings`, { kind: 'vacation', start, end });
+        expect(res.statusCode, res.body).toBe(201);
+        expect(res.json().status).toBe('pending');
+        return res.json().id as string;
+      };
+      const pending = await ask('2027-03-01', '2027-03-05');
+      const toDecline = await ask('2027-04-05', '2027-04-09');
+      const toApprove = await ask('2027-10-04', '2027-10-08');
+      const now = async () => of(await read(admin), pia);
+      // Nothing is approved yet: neither part, and days_left has lost nothing.
+      let p = await now();
+      expect([p.used, p.booked, p.days_left]).toEqual([0, 0, 24]);
+      expect((await as(admin, 'POST', `${T()}/requests/${toDecline}/decline`, { note: 'no' })).statusCode).toBe(200);
+      expect((await as(admin, 'POST', `${T()}/requests/${toApprove}/approve`, {})).statusCode).toBe(200);
+      p = await now();
+      expect([p.used, p.booked, p.days_left]).toEqual([0, 5, 19]);
+      // The pending one is still pending, and approving it moves 5 more days into used (it is behind 2027-06-15).
+      expect((await as(admin, 'POST', `${T()}/requests/${pending}/approve`, {})).statusCode).toBe(200);
+      p = await now();
+      expect([p.used, p.booked, p.days_left]).toEqual([5, 5, 14]);
+      expect(p.used! + p.booked!).toBe(24 - p.days_left);
+    } finally {
+      expect((await as(admin, 'PATCH', `/workspaces/${ws}`, { time_off_approvals: false })).statusCode).toBe(200);
     }
   });
 });

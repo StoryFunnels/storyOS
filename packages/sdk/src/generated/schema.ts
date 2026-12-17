@@ -5658,6 +5658,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/time-off/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My pending and declined bookings (a declined one carries the approver’s note) and the pending requests I can decide */
+        get: operations["TimeOffController_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/requests/{booking}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending request (its approver, or an admin; never its owner). The days then count. */
+        post: operations["TimeOffController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/requests/{booking}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline a pending request with an optional note (its approver, or an admin; never its owner). It leaves the calendar; its owner reads the note. */
+        post: operations["TimeOffController_decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/time-off/holiday-presets": {
         parameters: {
             query?: never;
@@ -6058,6 +6109,9 @@ export interface components {
             agents_may_publish_skills?: boolean;
             default_agent_model?: string | null;
             time_off?: boolean;
+            time_off_approvals?: boolean;
+            time_off_sick_exempt?: boolean;
+            approve_pending_count?: number;
             description?: string | null;
             branding?: {
                 logo_url?: string | null;
@@ -8707,6 +8761,10 @@ export interface components {
             leave_type_id?: string;
             /** @enum {string} */
             half_day?: "am" | "pm";
+            request_note?: string;
+        };
+        TimeOffDecisionDto: {
+            note?: string;
         };
         TimeOffTermsPatchDto: {
             /** @enum {string|null} */
@@ -8714,6 +8772,7 @@ export interface components {
             allowance_days?: number | null;
             working_weekdays?: number[] | null;
             carry_over?: boolean | null;
+            approver_id?: string | null;
             added_holidays?: {
                 /** Format: date */
                 date: string;
@@ -17543,6 +17602,69 @@ export interface operations {
         requestBody?: never;
         responses: {
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeOffDecisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_decline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeOffDecisionDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

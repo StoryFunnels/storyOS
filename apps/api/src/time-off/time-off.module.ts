@@ -6,6 +6,8 @@ import { RecordsModule } from '../records/records.module';
 import { RelationsModule } from '../relations/relations.module';
 import { ViewsModule } from '../views/views.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
+import { TimeOffApprovalsNotifier } from './time-off-approvals-notifier';
+import { TimeOffReminderService } from './time-off-reminder.service';
 import { TimeOffController } from './time-off.controller';
 import { TimeOffDbService } from './time-off-db.service';
 import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
@@ -16,7 +18,7 @@ import { TimeOffTermsService } from './time-off-terms.service';
 @Module({
   imports: [WorkspacesModule, DatabasesModule, FieldsModule, RecordsModule, RelationsModule, ViewsModule, MembersDbModule],
   controllers: [TimeOffController],
-  providers: [TimeOffService, TimeOffTermsService, TimeOffDbService, TimeOffProjectionSubscriber],
+  providers: [TimeOffService, TimeOffApprovalsNotifier, TimeOffReminderService, TimeOffTermsService, TimeOffDbService, TimeOffProjectionSubscriber],
   // Ticket #1421 — the global erasure (GdprService) runs the projection for every workspace the person leaves.
   exports: [TimeOffProjectionSubscriber],
 })

@@ -92,13 +92,13 @@ describe('who sees the calendar', () => {
     expect(body.me).toBe(member.id);
     const ids = body.people.map((p: { user_id: string }) => p.user_id).sort();
     expect(ids).toEqual([admin.id, member.id, other.id].sort());
-    expect(Object.keys(body).sort()).toEqual(['bookings', 'me', 'people']);
+    expect(Object.keys(body).sort()).toEqual(['approver_name', 'bookings', 'me', 'people', 'requires_approval']);
     const person = body.people.find((p: { user_id: string }) => p.user_id === member.id);
     // Ticket #1452: holidays (always) and, for the caller's own entry, used and booked.
     expect(Object.keys(person).sort()).toEqual(['booked', 'carried_over', 'days_left', 'holidays', 'image', 'name', 'used', 'user_id']);
     expect(person).toMatchObject({ name: 'TimeOff Member', image: null });
     // The admin reads the same calendar, and there is no allowance to set.
-    expect(Object.keys((await calendar(admin)).json()).sort()).toEqual(['bookings', 'me', 'people']);
+    expect(Object.keys((await calendar(admin)).json()).sort()).toEqual(['approver_name', 'bookings', 'me', 'people', 'requires_approval']);
     expect((await as(admin, 'PUT', `/workspaces/${ws}/time-off/allowances/${member.id}`, { year: 2027, days: 20, carried_over: 0 })).statusCode).toBe(404);
   });
 

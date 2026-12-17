@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
-import { timeOffBookingInputSchema, timeOffExtraDayInputSchema, timeOffLeaveTypeInputSchema, timeOffQuerySchema, timeOffTermsPatchSchema, timeOffTermsQuerySchema } from '@storyos/schemas';
+import { timeOffBookingInputSchema, timeOffDecisionInputSchema, timeOffExtraDayInputSchema, timeOffLeaveTypeInputSchema, timeOffQuerySchema, timeOffTermsPatchSchema, timeOffTermsQuerySchema } from '@storyos/schemas';
 import { AuthGuard } from '../auth/auth.guard';
 import { MinRole, WorkspaceAccessGuard } from '../workspaces/workspace-access.guard';
 import type { WorkspaceRequest } from '../workspaces/workspace-access.guard';
@@ -13,6 +13,7 @@ class TimeOffBookingDto extends createZodDto(timeOffBookingInputSchema) {}
 class TimeOffTermsPatchDto extends createZodDto(timeOffTermsPatchSchema) {}
 class TimeOffTermsQueryDto extends createZodDto(timeOffTermsQuerySchema) {}
 class TimeOffExtraDayDto extends createZodDto(timeOffExtraDayInputSchema) {}
+class TimeOffDecisionDto extends createZodDto(timeOffDecisionInputSchema) {}
 class TimeOffLeaveTypeDto extends createZodDto(timeOffLeaveTypeInputSchema) {}
 
 /**
@@ -64,6 +65,31 @@ export class TimeOffController {
   async remove(@Req() req: WorkspaceRequest, @Param('booking', ParseUUIDPipe) id: string) {
     await this.timeOff.assertEnabled(req.membership.workspaceId);
     await this.timeOff.remove(req.membership.workspaceId, req.user.id, id);
+  }
+
+  // ---- Ticket #1436: approvals ------------------------------------------------------------------------------------------------
+
+  @Get('requests')
+  @ApiOperation({ summary: 'My pending and declined bookings (a declined one carries the approver’s note) and the pending requests I can decide' })
+  async requests(@Req() req: WorkspaceRequest) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    return this.timeOff.requests(req.membership.workspaceId, { userId: req.user.id, role: req.membership.role });
+  }
+
+  @Post('requests/:booking/approve')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Approve a pending request (its approver, or an admin; never its owner). The days then count.' })
+  async approve(@Req() req: WorkspaceRequest, @Param('booking', ParseUUIDPipe) id: string, @Body() body: TimeOffDecisionDto) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    return this.timeOff.decide(req.membership.workspaceId, { userId: req.user.id, role: req.membership.role }, id, 'approved', body.note);
+  }
+
+  @Post('requests/:booking/decline')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Decline a pending request with an optional note (its approver, or an admin; never its owner). It leaves the calendar; its owner reads the note.' })
+  async decline(@Req() req: WorkspaceRequest, @Param('booking', ParseUUIDPipe) id: string, @Body() body: TimeOffDecisionDto) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    return this.timeOff.decide(req.membership.workspaceId, { userId: req.user.id, role: req.membership.role }, id, 'declined', body.note);
   }
 
   // ---- Ticket #1432: terms and leave types ------------------------------------------------------------------------------------
