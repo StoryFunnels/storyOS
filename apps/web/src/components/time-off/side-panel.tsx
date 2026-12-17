@@ -109,7 +109,7 @@ export function Balance({
             {terms.allowance_days} a year
             {extraDays.length > 0 && <> + {extraDays.reduce((n, e) => n + e.days, 0)} extra ({extraDays.map((e) => e.note || `${e.days > 0 ? '+' : ''}${e.days}`).join(', ')})</>}
             {carried !== 0 && <> {carried > 0 ? '+' : '−'} {Math.abs(carried)} carried</>}
-            {' '}− {u.used + u.planned} taken or booked = {allowance - u.used - u.planned}.
+            {' '}− {u.used + u.planned} taken or booked = {allowance - u.used - u.planned}.{u.requested > 0 && <> {u.requested} more {u.requested === 1 ? 'is' : 'are'} requested and waiting.</>}
           </p>
           {holidaysOnWorkDays > 0 && (
             <p>

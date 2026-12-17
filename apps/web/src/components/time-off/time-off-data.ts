@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { TIME_OFF_DEFAULT_DAYS, type TimeOffBookingInput, type TimeOffCalendar, type TimeOffExtraDay, type TimeOffTerms } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
+import { REQUESTS_KEY } from '@/lib/time-off-approvals-api';
 import type { Commit } from './draft';
 import { type BookingOp, type Counting, type Entry, type Iso, type Person, DEFAULT_COUNTING, diffBookings, inverseOf } from './model';
 
@@ -108,10 +109,10 @@ export function useCommit(ws: string, me: string, shown: Entry[]): Commit {
             const back = inverseOf(op, await send(ws, op));
             if (back) undo.unshift(back);
           }
-          await qc.invalidateQueries({ queryKey: ['time-off', ws] });
+          await Promise.all([qc.invalidateQueries({ queryKey: ['time-off', ws] }), qc.invalidateQueries({ queryKey: REQUESTS_KEY(ws) })]);
           toast(message, { id: 'time-off', duration: 8000, action: undoAction() });
         } catch (e) {
-          await qc.invalidateQueries({ queryKey: ['time-off', ws] });
+          await Promise.all([qc.invalidateQueries({ queryKey: ['time-off', ws] }), qc.invalidateQueries({ queryKey: REQUESTS_KEY(ws) })]);
           toast.error(e instanceof Error ? e.message : 'Could not save', { id: 'time-off', action: undoAction() });
         }
       });
