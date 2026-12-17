@@ -16,6 +16,8 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { SettingsBox, SettingsRow } from '@/components/settings/settings-chrome';
 import { SaveBar } from '@/components/access/save-bar';
+import { usePeople } from '@/lib/teams-api';
+import { useWorkspace } from '@/lib/queries';
 import { useHolidayPresets, usePersonBalance, usePersonTerms, useTermsMutations, useWorkspaceTerms } from '@/lib/time-off-terms-api';
 import { COUNTRY_FLAG, COUNTRY_NAME, changeCount, draftOf, termsPatch, weekdaysWord, type TermsDraft } from '@/lib/time-off-terms-model';
 
@@ -35,6 +37,9 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
   const balance = usePersonBalance(ws, userId, YEAR);
   const { save, addExtra, removeExtra } = useTermsMutations(ws, userId);
   const [edit, setEdit] = useState<TermsDraft | null>(null);
+  // The approver row only means something while approvals are on (ticket #1436); the others can pick from every active person but this one.
+  const approvalsOn = (useWorkspace(ws).data?.settings as Record<string, unknown> | undefined)?.['time_off_approvals'] === true;
+  const people = usePeople(ws);
 
   const server = terms.data?.terms;
   const draft = edit ?? (server ? draftOf(server) : null);
@@ -163,6 +168,14 @@ export function PersonTermsPanel({ ws, userId, name }: { ws: string; userId: str
             })}
           </span>
         </SettingsRow>
+        {approvalsOn && (
+          <SettingsRow title="Approver" description="Decides this person's time off. Nobody picked: it counts as soon as it is added.">
+            <Select aria-label="Approver" size="sm" value={draft.approver ?? ''} onChange={(e) => set({ approver: e.target.value || null })}>
+              <option value="">No approver (auto-approved)</option>
+              {(people.data ?? []).filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </SettingsRow>
+        )}
         <SettingsRow title="Carry over" description="Days left on 31 Dec move to next year." inlineControls>
           <Switch aria-label="Carry over" checked={draft.carryOver} onCheckedChange={(v) => set({ carryOver: v })} />
         </SettingsRow>

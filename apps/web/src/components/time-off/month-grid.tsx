@@ -495,7 +495,7 @@ function WeekMarks({
       if (!s) continue;
       // A narrow single-day bar keeps its name and carries the half at its end, so "Vacation" is not cut to "Vacatio…".
       const bar = (
-        <Bar color={leaveColor(leaveOf(e))} end={e.half ? (e.half === 'am' ? 'AM' : 'PM') : undefined}>
+        <Bar color={leaveColor(leaveOf(e))} pending={e.status === 'pending'} title={e.status === 'pending' ? `${leaveLabel(e, leaveTypes)}, waiting for approval` : undefined} end={e.half ? (e.half === 'am' ? 'AM' : 'PM') : undefined}>
           {leaveLabel(e, leaveTypes, false)}
         </Bar>
       );
@@ -510,6 +510,7 @@ function WeekMarks({
       const bar = (
         <Bar
           color={SWAP}
+          pending={e.status === 'pending'}
           outline={e.kind === 'work'}
           className="pr-1"
           end={<SwapTag letter={tags[e.group]} />}
@@ -538,9 +539,10 @@ function WeekMarks({
           <span className={cn('block rounded-full', hot && 'bg-card')}>
             <Bar
               soft
+              pending={e.status === 'pending'}
               color={personColor(people, me, p.id)}
               className={cn('h-5 font-medium transition-opacity', hot && 'opacity-50')}
-              title={`${p.name} · ${kind}, ${fmtRange(from, to)}`}
+              title={`${p.name} · ${kind}, ${fmtRange(from, to)}${e.status === 'pending' ? ' (waiting for approval)' : ''}`}
             >
               <span className="font-semibold">{p.name}</span> · {kind}
             </Bar>
@@ -674,6 +676,11 @@ export function MarkPopover({
             {tag && <SwapTag letter={tag} />}
             {d.sub}
           </p>
+          {entry.status === 'pending' && (
+            <p data-testid="pending-note" className="mt-0.5 text-body text-ink-secondary">
+              Pending: waiting for {entry.kind === 'vacation' && entry.approver ? entry.approver.name : 'an admin'}. It is not counted yet.
+            </p>
+          )}
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -694,7 +701,7 @@ export function MarkPopover({
           )}
           className={SOFT_BTN}
         >
-          Remove
+          {entry.status === 'pending' ? 'Withdraw' : 'Remove'}
         </Button>
       </div>
     </Pinned>

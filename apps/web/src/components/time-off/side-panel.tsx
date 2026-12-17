@@ -77,6 +77,14 @@ export function Balance({
         />
         <span
           className="transition-[width] duration-150"
+          data-testid="requested-segment"
+          style={{
+            width: pct(u.requested),
+            background: `repeating-linear-gradient(135deg, color-mix(in srgb, ${VAC} 55%, transparent) 0 2px, transparent 2px 5px)`,
+          }}
+        />
+        <span
+          className="transition-[width] duration-150"
           style={{
             width: pct(Math.min(selected, u.free)),
             background: `repeating-linear-gradient(135deg, ${VAC} 0 3px, color-mix(in srgb, ${VAC} 30%, var(--bg-card)) 3px 6px)`,
@@ -84,7 +92,7 @@ export function Balance({
         />
       </div>
       <p className="text-label tabular-nums text-muted">
-        {u.used} taken · {u.planned} planned{selected > 0 && ` · ${selected} selected`}
+        {u.used} taken · {u.planned} planned{u.requested > 0 && ` · ${u.requested} requested`}{selected > 0 && ` · ${selected} selected`}
         {later > 0 && ` · ${later} more in ${YEAR + 1}`}
       </p>
       {carried !== 0 && (
