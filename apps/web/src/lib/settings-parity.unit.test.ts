@@ -274,8 +274,10 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/members/[userId]/page.tsx": { link: 1 },
   "components/time-off/copy-terms-dialog.tsx": { button: 3, field: 1 },
   "components/time-off/person-terms-panel.tsx": { button: 7, field: 5, switch: 1 },
-  "app/w/[ws]/settings/teams/[teamId]/page.tsx": { link: 2, button: 3 },
-  "app/w/[ws]/settings/teams/page.tsx": { link: 1 },
+  // Ticket #1461: Rename and Delete beside the team's name, a confirm on Delete, and New team on the list.
+  "app/w/[ws]/settings/teams/[teamId]/page.tsx": { link: 2, button: 5, confirm: 1 },
+  "app/w/[ws]/settings/teams/page.tsx": { link: 1, button: 1 },
+  "components/access/team-name-dialog.tsx": { button: 2, field: 1 },
   "components/access/copy-access-menu.tsx": { button: 3 },
   "components/access/level-menu.tsx": { button: 4 },
   "components/access/save-bar.tsx": { button: 2 },

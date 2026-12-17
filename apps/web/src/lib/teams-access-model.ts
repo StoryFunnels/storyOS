@@ -136,3 +136,21 @@ export function addPersonLevel(teamLevels: ReadonlyArray<GrantRole | null>): Gra
   const held = teamLevels.filter((l): l is GrantRole => l !== null);
   return held.length === 0 ? 'viewer' : held.reduce((a, b) => (GRANT_ROLE_ORDER.indexOf(b) > GRANT_ROLE_ORDER.indexOf(a) ? b : a));
 }
+
+/**
+ * Ticket #1461 — how many spaces and databases a team is shared on by ITS OWN grants, for the Delete confirm. The same rows the save
+ * body is built from: an open space ("everyone") and a database that merely follows its space are not the team's grants, and deleting
+ * the team removes none of them.
+ */
+export const teamGrantCount = (rows: readonly AccessRow[]): number => rows.filter((r) => r.level !== null && !r.locked && r.source !== 'follows' && r.source !== 'everyone').length;
+
+/** Ticket #1461 — the name a team may be given, as the server states it (`teamNameSchema`: trimmed, 1 to 80). `null` = fine. */
+export const TEAM_NAME_MAX = 80;
+export function teamNameProblem(raw: string, others: readonly string[]): string | null {
+  const name = raw.trim();
+  if (!name) return 'Give the team a name.';
+  if (name.length > TEAM_NAME_MAX) return `A team name is at most ${TEAM_NAME_MAX} characters.`;
+  // The server holds the real rule (case-insensitive per workspace); this only saves the round trip for the obvious one.
+  if (others.some((o) => o.trim().toLowerCase() === name.toLowerCase())) return 'A team with that name already exists.';
+  return null;
+}
