@@ -433,6 +433,7 @@ export class GdprService {
           decided_by: b.decidedBy,
           decided_at: b.decidedAt,
           decision_note: b.decisionNote,
+          request_note: b.requestNote,
           created_at: b.createdAt,
         })),
       },
@@ -515,7 +516,10 @@ export class GdprService {
     // ... and the person's NAME (and an extra-days NOTE, which is about them) in the audit events about those terms (the event stays, it says an admin changed someone's terms).
     await tx
       .update(activityEvents)
-      .set({ payload: sql`CASE WHEN ${activityEvents.payload} ? 'note' THEN jsonb_set(jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb), '{note}', 'null'::jsonb) ELSE jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb) END` })
+      // `request_note` is what the PERSON wrote with a request (ticket #1436): it goes with them, like the decision note.
+      .set({
+        payload: sql`(CASE WHEN ${activityEvents.payload} ? 'note' THEN jsonb_set(jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb), '{note}', 'null'::jsonb) ELSE jsonb_set(${activityEvents.payload}, '{object,name}', '"(erased)"'::jsonb) END) || CASE WHEN ${activityEvents.payload} ? 'request_note' THEN '{"request_note": null}'::jsonb ELSE '{}'::jsonb END`,
+      })
       .where(
         and(
           eq(activityEvents.workspaceId, workspaceId),

@@ -1,5 +1,5 @@
 {
-  "id": "3cdc7b9e-055f-432e-b6e6-5c217290b71d",
+  "id": "f4d7f6c2-8bfb-4601-a8b3-95120902cd11",
   "prevId": "8ded2df4-ddf0-4982-8ebf-a251a86a5df4",
   "version": "7",
   "dialect": "postgresql",
@@ -10288,6 +10288,12 @@
         },
         "decision_note": {
           "name": "decision_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_note": {
+          "name": "request_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false

@@ -113,6 +113,9 @@ describe('off by default: exactly the behaviour of before', () => {
     const cal = await calendar(admin);
     expect(Object.keys(cal.people.find((p) => p.user_id === omar.id)!).sort()).toEqual(['carried_over', 'days_left', 'image', 'name', 'user_id']);
     expect(cal.bookings.find((b) => b.id === res.json().id)).not.toHaveProperty('status');
+    const own = (await calendar(omar)) as unknown as { requires_approval: Record<string, boolean>; approver_name: string | null };
+    expect(own.requires_approval, 'switch off: nothing needs approval, whoever has an approver').toEqual({ vacation: false, sick: false, unpaid: false, custom: false, swap: false });
+    expect(own.approver_name).toBeNull();
     expect((await requests(omar)).mine).toEqual([]);
     expect(await inbox(approver, 'time_off_requested')).toEqual([]);
     expect(await as(omar, 'DELETE', `${T()}/bookings/${res.json().id}`).then((r) => r.statusCode)).toBe(204);
@@ -507,10 +510,132 @@ describe('a person’s data: export and erasure', () => {
   });
 });
 
+describe('Otto’s rulings: the requester’s note, and what a caller is told about their OWN approver (ticket #1436)', () => {
+  const NOTE = 'Sister’s wedding in Lviv, back on the 14th';
+  beforeAll(async () => {
+    expect((await settings({ time_off_approvals: true })).statusCode).toBe(200);
+    expect((await setTerms(admin, omar.id, { approver_id: approver.id })).statusCode).toBe(200);
+  });
+
+  describe('request_note', () => {
+    it('is optional, at most 500 characters, and stored on the booking', async () => {
+      expect((await book(omar, vac('2027-12-06', '2027-12-06', { request_note: 'x'.repeat(501) }))).statusCode).toBe(422);
+      const res = await book(omar, vac('2027-12-06', '2027-12-06', { request_note: NOTE }));
+      expect(res.statusCode, res.body).toBe(201);
+      expect(res.json()).toMatchObject({ status: 'pending', request_note: NOTE });
+      expect((await rowOf(res.json().id)).requestNote).toBe(NOTE);
+      const plain = await book(omar, vac('2027-12-08', '2027-12-08'));
+      expect(plain.statusCode).toBe(201);
+      expect((await rowOf(plain.json().id)).requestNote).toBeNull();
+    });
+
+    it('the approver reads it in waiting_for_me, the person in mine, and a changed booking carries the new note', async () => {
+      const id = (await book(omar, vac('2027-12-13', '2027-12-13', { request_note: NOTE }))).json().id as string;
+      expect((await requests(approver)).waiting_for_me.find((r) => r['id'] === id)).toMatchObject({ request_note: NOTE, as: 'approver' });
+      expect((await requests(omar)).mine.find((r) => r['id'] === id)).toMatchObject({ request_note: NOTE });
+      expect((await requests(admin)).waiting_for_me.find((r) => r['id'] === id)).toMatchObject({ request_note: NOTE, as: 'admin' });
+      expect((await change(omar, id, vac('2027-12-14', '2027-12-14', { request_note: 'Moved by a day' }))).statusCode).toBe(200);
+      expect((await requests(approver)).waiting_for_me.find((r) => r['id'] === id)).toMatchObject({ request_note: 'Moved by a day' });
+      const noNote = (await book(omar, vac('2027-12-15', '2027-12-15'))).json().id as string;
+      expect((await requests(approver)).waiting_for_me.find((r) => r['id'] === noNote)).toMatchObject({ request_note: null });
+    });
+
+    it('a booking with no approver (approved at once) keeps the note on the row but is not a request', async () => {
+      const res = await book(other, vac('2027-12-16', '2027-12-16', { request_note: 'Dentist' }));
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).not.toHaveProperty('status');
+      expect((await rowOf(res.json().id)).requestNote).toBe('Dentist');
+    });
+
+    it('the decision audit event keeps it, with the decision', async () => {
+      const id = (await book(omar, vac('2027-12-20', '2027-12-20', { request_note: NOTE }))).json().id as string;
+      expect((await approve(approver, id, 'Enjoy')).statusCode).toBe(200);
+      const mine = (await events('time_off.request_approved')).filter((e) => JSON.stringify(e).includes(id));
+      expect(mine).toHaveLength(1);
+      expect(JSON.stringify(mine[0]), 'the audit event carries the requester’s note').toContain(NOTE);
+    });
+
+    it('GDPR: the export carries it; erasing the person removes it from the booking, the audit trail and every notification', async () => {
+      const asker = await person('Note Asker');
+      const decider = await person('Note Decider');
+      expect((await setTerms(admin, asker.id, { approver_id: decider.id })).statusCode).toBe(200);
+      const NOTE2 = 'Private reason: chemotherapy appointment';
+      const id = (await book(asker, vac('2027-12-21', '2027-12-21', { request_note: NOTE2 }))).json().id as string;
+      expect((await approve(decider, id)).statusCode).toBe(200);
+      const exp = (await as(admin, 'GET', `/workspaces/${ws}/members/${await membershipOf(asker)}/gdpr/export`)).json();
+      expect(exp.time_off.bookings[0]).toMatchObject({ request_note: NOTE2 });
+      expect(JSON.stringify(await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, ws)))).toContain(NOTE2);
+
+      expect((await as(admin, 'POST', `/workspaces/${ws}/members/${await membershipOf(asker)}/gdpr/anonymize`)).statusCode).toBe(200);
+      expect(await db.select().from(timeOffBookings).where(eq(timeOffBookings.userId, asker.id))).toHaveLength(0);
+      expect(JSON.stringify(await db.select().from(activityEvents).where(eq(activityEvents.workspaceId, ws)))).not.toContain(NOTE2);
+      expect(JSON.stringify(await db.select().from(notifications).where(eq(notifications.workspaceId, ws)))).not.toContain(NOTE2);
+    });
+  });
+
+  describe('requires_approval and approver_name: the caller’s OWN, never anyone else’s', () => {
+    type Caller = { requires_approval: Record<string, boolean>; approver_name: string | null };
+    const NONE = { vacation: false, sick: false, unpaid: false, custom: false, swap: false };
+    it('per booking kind, for the caller: a person with an approver needs approval for everything but exempt sick leave, and is told the approver’s name', async () => {
+      const cal = (await calendar(omar)) as unknown as Caller;
+      expect(cal.requires_approval).toEqual({ vacation: true, sick: false, unpaid: true, custom: true, swap: true });
+      expect(cal.approver_name).toBe('Dana Approver');
+    });
+
+    it('sick leave needs approval too once the admin turns the exemption off, and is exempt again when it is back on', async () => {
+      expect((await settings({ time_off_sick_exempt: false })).statusCode).toBe(200);
+      expect(((await calendar(omar)) as unknown as Caller).requires_approval).toEqual({ vacation: true, sick: true, unpaid: true, custom: true, swap: true });
+      expect((await settings({ time_off_sick_exempt: true })).statusCode).toBe(200);
+      expect(((await calendar(omar)) as unknown as Caller).requires_approval.sick).toBe(false);
+    });
+
+    it('a person with no approver, an approver with none of their own, and an admin with none: nothing needs approval, no name', async () => {
+      for (const who of [other, approver, admin]) {
+        const cal = (await calendar(who)) as unknown as Caller;
+        expect(cal.requires_approval, who.id).toEqual(NONE);
+        expect(cal.approver_name, who.id).toBeNull();
+      }
+    });
+
+    it('the answer is the caller’s own: giving someone else an approver changes nothing for the others', async () => {
+      expect((await setTerms(admin, other.id, { approver_id: admin.id })).statusCode).toBe(200);
+      expect(((await calendar(other)) as unknown as Caller)).toMatchObject({ requires_approval: { vacation: true, sick: false }, approver_name: 'Appr Admin' });
+      expect(((await calendar(admin)) as unknown as Caller).requires_approval, 'the admin is nobody’s subject here').toEqual(NONE);
+      expect(((await calendar(approver)) as unknown as Caller).approver_name).toBeNull();
+      expect((await setTerms(admin, other.id, { approver_id: null })).statusCode).toBe(200);
+    });
+
+    it('when the approver has left, it still needs approval (an admin decides) but there is no name to show', async () => {
+      const gone = await person('Soon Gone');
+      const asker = await person('Gone Asker');
+      expect((await setTerms(admin, asker.id, { approver_id: gone.id })).statusCode).toBe(200);
+      await db.delete(memberships).where(eq(memberships.id, await membershipOf(gone)));
+      const cal = (await calendar(asker)) as unknown as Caller;
+      expect(cal.requires_approval.vacation).toBe(true);
+      expect(cal.approver_name).toBeNull();
+    });
+
+    it('a teammate’s bookings carry neither the approver’s id nor name, whoever is looking (admin and approver included)', async () => {
+      const id = (await book(omar, vac('2027-12-22', '2027-12-22'))).json().id as string;
+      for (const who of [other, admin, approver]) {
+        const cal = await calendar(who);
+        const theirs = cal.bookings.find((b) => b.id === id)!;
+        expect(theirs, 'the pending booking is on the calendar').toMatchObject({ status: 'pending' });
+        expect(theirs, 'no approver key on a teammate’s booking').not.toHaveProperty('approver');
+        expect(JSON.stringify(cal.bookings), 'neither id nor name of the approver').not.toContain(approver.id);
+        expect(JSON.stringify(cal.bookings)).not.toContain('Dana Approver');
+        expect((cal as unknown as { approver_name: string | null }).approver_name).not.toBe('Dana Approver');
+      }
+      // the owner still sees her own booking's approver
+      expect((await calendar(omar)).bookings.find((b) => b.id === id)).toMatchObject({ approver: { user_id: approver.id, name: 'Dana Approver' } });
+    });
+  });
+});
+
 describe('the Time off database (what an agent can wake on)', () => {
   it('has a Status column only while approvals are on, and a declined request is Declined there but off the Calendar', async () => {
     expect((await settings({ time_off_approvals: true })).statusCode).toBe(200);
-    const id = (await book(omar, vac('2027-12-06', '2027-12-06'))).json().id as string;
+    const id = (await book(omar, vac('2027-12-30', '2027-12-30'))).json().id as string;
     await settle();
     const dbs = ((await as(admin, 'GET', `/workspaces/${ws}/databases`)).json() as { data?: Array<{ id: string; systemKey: string | null }> }).data ?? ((await as(admin, 'GET', `/workspaces/${ws}/databases`)).json() as Array<{ id: string; systemKey: string | null }>);
     const timeOffDb = dbs.find((d) => d.systemKey === 'time_off')!;
@@ -518,7 +643,7 @@ describe('the Time off database (what an agent can wake on)', () => {
     const fields = (await full()).fields;
     expect(fields.map((f) => f.apiName)).toContain('status');
     expect(fields.find((f) => f.apiName === 'status')!.options!.map((o) => o.label)).toEqual(['Pending', 'Approved', 'Declined']);
-    const rec = async () => ((await as(admin, 'GET', `/workspaces/${ws}/databases/${timeOffDb.id}/records?limit=200`)).json().data as Array<{ values: Record<string, unknown> }>).find((r) => JSON.stringify(r.values).includes('2027-12-06'));
+    const rec = async () => ((await as(admin, 'GET', `/workspaces/${ws}/databases/${timeOffDb.id}/records?limit=200`)).json().data as Array<{ values: Record<string, unknown> }>).find((r) => JSON.stringify(r.values).includes('2027-12-30'));
     expect(await rec()).toBeDefined();
     await decline(approver, id, 'no');
     await settle();
@@ -527,7 +652,7 @@ describe('the Time off database (what an agent can wake on)', () => {
     const viewsOf = async () => (await db.select().from(viewsTable).where(eq(viewsTable.databaseId, timeOffDb.id))) as Array<{ type: string; config: { filters?: { field: string; op: string } } }>;
     const views = await viewsOf();
     for (const type of ['calendar', 'timeline']) expect(views.find((v) => v.type === type)!.config.filters).toMatchObject({ field: 'status', op: 'neq' });
-    expect((await settings({ time_off_approvals: false })).statusCode).toBe(200);
+    expect((await settings({ time_off_approvals: false, approve_pending_count: (await requests(admin)).waiting_for_me.length })).statusCode).toBe(200);
     await settle();
     const after = (await full()).fields;
     expect(after.map((f) => f.apiName)).not.toContain('status');

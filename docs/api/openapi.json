@@ -25467,6 +25467,10 @@
               "am",
               "pm"
             ]
+          },
+          "request_note": {
+            "type": "string",
+            "maxLength": 500
           }
         },
         "required": [
