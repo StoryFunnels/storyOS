@@ -1,4 +1,5 @@
 import type { GrantRole } from '@/lib/access-model';
+import { GRANT_ROLE_ORDER } from '@/lib/access-model';
 
 /**
  * Ticket #1427 — the draft model behind the Teams access screens (person page, team page, matrix).
@@ -124,4 +125,14 @@ export function nestRows(rows: readonly AccessRow[]): { space: AccessRow; databa
  */
 export function matrixColumns<C>(mode: 'teams' | 'people', teamCols: C[], personCols: C[]): C[] {
   return mode === 'people' ? personCols : [...teamCols, ...personCols];
+}
+
+/**
+ * Ticket #1456 — the level "Add person" starts a person's exception at. An exception wins over their teams in BOTH directions (ADR-0019),
+ * so starting it at a fixed "Can view" silently LOWERED anyone whose team gives more. It starts at what their teams already give on this
+ * space (the highest, like the server's own pick), so adding someone changes nothing until the admin moves the level; no team access = view.
+ */
+export function addPersonLevel(teamLevels: ReadonlyArray<GrantRole | null>): GrantRole {
+  const held = teamLevels.filter((l): l is GrantRole => l !== null);
+  return held.length === 0 ? 'viewer' : held.reduce((a, b) => (GRANT_ROLE_ORDER.indexOf(b) > GRANT_ROLE_ORDER.indexOf(a) ? b : a));
 }

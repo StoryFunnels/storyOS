@@ -279,7 +279,9 @@ const PINS: Record<string, Counts> = {
   "components/access/copy-access-menu.tsx": { button: 3 },
   "components/access/level-menu.tsx": { button: 4 },
   "components/access/save-bar.tsx": { button: 2 },
-  "components/members/invite-access-dialog.tsx": { choice: 1, button: 6 },
+  "components/members/invite-access-dialog.tsx": { choice: 1, button: 3 },
+  // Ticket #1456: the Teams and Exceptions part of an invite, moved out of invite-access-dialog so the send dialog draws the same one.
+  "components/members/teams-exceptions-fields.tsx": { button: 3 },
   "components/views/query-error.tsx": { button: 1 },
   "app/w/[ws]/settings/account/page.tsx": { button: 8, field: 5, disclosure: 1, confirm: 2 },
   "app/w/[ws]/settings/agent-rules/page.tsx": { switch: 1, link: 1, disclosure: 1 },

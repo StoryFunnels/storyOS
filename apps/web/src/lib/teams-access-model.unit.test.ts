@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { copyAccessFrom, matrixColumns, nestRows, pendingChanges, rowKey, setDraftLevel, shownLevel } from './teams-access-model';
+import { addPersonLevel, copyAccessFrom, matrixColumns, nestRows, pendingChanges, rowKey, setDraftLevel, shownLevel } from './teams-access-model';
 import type { AccessDraft, AccessRow, DraftLevel } from './teams-access-model';
 
 const row = (kind: AccessRow['kind'], id: string, over: Partial<AccessRow> = {}): AccessRow => ({
@@ -108,5 +108,16 @@ describe('matrixColumns (ticket #1427: the People tab crashed on an inverted fet
   });
   it('Teams view keeps the teams and then the exception people', () => {
     expect(matrixColumns('teams', teams, people)).toEqual(['Studio', 'Finance', 'Omar']);
+  });
+});
+
+describe('addPersonLevel (ticket #1456): Add person never lowers someone', () => {
+  it('starts at the highest level their teams already give', () => {
+    expect(addPersonLevel(['editor', 'viewer'])).toBe('editor');
+    expect(addPersonLevel([null, 'creator', 'commenter'])).toBe('creator');
+  });
+  it('starts at view when no team gives access (or they have no team)', () => {
+    expect(addPersonLevel([])).toBe('viewer');
+    expect(addPersonLevel([null, null])).toBe('viewer');
   });
 });
