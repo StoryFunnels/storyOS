@@ -219,14 +219,41 @@ Skills: `list_skills`, `get_skill`, `create_skill`, `update_skill`, `delete_skil
 `get_agents`, `setup_agents`, `run_agent`, `delegate_to_agent`, `create_agent_trigger`,
 `get_run_quota` and `rerun_action`.
 
-### Membership and access — deliberately read-only
+### Membership and access — reads, and teams
 
 `list_members`, `list_grants` and `list_invites` read. **There is no tool to invite someone, remove
-them, or change a role or a permission.** That is a decision, not a gap: those actions affect other
-*people* rather than data, so they stay human.
+them, change a role, or grant or revoke a personal permission.** That is a decision, not a gap: those
+actions affect other *people* rather than data, so they stay human.
 
-`list_grants` is the one to reach for when somebody reports that a database is missing for them and
-present for you — a grant, or its absence, is usually the answer.
+**Teams are the one exception.** An admin-scoped token can manage a team and what it is shared with:
+
+| Tool | What it does | Annotations |
+|---|---|---|
+| `list_teams` | Every team with its members, or one team with the spaces and databases it is shared with. | read-only |
+| `create_team` | Create a team, optionally with members (user ids or exact names). | adds only |
+| `update_team` | Rename a team, add people to it or remove people from it. | may remove access |
+| `delete_team` | Delete a team and every share it held. Needs `confirm: true`. | destructive |
+| `share_with_team` | Share a space or database with a team at a level (`viewer`, `commenter`, `contributor`, `editor`, `creator`), or `remove` to stop sharing. | may replace or remove access |
+| `get_effective_access` | One person's level on every space and database and where it comes from; without `user`, the matrix by team. | read-only |
+
+The rules the descriptions state, and the API enforces:
+
+- **A team share adds up.** A person holds the highest of their role, every team's level and their own grants.
+  A share matters on a **restricted** space or database; an open one is already open to every member.
+- **An exception wins over teams.** A personal grant with `overrides_teams: true` beats that person's team
+  shares even when it is lower. Its role can be `none`, which is **No access**. `list_grants` shows these
+  rows, `get_effective_access` shows them as the source `exception`. Setting one is not a tool: it is a
+  personal grant.
+- **A new space belongs to its creator's teams.** A member who is in teams and creates a space (`create_space`)
+  gets it restricted and shared with each of their teams at `editor`, and keeps `creator` access; a creator in
+  no team gets an open space.
+- `list_grants` lists personal grants only; pass `include_teams: true` for team shares as well.
+- Every team tool needs an `admin`-scoped token and an admin role: a `read` or `write` token is not offered
+  them and the API refuses a non-admin. Every other tool already inherits team grants: what a person's MCP
+  session can list, search and read is what that person can see.
+
+`get_effective_access` is the one to reach for when somebody reports that a database is missing for them
+and present for you: it names the team, the exception or the missing share.
 
 ## What each tool declares: annotations
 

@@ -76,14 +76,18 @@ export const updateInviteSchema = z.object({
   })).max(50).optional(),
 });
 
-/** Where an effective level comes from. `exception` = a personal grant; `overrides_teams` says whether it is the kind that wins over teams. */
+/**
+ * Where an effective level comes from. `person` = a plain personal grant (it adds to what teams give, like any other source);
+ * `exception` = a personal grant with `overrides_teams`, the kind that wins over teams even when lower (and the only kind that can be No access).
+ */
 export const accessSourceSchema = z.discriminatedUnion('kind', [
   /** The person's workspace role decided it (an admin: everything). */
   z.object({ kind: z.literal('role') }),
   /** An OPEN (unrestricted) space or database: every member holds the member baseline there (ADR-0009: creator), no grant involved. */
   z.object({ kind: z.literal('everyone') }),
   z.object({ kind: z.literal('team'), team_id: z.uuid(), team_name: z.string() }),
-  z.object({ kind: z.literal('exception'), overrides_teams: z.boolean() }),
+  z.object({ kind: z.literal('person') }),
+  z.object({ kind: z.literal('exception'), overrides_teams: z.literal(true) }),
   z.object({ kind: z.literal('none') }),
 ]);
 export type AccessSource = z.infer<typeof accessSourceSchema>;

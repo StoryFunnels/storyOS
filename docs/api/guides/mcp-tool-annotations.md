@@ -7,7 +7,7 @@ whether it only reads (`readOnlyHint`), whether it can delete or overwrite (`des
 (`idempotentHint`, stated only where it is true) and whether it can reach outside the workspace (`openWorldHint`). Claude and ChatGPT use them to decide what to
 run without asking, and both directories require them.
 
-For the 219 tools a customer connection is offered: 99 only read, 68 may delete or overwrite, 16 can reach outside StoryOS.
+For the 225 tools a customer connection is offered: 101 only read, 71 may delete or overwrite, 16 can reach outside StoryOS.
 
 **How to read the columns**
 
@@ -52,6 +52,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `create_space` | Create space | no | no |  | no |
 | `create_space_group` | Create space group | no | no |  | no |
 | `create_space_view` | Create a space view | no | no |  | no |
+| `create_team` | Create team | no | no |  | no |
 | `create_view` | Create view | no | no |  | no |
 | `create_workspace` | Create a workspace | no | no |  | no |
 | `delegate_to_agent` | Delegate a record to an agent | no | yes |  | yes |
@@ -71,6 +72,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `delete_space` | Delete space | no | yes | yes | no |
 | `delete_space_group` | Delete space group | no | yes | yes | no |
 | `delete_space_view` | Delete a space view | no | yes | yes | no |
+| `delete_team` | Delete team | no | yes | yes | no |
 | `delete_view` | Delete view | no | yes | yes | no |
 | `delete_webhook` | Delete webhook | no | yes | yes | no |
 | `describe_database` | Describe database | yes | no |  | no |
@@ -95,6 +97,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `get_bulk_record_job` | Poll a bulk record job | yes | no |  | no |
 | `get_credential` | Get credential (token) scope and window | yes | no |  | no |
 | `get_document` | Get document | yes | no |  | no |
+| `get_effective_access` | Get effective access | yes | no |  | no |
 | `get_field_usage` | Get field usage | yes | no |  | no |
 | `get_history` | Get record history | yes | no |  | no |
 | `get_linear_ownership` | Get Linear ownership | yes | no |  | no |
@@ -168,6 +171,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `list_space_views` | List space views | yes | no |  | no |
 | `list_spaces` | List spaces | yes | no |  | no |
 | `list_spaces_trash` | List deleted spaces | yes | no |  | no |
+| `list_teams` | List teams | yes | no |  | no |
 | `list_templates` | List starter templates | yes | no |  | no |
 | `list_trash` | List trash | yes | no |  | no |
 | `list_validation_rules` | List validation rules | yes | no |  | no |
@@ -212,6 +216,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `set_personal_filter` | Set my personal filter | no | no | yes | no |
 | `setup_agents` | Set up the agent engine | no | no | yes | no |
 | `share_view` | Publish a view to a public read-only link | no | yes | yes | yes |
+| `share_with_team` | Share with team | no | yes | yes | no |
 | `sync_source` | Sync source now | no | yes |  | yes |
 | `take_over_automation` | Take over automation | no | yes | yes | no |
 | `test_automation` | Test automation | no | yes |  | yes |
@@ -235,6 +240,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `update_space` | Update space | no | yes | yes | no |
 | `update_space_group` | Update space group | no | yes | yes | no |
 | `update_space_view` | Update or move a space view | no | yes | yes | no |
+| `update_team` | Update team | no | yes |  | no |
 | `update_view` | Update view | no | yes | yes | no |
 | `update_webhook` | Update webhook | no | yes | yes | no |
 | `update_workspace` | Update workspace | no | yes | yes | no |

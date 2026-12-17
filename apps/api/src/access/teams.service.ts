@@ -381,9 +381,9 @@ export class TeamsService {
   }
 
   private sourceOf(grant: GrantRow, teamNames: Map<string, string>): AccessSource {
-    return grant.teamId
-      ? { kind: 'team', team_id: grant.teamId, team_name: teamNames.get(grant.teamId) ?? '' }
-      : { kind: 'exception', overrides_teams: grant.overridesTeams };
+    if (grant.teamId) return { kind: 'team', team_id: grant.teamId, team_name: teamNames.get(grant.teamId) ?? '' };
+    // A plain personal grant is a person's own share; only one carrying overrides_teams is an exception (it wins over teams).
+    return grant.overridesTeams ? { kind: 'exception', overrides_teams: true } : { kind: 'person' };
   }
 
   /**

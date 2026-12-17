@@ -108,6 +108,7 @@ personal view is only reachable from here today.
 |---|---|
 | `get_workspace` | One workspace by name, slug or id, with its full metadata and settings. |
 | `list_members` / `list_invites` | Who is in the workspace and their role (check **before** writing a `user` field — a non-member is rejected); invitations not yet accepted. Read-only. |
+| `list_teams` / `get_effective_access` | Admin only. The teams with their members and what each is shared with; one person's level on every space and database and where it comes from (a team, an exception, an open space), or the matrix by team. |
 | `list_relations` / `get_relation` | The whole relation graph in one call (read before structural work); one relation's sides, cardinality, auto-link rules and the comparable fields `set_auto_link` accepts. |
 | `list_linked_records` | The full link set of one relation field on a record, as records you can act on. (Not `get_links`, which builds web URLs.) |
 | `list_records` | Records in the hand-arranged (drag) order a person sees — the one thing `query_records` can't express. |
