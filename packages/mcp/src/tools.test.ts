@@ -5485,7 +5485,7 @@ describe('get_workspace (#683)', () => {
     const GET = async (path: string) => {
       if (path === '/api/v1/workspaces') return { data: [WORKSPACE] };
       if (path === '/api/v1/workspaces/{ws}') {
-        return { data: { ...WORKSPACE, settings: { theme: 'dark' }, createdAt: '2026-01-01T00:00:00Z' } };
+        return { data: { ...WORKSPACE, role: 'admin', settings: { theme: 'dark', time_off: true }, createdAt: '2026-01-01T00:00:00Z' } };
       }
       throw new Error(`unmocked GET ${path}`);
     };
@@ -5503,10 +5503,12 @@ describe('get_workspace (#683)', () => {
     const handler = registerAndGet();
     const res = (await handler({ workspace: 'JCM Agency' })) as { isError?: boolean; content: Array<{ text: string }> };
     expect(res.isError).toBeUndefined();
-    // Only present on the single-item route's response in the fake client above —
-    // proves this went through GET /workspaces/{ws}, not a re-serving of the list.
-    expect(res.content[0]!.text).toContain('"settings"');
-    expect(res.content[0]!.text).toContain('"theme": "dark"');
+    // `role` and `time_off` exist ONLY on the single-item route's response in the fake client above — proves this went through
+    // GET /workspaces/{ws}, not a re-serving of the list. Ticket #1442: the settings blob itself (`theme` here) is NOT echoed to
+    // an AI; this used to assert it WAS ("theme": "dark"), which pinned the leak as a feature. The allowlist is in workspace-view.test.ts.
+    expect(res.content[0]!.text).toContain('"role": "admin"');
+    expect(JSON.parse(res.content[0]!.text).settings).toEqual({ time_off: true });
+    expect(res.content[0]!.text).not.toContain('theme');
   });
 
   it('resolves by id, slug, or name — same as every other tool\'s `workspace` param', async () => {
