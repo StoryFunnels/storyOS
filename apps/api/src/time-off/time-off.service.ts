@@ -1,18 +1,21 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import {
-  TIME_OFF_DEFAULT_DAYS,
   TIME_OFF_FIRST_YEAR,
   type TimeOffBooking,
   type TimeOffBookingInput,
   type TimeOffCalendar,
   type TimeOffQuery,
+  type TimeOffRangeKind,
+  type TimeOffTerms,
 } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { memberships, timeOffBookings, user, workspaces } from '../db/schema';
+import { memberships, timeOffBookings, timeOffExtraDays, timeOffLeaveTypes, user, workspaces } from '../db/schema';
 import { codedException } from '../common/coded-exception';
 import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
+import { countedDays, holidaysOf, type StoredTerms } from './time-off-terms';
+import { resolvedTermsOf, storedTermsOf, storedWorkspaceTerms } from './time-off-terms-store';
 
 type BookingRow = typeof timeOffBookings.$inferSelect;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -36,17 +39,33 @@ export const isWorkingDay = (d: string) => {
 
 /** The row a booking input becomes: a swap's range spans its earliest and latest day, so one range query finds both kinds. */
 function toRow(input: TimeOffBookingInput) {
-  // The schema's refinement guarantees a vacation's start/end and a swap's pairs.
-  if (input.kind === 'vacation') return { kind: 'vacation', startDate: input.start!, endDate: input.end!, pairs: null };
+  // The schema's refinement guarantees a range kind's start/end (and a custom one's leave_type_id) and a swap's pairs.
+  if (input.kind !== 'swap') {
+    return {
+      kind: input.kind,
+      startDate: input.start!,
+      endDate: input.end!,
+      pairs: null,
+      leaveTypeId: input.kind === 'custom' ? input.leave_type_id! : null,
+      halfDay: input.half_day ?? null,
+    };
+  }
   const days = input.pairs!.flatMap((p) => [p.off, p.work]).sort();
   const pairs = [...input.pairs!].sort((a, b) => (a.off < b.off ? -1 : 1));
-  return { kind: 'swap', startDate: days[0]!, endDate: days.at(-1)!, pairs };
+  return { kind: 'swap', startDate: days[0]!, endDate: days.at(-1)!, pairs, leaveTypeId: null, halfDay: null };
 }
 
 function toBooking(row: BookingRow): TimeOffBooking {
-  return row.kind === 'swap'
-    ? { id: row.id, user_id: row.userId, kind: 'swap', pairs: row.pairs ?? [] }
-    : { id: row.id, user_id: row.userId, kind: 'vacation', start: row.startDate, end: row.endDate };
+  if (row.kind === 'swap') return { id: row.id, user_id: row.userId, kind: 'swap', pairs: row.pairs ?? [] };
+  return {
+    id: row.id,
+    user_id: row.userId,
+    kind: row.kind as TimeOffRangeKind,
+    start: row.startDate,
+    end: row.endDate,
+    ...(row.halfDay ? { half_day: row.halfDay as 'am' | 'pm' } : {}),
+    ...(row.leaveTypeId ? { leave_type_id: row.leaveTypeId } : {}),
+  };
 }
 
 /**
@@ -71,7 +90,7 @@ export class TimeOffService {
   }
 
   /** The people on the calendar: active members and admins. Guests are not on it, and neither is anyone who left. */
-  private people(workspaceId: string) {
+  people(workspaceId: string) {
     return this.db
       .select({ userId: memberships.userId, name: user.name, image: user.image, joinedAt: memberships.createdAt })
       .from(memberships)
@@ -89,7 +108,7 @@ export class TimeOffService {
   async calendar(workspaceId: string, me: string, q: TimeOffQuery): Promise<TimeOffCalendar> {
     const people = await this.people(workspaceId);
     const ids = people.map((p) => p.userId);
-    const [rows, carried, left] = ids.length
+    const [rows, balances] = ids.length
       ? await Promise.all([
           this.db
             .select()
@@ -103,62 +122,130 @@ export class TimeOffService {
               ),
             )
             .orderBy(asc(timeOffBookings.startDate)),
-          this.carriedInto(workspaceId, people, q.year),
-          // Left for the year = what carries into the next one (planned days included).
-          this.carriedInto(workspaceId, people, q.year + 1),
+          this.balances(workspaceId, people, q.year),
         ])
-      : [[], new Map<string, number>(), new Map<string, number>()];
+      : [[], { carried: new Map<string, number>(), left: new Map<string, number>() }];
     return {
       me,
       people: people.map((p) => ({
         user_id: p.userId,
         name: p.name,
         image: p.image,
-        carried_over: carried.get(p.userId) ?? 0,
-        days_left: left.get(p.userId) ?? 0,
+        carried_over: balances.carried.get(p.userId) ?? 0,
+        days_left: balances.left.get(p.userId) ?? 0,
       })),
       bookings: rows.map(toBooking),
     };
   }
 
+  /** Every person's stored terms in the workspace (a person with none is absent: they have no terms of their own). */
+  termsOf(workspaceId: string, userIds?: string[]): Promise<Map<string, StoredTerms>> {
+    return storedTermsOf(this.db, workspaceId, userIds);
+  }
+
+  /** The workspace's own default terms as stored (undefined when nothing is set). */
+  workspaceTermsOf(workspaceId: string): Promise<StoredTerms | undefined> {
+    return storedWorkspaceTerms(this.db, workspaceId);
+  }
+
+  /** THE resolver (person, else workspace default, else built-in): see `resolvedTermsOf` in time-off-terms-store.ts. */
+  resolvedTermsOf(workspaceId: string, userIds: string[]): Promise<Map<string, TimeOffTerms>> {
+    return resolvedTermsOf(this.db, workspaceId, userIds);
+  }
+
+  /** One-off extra days (ticket #1432), oldest first. */
+  async extraDaysOf(workspaceId: string, userIds?: string[]) {
+    return this.db
+      .select()
+      .from(timeOffExtraDays)
+      .where(and(eq(timeOffExtraDays.workspaceId, workspaceId), ...(userIds ? [inArray(timeOffExtraDays.userId, userIds)] : [])))
+      .orderBy(asc(timeOffExtraDays.createdAt));
+  }
+
   /**
-   * The days each person brings into `year` (Anton, 2026-12-08: unused days carry over, and keep adding up): TIME_OFF_DEFAULT_DAYS
-   * for every year from their start to `year − 1`, minus the working days of their vacations in those years. Their start is the
-   * year they joined this workspace, never before TIME_OFF_FIRST_YEAR. Nobody sets any of it.
+   * What each person brought into `year` (`carried`) and has left in it (`left`), from THEIR terms (ticket #1432). With no terms set
+   * this is the rule of before (Anton, 2026-12-08: unused days carry over, and keep adding up): the allowance (TIME_OFF_DEFAULT_DAYS)
+   * for every year from their start to `year - 1`, minus the working days of their vacations in those years. Their start is the year
+   * they joined this workspace, never before TIME_OFF_FIRST_YEAR.
+   *
+   * A day counts when it is one of the person's working weekdays and not one of their holidays; a half day counts 0.5; only a
+   * `vacation` counts at all. Carry-over off: each year stands alone (`carried` is 0, `left` is the allowance minus that year's use, and
+   * a year below zero does not follow the person into the next). The terms are the CURRENT terms for every year, so changing one
+   * recomputes the whole history: nothing is snapshotted.
    */
-  private async carriedInto(workspaceId: string, people: Array<{ userId: string; joinedAt: Date }>, year: number) {
+  private async balances(workspaceId: string, people: Array<{ userId: string; joinedAt: Date }>, year: number) {
     const startOf = new Map(people.map((p) => [p.userId, Math.max(TIME_OFF_FIRST_YEAR, p.joinedAt.getUTCFullYear())]));
     const earliest = Math.min(...startOf.values());
-    const before = earliest < year
-      ? await this.db
-          .select({ userId: timeOffBookings.userId, start: timeOffBookings.startDate, end: timeOffBookings.endDate })
-          .from(timeOffBookings)
-          .where(
-            and(
-              eq(timeOffBookings.workspaceId, workspaceId),
-              eq(timeOffBookings.kind, 'vacation'),
-              inArray(timeOffBookings.userId, [...startOf.keys()]),
-              lte(timeOffBookings.startDate, `${year - 1}-12-31`),
-              gte(timeOffBookings.endDate, `${earliest}-01-01`),
-            ),
-          )
-      : [];
-    const used = new Map<string, number>();
-    for (const b of before) {
-      const from = `${startOf.get(b.userId)}-01-01`;
-      const to = `${year - 1}-12-31`;
-      const n = daysOf({ kind: 'vacation', start: b.start, end: b.end }).filter((d) => d >= from && d <= to && isWorkingDay(d)).length;
-      used.set(b.userId, (used.get(b.userId) ?? 0) + n);
+    const [bookings, resolved, extras] = await Promise.all([
+      earliest <= year
+        ? this.db
+            .select({ userId: timeOffBookings.userId, start: timeOffBookings.startDate, end: timeOffBookings.endDate, half: timeOffBookings.halfDay })
+            .from(timeOffBookings)
+            .where(
+              and(
+                eq(timeOffBookings.workspaceId, workspaceId),
+                eq(timeOffBookings.kind, 'vacation'),
+                inArray(timeOffBookings.userId, [...startOf.keys()]),
+                lte(timeOffBookings.startDate, `${year}-12-31`),
+                gte(timeOffBookings.endDate, `${earliest}-01-01`),
+              ),
+            )
+        : [],
+      this.resolvedTermsOf(workspaceId, [...startOf.keys()]),
+      this.extraDaysOf(workspaceId, [...startOf.keys()]),
+    ]);
+    const terms = new Map([...resolved].map(([id, t]) => [id, { t, holidays: new Set(holidaysOf(t).keys()) }] as const));
+    // extra[user][year] = the one-off days an admin gave (+) or took (-) for that year: they add to that year's allowance.
+    const extra = new Map<string, Map<number, number>>();
+    for (const e of extras) {
+      const perYear = extra.get(e.userId) ?? new Map<number, number>();
+      perYear.set(e.year, (perYear.get(e.year) ?? 0) + e.days);
+      extra.set(e.userId, perYear);
     }
-    return new Map(
-      [...startOf].map(([userId, start]) => [userId, TIME_OFF_DEFAULT_DAYS * Math.max(0, year - start) - (used.get(userId) ?? 0)]),
-    );
+    // used[user][year] = the days their vacations take in that year.
+    const used = new Map<string, Map<number, number>>();
+    for (const b of bookings) {
+      const mine = terms.get(b.userId)!;
+      const from = `${startOf.get(b.userId)}-01-01`;
+      const to = `${year}-12-31`;
+      const perYear = used.get(b.userId) ?? new Map<number, number>();
+      for (const d of daysOf({ kind: 'vacation', start: b.start, end: b.end })) {
+        if (d < from || d > to) continue;
+        const n = countedDays(mine.t, mine.holidays, [d], b.half);
+        if (n) perYear.set(Number(d.slice(0, 4)), (perYear.get(Number(d.slice(0, 4))) ?? 0) + n);
+      }
+      used.set(b.userId, perYear);
+    }
+    const carried = new Map<string, number>();
+    const left = new Map<string, number>();
+    for (const [userId, start] of startOf) {
+      const { t } = terms.get(userId)!;
+      const useIn = (a: number, z: number) => {
+        let n = 0;
+        for (let y = a; y <= z; y++) n += used.get(userId)?.get(y) ?? 0;
+        return n;
+      };
+      const extraIn = (a: number, z: number) => {
+        let n = 0;
+        for (const [y, d] of extra.get(userId) ?? []) if (y >= a && y <= z) n += d;
+        return n;
+      };
+      if (t.carry_over) {
+        carried.set(userId, t.allowance_days * Math.max(0, year - start) + extraIn(-Infinity, year - 1) - useIn(start, year - 1));
+        left.set(userId, t.allowance_days * Math.max(0, year + 1 - start) + extraIn(-Infinity, year) - useIn(start, year));
+      } else {
+        carried.set(userId, 0);
+        left.set(userId, year >= start ? t.allowance_days + extraIn(year, year) - useIn(year, year) : 0);
+      }
+    }
+    return { carried, left };
   }
 
   async create(workspaceId: string, userId: string, input: TimeOffBookingInput): Promise<TimeOffBooking> {
     const booking = await this.db.transaction(async (tx) => {
       await this.lockMember(tx, workspaceId, userId);
       await this.assertFree(tx, workspaceId, userId, input, null);
+      await this.assertLeaveType(tx, workspaceId, input);
       const [row] = await tx.insert(timeOffBookings).values({ workspaceId, userId, ...toRow(input) }).returning();
       return toBooking(row!);
     });
@@ -172,6 +259,7 @@ export class TimeOffService {
       await this.lockMember(tx, workspaceId, userId);
       await this.own(tx, workspaceId, userId, id);
       await this.assertFree(tx, workspaceId, userId, input, id);
+      await this.assertLeaveType(tx, workspaceId, input);
       const [row] = await tx
         .update(timeOffBookings)
         .set({ ...toRow(input), updatedAt: new Date() })
@@ -190,6 +278,16 @@ export class TimeOffService {
       .returning({ id: timeOffBookings.id });
     if (!gone.length) throw new NotFoundException('Booking not found');
     this.projection.dispatch(workspaceId);
+  }
+
+  /** A `custom` booking points at a leave type of THIS workspace (422 otherwise: the type is part of what was sent, not a path). */
+  private async assertLeaveType(tx: Tx, workspaceId: string, input: TimeOffBookingInput) {
+    if (input.kind !== 'custom') return;
+    const [row] = await tx
+      .select({ id: timeOffLeaveTypes.id })
+      .from(timeOffLeaveTypes)
+      .where(and(eq(timeOffLeaveTypes.id, input.leave_type_id!), eq(timeOffLeaveTypes.workspaceId, workspaceId)));
+    if (!row) throw codedException(422, 'time_off_leave_type_unknown', 'That leave type does not exist in this workspace', { leave_type_id: input.leave_type_id });
   }
 
   /** One writer per member at a time, so two saves at once cannot both pass the overlap check. */
@@ -230,3 +328,4 @@ export class TimeOffService {
     }
   }
 }
+

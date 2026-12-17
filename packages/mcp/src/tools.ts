@@ -3173,7 +3173,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
             person: name.get(b.user_id) ?? b.user_id,
             mine: b.user_id === cal.me,
             booking: b.id,
-            ...(b.kind === 'vacation' ? { kind: 'vacation', start: b.start, end: b.end } : { kind: 'swap', pairs: b.pairs }),
+            ...(b.kind === 'swap' ? { kind: 'swap', pairs: b.pairs } : { kind: b.kind, start: b.start, end: b.end, ...(b.half_day ? { half_day: b.half_day } : {}) }),
           })),
           // The server's count (24 a year, carried over, minus marked working days, planned included): quote it, never recount.
           days_left: Object.fromEntries(cal.people.map((p) => [p.name, p.days_left])),

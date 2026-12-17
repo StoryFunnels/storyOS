@@ -10,12 +10,13 @@ import { TimeOffController } from './time-off.controller';
 import { TimeOffDbService } from './time-off-db.service';
 import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
 import { TimeOffService } from './time-off.service';
+import { TimeOffTermsService } from './time-off-terms.service';
 
 /** Time off (ticket #1403): the team calendar, off until the workspace's admin turns it on (`workspaces.settings.time_off`). */
 @Module({
   imports: [WorkspacesModule, DatabasesModule, FieldsModule, RecordsModule, RelationsModule, ViewsModule, MembersDbModule],
   controllers: [TimeOffController],
-  providers: [TimeOffService, TimeOffDbService, TimeOffProjectionSubscriber],
+  providers: [TimeOffService, TimeOffTermsService, TimeOffDbService, TimeOffProjectionSubscriber],
   // Ticket #1421 — the global erasure (GdprService) runs the projection for every workspace the person leaves.
   exports: [TimeOffProjectionSubscriber],
 })
