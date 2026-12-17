@@ -3183,7 +3183,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         const last = to ?? new Date(Date.parse(`${first}T00:00:00Z`) + 27 * 86_400_000).toISOString().slice(0, 10);
         const year = Number(today.slice(0, 4));
         const cal = await unwrap<TimeOffCalendar>(
-          client.GET('/api/v1/workspaces/{ws}/time-off', { params: { path, query: { year, from: first, to: last } } } as never),
+          client.GET('/api/v1/workspaces/{ws}/time-off', { params: { path, query: { year, from: first, to: last, today } } } as never),
         );
         const name = new Map(cal.people.map((p) => [p.user_id, p.name]));
         return text({
@@ -3202,6 +3202,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           ...(Object.values(cal.requires_approval).some(Boolean) ? { requires_approval: Object.entries(cal.requires_approval).filter(([, v]) => v).map(([k]) => k), approver_name: cal.approver_name } : {}),
           // The server's count (24 a year, carried over, minus marked working days, planned included): quote it, never recount.
           days_left: Object.fromEntries(cal.people.map((p) => [p.name, p.days_left])),
+          // Ticket #1452: each person's public holidays in the window (date and name), and the days of THIS year already taken (used)
+          // or still ahead (booked): the server states them for you and for an admin's whole team, never for a member's teammates.
+          holidays: Object.fromEntries(cal.people.filter((p) => p.holidays.length).map((p) => [p.name, p.holidays])),
+          days: Object.fromEntries(cal.people.filter((p) => p.used !== undefined).map((p) => [p.name, { used: p.used, booked: p.booked }])),
           // Ticket #1436: days asked for and not yet approved, per person (they are not in days_left).
           ...(cal.people.some((p) => p.requested) ? { requested: Object.fromEntries(cal.people.filter((p) => p.requested).map((p) => [p.name, p.requested])) } : {}),
           year,

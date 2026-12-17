@@ -18,9 +18,9 @@ const CALENDAR = {
   requires_approval: { vacation: false, sick: false, unpaid: false, custom: false, swap: false },
   approver_name: null,
   people: [
-    { user_id: 'u-anton', name: 'Anton', image: null, carried_over: 0, days_left: 21 },
-    { user_id: 'u-ilya', name: 'Ilya', image: null, carried_over: 0, days_left: 23 },
-    { user_id: 'u-ievgen', name: 'Ievgen', image: null, carried_over: 0, days_left: 24 },
+    { user_id: 'u-anton', name: 'Anton', image: null, carried_over: 0, days_left: 21, holidays: [], used: 2, booked: 1 },
+    { user_id: 'u-ilya', name: 'Ilya', image: null, carried_over: 0, days_left: 23, holidays: [{ date: '2026-12-25', name: 'Christmas Day' }] },
+    { user_id: 'u-ievgen', name: 'Ievgen', image: null, carried_over: 0, days_left: 24, holidays: [] },
   ],
   bookings: [
     { id: 'b-1', user_id: 'u-ilya', kind: 'vacation', start: '2026-12-28', end: '2026-12-31' },
@@ -67,7 +67,7 @@ describe('time_off: who is away', () => {
       {
         method: 'GET',
         path: '/api/v1/workspaces/{ws}/time-off',
-        params: { path: { ws: 'ws-1' }, query: { year: Number(today.slice(0, 4)), from: today, to: iso(Date.parse(`${today}T00:00:00Z`) + 27 * 86_400_000) } },
+        params: { path: { ws: 'ws-1' }, query: { year: Number(today.slice(0, 4)), from: today, today, to: iso(Date.parse(`${today}T00:00:00Z`) + 27 * 86_400_000) } },
       },
     ]);
     expect(out.away).toEqual([
@@ -80,6 +80,12 @@ describe('time_off: who is away', () => {
     const out = json(await setup().run({ from: '2026-12-01', to: '2026-12-31' }));
     expect(out.days_left).toEqual({ Anton: 21, Ilya: 23, Ievgen: 24 });
     expect([out.from, out.to]).toEqual(['2026-12-01', '2026-12-31']);
+  });
+
+  it("shows teammates' holidays by name, and used and booked only where the server sent them (a member's teammates carry none)", async () => {
+    const out = json(await setup().run({ from: '2026-12-01', to: '2026-12-31' }));
+    expect(out.holidays).toEqual({ Ilya: [{ date: '2026-12-25', name: 'Christmas Day' }] });
+    expect(out.days).toEqual({ Anton: { used: 2, booked: 1 } });
   });
 
   it('says plainly that Time off is off in the workspace, and is marked as an error', async () => {

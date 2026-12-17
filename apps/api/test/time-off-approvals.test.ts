@@ -111,7 +111,7 @@ describe('off by default: exactly the behaviour of before', () => {
     expect(res.statusCode, res.body).toBe(201);
     expect(Object.keys(res.json()).sort()).toEqual(['end', 'id', 'kind', 'start', 'user_id']);
     const cal = await calendar(admin);
-    expect(Object.keys(cal.people.find((p) => p.user_id === omar.id)!).sort()).toEqual(['carried_over', 'days_left', 'image', 'name', 'user_id']);
+    expect(Object.keys(cal.people.find((p) => p.user_id === omar.id)!).sort()).toEqual(['booked', 'carried_over', 'days_left', 'holidays', 'image', 'name', 'used', 'user_id']);
     expect(cal.bookings.find((b) => b.id === res.json().id)).not.toHaveProperty('status');
     const own = (await calendar(omar)) as unknown as { requires_approval: Record<string, boolean>; approver_name: string | null };
     expect(own.requires_approval, 'switch off: nothing needs approval, whoever has an approver').toEqual({ vacation: false, sick: false, unpaid: false, custom: false, swap: false });
