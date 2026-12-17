@@ -19,17 +19,18 @@ const CALENDAR = {
   approver_name: null,
   people: [
     { user_id: 'u-anton', name: 'Anton', image: null, carried_over: 0, days_left: 21, holidays: [], used: 2, booked: 1 },
-    // Ticket #1455: a plain member's calendar carries no balance for a teammate (the server leaves them out), and reads a teammate's sick as away.
+    // Ticket #1455: a plain member's calendar carries no balance for a teammate (the server leaves them out). Ticket #1460: a teammate's
+    // leave kind is the real one (the server no longer sends "away").
     { user_id: 'u-ilya', name: 'Ilya', image: null, holidays: [{ date: '2026-12-25', name: 'Christmas Day' }] },
     { user_id: 'u-ievgen', name: 'Ievgen', image: null, holidays: [] },
   ],
   bookings: [
     { id: 'b-1', user_id: 'u-ilya', kind: 'vacation', start: '2026-12-28', end: '2026-12-31' },
     { id: 'b-2', user_id: 'u-anton', kind: 'swap', pairs: [{ off: '2026-12-11', work: '2026-12-12' }] },
-    { id: 'b-3', user_id: 'u-ievgen', kind: 'away', start: '2026-12-14', end: '2026-12-15' },
+    { id: 'b-3', user_id: 'u-ievgen', kind: 'sick', start: '2026-12-14', end: '2026-12-15' },
   ],
 };
-/** What the same server sends an ADMIN: every entry carries its balance, and every kind is real. */
+/** What the same server sends an ADMIN: every entry carries its balance (the kinds are the real ones for everyone). */
 const ADMIN_CALENDAR = {
   ...CALENDAR,
   me: 'u-ievgen',
@@ -87,7 +88,7 @@ describe('time_off: who is away', () => {
     expect(out.away).toEqual([
       { person: 'Ilya', mine: false, booking: 'b-1', kind: 'vacation', start: '2026-12-28', end: '2026-12-31' },
       { person: 'Anton', mine: true, booking: 'b-2', kind: 'swap', pairs: [{ off: '2026-12-11', work: '2026-12-12' }] },
-      { person: 'Ievgen', mine: false, booking: 'b-3', kind: 'away', start: '2026-12-14', end: '2026-12-15' },
+      { person: 'Ievgen', mine: false, booking: 'b-3', kind: 'sick', start: '2026-12-14', end: '2026-12-15' },
     ]);
   });
 
@@ -109,10 +110,12 @@ describe('time_off: who is away', () => {
     expect(JSON.stringify(member)).not.toContain('"carried_over"');
   });
 
-  it('a teammate\'s leave reaches the AI as the server sent it: away for a member, the real kind for an admin', async () => {
+  it('a teammate\'s leave reaches the AI with its real kind, for a member and an admin alike (ticket #1460)', async () => {
     const asMember = json(await setup().run({ from: '2026-12-01', to: '2026-12-31' }));
-    expect(asMember.away.find((a: { booking: string }) => a.booking === 'b-3')).toMatchObject({ person: 'Ievgen', kind: 'away', start: '2026-12-14', end: '2026-12-15' });
-    expect(JSON.stringify(asMember)).not.toContain('sick');
+    expect(asMember.away.find((a: { booking: string }) => a.booking === 'b-3')).toMatchObject({ person: 'Ievgen', kind: 'sick', start: '2026-12-14', end: '2026-12-15' });
+    expect(asMember.away.some((a: { kind: string }) => a.kind === 'away')).toBe(false);
+    // Opening the kind opened nothing else: a member's list still holds no teammate's number.
+    expect(Object.keys(asMember.days_left)).toEqual(['Anton']);
     const asAdmin = json(await setup({ role: 'admin', calendar: ADMIN_CALENDAR }).run({ from: '2026-12-01', to: '2026-12-31' }));
     expect(asAdmin.away.find((a: { booking: string }) => a.booking === 'b-3')).toMatchObject({ kind: 'sick' });
   });

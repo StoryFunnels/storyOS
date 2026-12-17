@@ -104,9 +104,9 @@ const approvalFields = {
 };
 
 /**
- * Ticket #1455 - what a booking's `kind` reads as to someone who may not know the real one. A member viewing a TEAMMATE's sick, unpaid,
- * named leave or swap (unless the workspace allows leave types to be shown: ticket #1435) gets `away`: the day is on the calendar, the
- * reason is not. The person themself and an admin read the real kind. Only ever a RESPONSE value: nobody can book `away`.
+ * Ticket #1455 made a member read a teammate's sick, unpaid, named leave and swap as `away`; ticket #1460 reversed it: every viewer reads
+ * the real kind, so the server no longer produces `away`. It stays a valid response value only so a client typed against ticket #1455
+ * keeps compiling; do not build on it. Nobody can book `away`.
  */
 export const TIME_OFF_AWAY = 'away' as const;
 
@@ -114,7 +114,7 @@ export const timeOffBookingSchema = z.discriminatedUnion('kind', [
   z.object({
     id: z.uuid(),
     user_id: z.string(),
-    /** `away` (ticket #1455) is what a member reads for a teammate's sick / unpaid / named leave / swap day: see TIME_OFF_AWAY. */
+    /** The real kind, for every viewer (ticket #1460). `away` (ticket #1455) is no longer sent: see TIME_OFF_AWAY. */
     kind: z.enum([...TIME_OFF_RANGE_KINDS, TIME_OFF_AWAY]),
     start: isoDate,
     end: isoDate,
