@@ -7,10 +7,12 @@ import { call, joinAs } from './helpers/members';
 import type { Person } from './helpers/members';
 import { DB } from '../src/db/db.module';
 import type { Db } from '../src/db/client';
-import { activityEvents, fields, memberships, recordFieldChanges, recordVersions, records, selectOptions } from '../src/db/schema';
+import { sql } from 'drizzle-orm';
+import { activityEvents, comments, recordLinks, fields, memberships, recordFieldChanges, recordVersions, records, selectOptions } from '../src/db/schema';
 import { MembersProjectionSubscriber } from '../src/members/members-projection.subscriber';
 import { TimeOffProjectionSubscriber } from '../src/time-off/time-off-projection.subscriber';
 import { TIME_OFF_PROJECTION_ACTOR } from '../src/time-off/time-off-db.service';
+import { FieldsService } from '../src/fields/fields.service';
 import { RecordsService } from '../src/records/records.service';
 import { WebhooksService } from '../src/webhooks/webhooks.service';
 
@@ -312,5 +314,144 @@ describe('what already shipped is corrected by the next run, and leaves no trace
     expect(now.map((r) => r.title)).toEqual(['Proj Mate · Away']);
     expect(now[0]!.id).not.toBe(was.id);
     expect(await db.select().from(recordVersions).where(eq(recordVersions.recordId, was.id))).toEqual([]);
+  });
+});
+
+/**
+ * Ticket #1458 (Otto's follow-up) - the old kind must survive NOWHERE once a legacy row is corrected. The fixture is made the way the old
+ * projection made it, through the real write paths, so every store it ever wrote to holds the secret: a record whose kind is Sick and
+ * whose history says so (A: a real booking), one whose key matches no booking (B: an orphan), one in the trash (C), each with a comment,
+ * a watcher and a stored webhook delivery. Then ONE sweep reads every text and jsonb column of every table for the secret, so a store
+ * nobody thought of is found too. The markers are unique to this fixture: the legacy title and the legacy Sick option's id.
+ */
+describe('the old kind survives nowhere after the correction', () => {
+  let legacy: Person;
+  let sickOptionId: string;
+  let ids: { a: string; b: string; c: string; d: string };
+  let versionOfA: string;
+  const TITLE = 'Proj Legacy · Sick';
+
+  it('set up: four legacy rows (one sick-then-vacation) with a comment, a watcher and a stored webhook delivery each', async () => {
+    legacy = await joinAs(app, admin.token, ws, 'Proj Legacy', 'member');
+    await settle();
+    const records$ = app.get(RecordsService);
+    const kind = await kindField();
+    await book(legacy, { kind: 'sick', start: '2027-04-05', end: '2027-04-06' });
+    await book(legacy, { kind: 'vacation', start: '2027-06-14', end: '2027-06-15' });
+    await app.get(FieldsService).addOption(toDb, kind.id, { label: 'Sick', color: 'red' });
+    sickOptionId = (await db.query.selectOptions.findFirst({ where: and(eq(selectOptions.fieldId, kind.id), eq(selectOptions.label, 'Sick')) }))!.id;
+    const a = (await rowsOf(admin)).rows.find((r) => r.title === 'Proj Legacy · Away')!;
+    await records$.update(ws, toDb, a.id, { kind: sickOptionId, name: TITLE }, TIME_OFF_PROJECTION_ACTOR, 0, 'automation').catch((e: { response?: unknown }) => { throw new Error('update ' + JSON.stringify(e.response)); });
+    const person = (a.values['person'] as Array<{ id: string }>)[0]!.id;
+    const mk = (v: Record<string, unknown>) => records$.create(ws, toDb, v, TIME_OFF_PROJECTION_ACTOR, 0, 'automation').catch((e: { response?: unknown }) => { throw new Error(JSON.stringify(e.response)); }) as Promise<{ id: string }>;
+    const b = await mk({ name: TITLE, kind: sickOptionId, start: '2027-05-03', end: '2027-05-04', entry_key: 'orphan-legacy-key', person: [person] });
+    const c = await mk({ name: TITLE, kind: sickOptionId, start: '2027-05-10', end: '2027-05-11', entry_key: 'trashed-legacy-key', person: [person] });
+    await db.update(records).set({ deletedAt: new Date() }).where(eq(records.id, c.id));
+    // D: a row that is Vacation NOW but was sick in between (an edit under the old projection updated it in place): its kind matches, its history does not.
+    const d = (await rowsOf(admin)).rows.find((r) => r.title === 'Proj Legacy · Vacation')!;
+    const vacationOpt = (await db.query.selectOptions.findFirst({ where: and(eq(selectOptions.fieldId, kind.id), eq(selectOptions.label, 'Vacation')) }))!.id;
+    await records$.update(ws, toDb, d.id, { kind: sickOptionId, name: TITLE }, TIME_OFF_PROJECTION_ACTOR, 0, 'automation');
+    await records$.update(ws, toDb, d.id, { kind: vacationOpt, name: 'Proj Legacy · Vacation' }, TIME_OFF_PROJECTION_ACTOR, 0, 'automation');
+    ids = { a: a.id, b: b.id, c: c.id, d: d.id };
+    for (const id of [a.id, b.id]) {
+      expect((await as(mate, 'POST', `${R()}/records/${id}/comments`, { body: [{ type: 'text', text: 'get well' }] })).statusCode).toBe(201);
+      expect((await as(mate, 'POST', `${R()}/records/${id}/watch`)).statusCode).toBeLessThan(300);
+    }
+    versionOfA = (await db.select().from(recordVersions).where(eq(recordVersions.recordId, a.id)))[0]!.id;
+    await webhooks.tick();
+    // E: a row deleted long ago (a booking removed under the old projection): its own history went with it, but the link events on the
+    // person's Members row and the webhook deliveries still carry its title, and nothing but the title says whose they are.
+    const e = await mk({ name: TITLE, kind: sickOptionId, start: '2027-07-05', end: '2027-07-06', entry_key: 'long-gone-key', person: [person] });
+    await webhooks.tick();
+    await db.delete(records).where(eq(records.id, e.id));
+    // The fixture really is dirty everywhere it is supposed to be: otherwise the sweep below proves nothing.
+    expect(await sweep([TITLE, sickOptionId])).not.toEqual([]);
+    expect((await db.select().from(records).where(eq(records.id, c.id)))[0]!.deletedAt).not.toBeNull();
+  });
+
+  const sweep = async (needles: string[]) => {
+    const cols = (await db.execute(sql`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND data_type IN ('text', 'jsonb', 'json', 'character varying', 'ARRAY')`)) as unknown as { rows?: Array<{ table_name: string; column_name: string }> } & Array<{ table_name: string; column_name: string }>;
+    const list = cols.rows ?? cols;
+    const found: string[] = [];
+    for (const { table_name, column_name } of list) {
+      for (const n of needles) {
+        const res = (await db.execute(sql.raw(`SELECT count(*)::int AS n FROM "${table_name}" WHERE "${column_name}"::text ILIKE '%${n.replace(/'/g, "''")}%'`))) as unknown as { rows?: Array<{ n: number }> } & Array<{ n: number }>;
+        if (((res.rows ?? res)[0]?.n ?? 0) > 0) found.push(`${table_name}.${column_name} holds ${n}`);
+      }
+    }
+    return found;
+  };
+
+  it('the correction runs', async () => {
+    app.get(TimeOffProjectionSubscriber).dispatch(ws);
+    await settle();
+  });
+
+  it('(1) versions, field changes, history and restore: the old rows have none, and no version can be restored', async () => {
+    for (const id of Object.values(ids)) {
+      expect(await db.select().from(recordVersions).where(eq(recordVersions.recordId, id))).toEqual([]);
+      expect(await db.select().from(recordFieldChanges).where(eq(recordFieldChanges.recordId, id))).toEqual([]);
+    }
+    expect((await as(admin, 'GET', `${R()}/records/${ids.a}/versions`)).statusCode).toBe(404);
+    expect((await as(admin, 'POST', `${R()}/records/${ids.a}/versions/${versionOfA}/restore`)).statusCode).toBe(404);
+  });
+
+  it('(2) activity: no event of the old rows, and the feeds of the person\'s Members record say nothing of the kind', async () => {
+    for (const id of Object.values(ids)) expect(await db.select().from(activityEvents).where(eq(activityEvents.recordId, id))).toEqual([]);
+    expect((await as(admin, 'GET', `${R()}/records/${ids.a}/activity`)).statusCode).toBe(404);
+    const members = (await as(admin, 'GET', `${R(membersDb)}/records?limit=200`)).json().data as Rec[];
+    const row = members.find((r) => r.title === 'Proj Legacy')!;
+    for (const path of ['activity', 'activity/hierarchy', 'versions']) {
+      const res = await as(mate, 'GET', `${R(membersDb)}/records/${row.id}/${path}`);
+      noLeak(`members row ${path}`, res.body);
+      expect(res.body).not.toContain(TITLE);
+    }
+  });
+
+  it('(3) the audit log (admin only: a member is refused) holds no trace of the old kind or of the deleted rows', async () => {
+    expect((await as(mate, 'GET', `/workspaces/${ws}/audit-log`)).statusCode).toBe(403);
+    const res = await as(admin, 'GET', `/workspaces/${ws}/audit-log?limit=100`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.body).not.toContain(TITLE);
+    expect(res.body).not.toContain(sickOptionId);
+  });
+
+  it('(4) search finds nothing of the old rows', async () => {
+    for (const q of ['Proj Legacy', 'Legacy Sick']) {
+      const res = await as(mate, 'GET', `/workspaces/${ws}/search?q=${encodeURIComponent(q)}`);
+      expect(res.body).not.toContain(TITLE);
+      for (const id of Object.values(ids)) expect(res.body).not.toContain(id);
+    }
+  });
+
+  it('(5) the trash: the soft-deleted legacy row is hard-deleted, so it cannot be listed or restored', async () => {
+    expect(await db.select().from(records).where(inArray(records.id, Object.values(ids)))).toEqual([]);
+    // The database is read-only to everyone (commenter at most), so the trash routes refuse even an admin; the rows are gone from the table all the same.
+    expect((await as(admin, 'GET', `${R()}/records/trash`)).statusCode).toBe(403);
+    expect((await as(admin, 'POST', `${R()}/records/batch-restore`, { record_ids: Object.values(ids) })).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await as(admin, 'POST', `${R()}/records/${ids.c}/restore`)).statusCode).toBeGreaterThanOrEqual(403);
+    expect((await rowsOf(admin)).raw).not.toContain(TITLE);
+    noLeak('records after a restore attempt', (await rowsOf(mate)).raw);
+  });
+
+  it('(6) comments, watchers, relation links and my-work hold nothing of the old rows', async () => {
+    for (const id of Object.values(ids)) {
+      expect(await db.select().from(comments).where(eq(comments.recordId, id))).toEqual([]);
+      expect(await db.select().from(recordLinks).where(sql`${recordLinks.fromRecordId} = ${id} OR ${recordLinks.toRecordId} = ${id}`)).toEqual([]);
+    }
+    noLeak('my-work', (await as(mate, 'GET', `/workspaces/${ws}/my-work`)).body);
+  });
+
+  it('(7) webhook deliveries (admin only) of the old rows are gone or hold no payload, and none is left to be sent', async () => {
+    const left = await sweep([TITLE, sickOptionId]);
+    expect(left, left.join('\n')).toEqual([]);
+    sent = [];
+    await webhooks.tick();
+    expect(sent.map((x) => x.body).join('\n')).not.toContain(TITLE);
+  });
+
+  it('(8) the whole database: no table holds the legacy title or the legacy option, nor the old rows\' ids', async () => {
+    const left = await sweep([TITLE, sickOptionId, ...Object.values(ids)]);
+    expect(left, left.join('\n')).toEqual([]);
   });
 });

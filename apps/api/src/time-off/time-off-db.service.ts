@@ -46,6 +46,8 @@ const VACATION = 'Vacation';
 const AWAY = 'Away';
 /** Who `kindShownTo` is asked about: a member who is neither the owner nor an admin, so it answers what a teammate may know. */
 const STRANGER = { userId: '', role: 'member' };
+/** A SQL text[] of `items`, for `LIKE ANY (...)`: one bound parameter per item, nothing interpolated into the statement. */
+const list = (items: string[]) => sql`ARRAY[${sql.join(items.map((i) => sql`${i}`), sql`, `)}]::text[]`;
 /** Options a database provisioned before ticket #1458 still carries. Each names a kind; `pruneKindOptions` removes them once no record uses them. */
 const LEGACY_KINDS = ['Day off', 'Sick', 'Unpaid', 'Other'];
 /** Ticket #1436: the Status column's options. The column exists only while "Bookings need approval" is on. */
@@ -123,7 +125,10 @@ export class TimeOffDbService {
     const members = await this.membersDb.ensureMembersDb(workspaceId);
     const database = existing ?? (await this.createDb(workspaceId, members.spaceId));
     const schema = await this.ensureSchema(workspaceId, database.id, members.id, approvals);
-    await this.writeEntries(workspaceId, database.id, schema, await this.entries(workspaceId, approvals));
+    // The options that still name a kind (a database provisioned before ticket #1458). While there are none, there is nothing to scrub.
+    const legacy = await this.legacyKindOptionIds(database.id);
+    const removed = await this.writeEntries(workspaceId, database.id, schema, await this.entries(workspaceId, approvals), legacy);
+    if (legacy.length) await this.scrubLegacyKind(workspaceId, database.id, schema.relationId, legacy, removed);
     await this.pruneKindOptions(database.id);
   }
 
@@ -254,6 +259,41 @@ export class TimeOffDbService {
     if (!have.has(AWAY)) await this.fields.addOption(databaseId, kind.id, { label: AWAY, color: 'gray' });
   }
 
+  private async legacyKindOptionIds(databaseId: string): Promise<string[]> {
+    const kind = await this.db.query.fields.findFirst({ where: and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'kind')) });
+    if (!kind) return [];
+    const rows = await this.db.select({ id: selectOptions.id }).from(selectOptions).where(and(eq(selectOptions.fieldId, kind.id), inArray(selectOptions.label, LEGACY_KINDS)));
+    return rows.map((r) => r.id);
+  }
+
+  /**
+   * Ticket #1458: deleting a record takes its own history with it (versions, field changes, activity, comments, watchers: cascades), but
+   * the old kind was also written where a cascade does not reach, and this removes it, once, on the first run after the deploy (`legacy`
+   * is non-empty only then, and the options are pruned right after):
+   *   - `relation.linked` / `relation.unlinked` events on the person's Members row, whose payload carries the linked record's TITLE
+   *     ("Name · Sick"): visible in the Members record's activity and in the audit log. Matched by this relation and by a title that is not
+   *     Vacation or Away, so it also finds the ones of rows deleted long ago, whose ids are no longer known;
+   *   - webhook deliveries of the Time off database, stored and pending, whose payload is the whole record (title, Kind): a pending one
+   *     would otherwise still be sent. A delivery already sent cannot be taken back; its row is removed too;
+   *   - anything else in either table that names a removed record or a legacy option id.
+   * Both tables are admin-only to read, and are scrubbed all the same. Idempotent: a second run finds nothing.
+   */
+  private async scrubLegacyKind(workspaceId: string, databaseId: string, relationId: string, legacyOptionIds: string[], removedRecordIds: string[]) {
+    const needles = [...legacyOptionIds, ...removedRecordIds].map((n) => `%${n}%`);
+    const notShown = ` · (Vacation|Away)$`;
+    await this.db.execute(sql`
+      DELETE FROM activity_events
+      WHERE workspace_id = ${workspaceId}
+        AND ((type IN ('relation.linked', 'relation.unlinked') AND payload->>'relation_id' = ${relationId}
+              AND payload #>> '{other,title}' IS NOT NULL AND payload #>> '{other,title}' !~ ${notShown})
+          OR payload::text LIKE ANY (${list(needles)}))`);
+    await this.db.execute(sql`
+      DELETE FROM webhook_deliveries
+      WHERE workspace_id = ${workspaceId}
+        AND ((payload #>> '{database,id}' = ${databaseId} AND coalesce(payload #>> '{record,title}', '') !~ ${notShown})
+          OR payload::text LIKE ANY (${list(needles)}))`);
+  }
+
   /**
    * Ticket #1458: once the records are rewritten, the options that name a kind go (Sick, Unpaid, Other, Day off). A leftover option is a
    * list of the kinds the workspace uses, and a view's "Kind is Sick" filter would still be offered. A hard delete, like every derived part.
@@ -368,7 +408,8 @@ export class TimeOffDbService {
     databaseId: string,
     schema: Awaited<ReturnType<TimeOffDbService['ensureSchema']>>,
     wanted: Entry[],
-  ): Promise<void> {
+    legacyOptionIds: string[],
+  ): Promise<string[]> {
     const { ids, kindOption, statusOption, relationId } = schema;
     const rows = await this.db.select().from(recordsTable).where(eq(recordsTable.databaseId, databaseId));
     const links = rows.length
@@ -391,9 +432,11 @@ export class TimeOffDbService {
     // entry is created again below. This is also how a database provisioned before the ticket (Kind Sick, a leave type's name in the
     // title) is corrected on the first run after the deploy.
     const replaced: string[] = [];
+    // A row that is Vacation now but WAS sick (an edit under the old projection updated it in place) still has the old kind in its history.
+    const tainted = await this.recordsWithLegacyHistory(rows.map((r) => r.id), legacyOptionIds);
     for (const e of wanted) {
       const row = byKey.get(e.key);
-      if (row && (row.values as Record<string, unknown>)[ids.kind] !== (kindOption.get(e.kind) ?? null)) {
+      if (row && ((row.values as Record<string, unknown>)[ids.kind] !== (kindOption.get(e.kind) ?? null) || tainted.has(row.id))) {
         replaced.push(row.id);
         byKey.delete(e.key);
       }
@@ -444,5 +487,19 @@ export class TimeOffDbService {
     }
     doomed.push(...[...byKey.values()].map((r) => r.id));
     if (doomed.length) await this.db.delete(recordsTable).where(inArray(recordsTable.id, doomed));
+    return [...replaced, ...doomed];
+  }
+
+  /** The records among `recordIds` whose versions, field changes or activity name one of the legacy kind options. */
+  private async recordsWithLegacyHistory(recordIds: string[], legacyOptionIds: string[]): Promise<Set<string>> {
+    if (!recordIds.length || !legacyOptionIds.length) return new Set();
+    const needles = legacyOptionIds.map((n) => `%${n}%`);
+    const res = (await this.db.execute(sql`
+      SELECT DISTINCT record_id FROM (
+        SELECT record_id FROM record_field_changes WHERE record_id::text IN (${sql.join(recordIds.map((r) => sql`${r}`), sql`, `)}) AND (old_value::text LIKE ANY (${list(needles)}) OR new_value::text LIKE ANY (${list(needles)}))
+        UNION ALL SELECT record_id FROM record_versions WHERE record_id::text IN (${sql.join(recordIds.map((r) => sql`${r}`), sql`, `)}) AND (values::text LIKE ANY (${list(needles)}))
+        UNION ALL SELECT record_id FROM activity_events WHERE record_id::text IN (${sql.join(recordIds.map((r) => sql`${r}`), sql`, `)}) AND payload::text LIKE ANY (${list(needles)})
+      ) t`)) as unknown as { rows?: Array<{ record_id: string }> } & Array<{ record_id: string }>;
+    return new Set((res.rows ?? res).map((r) => r.record_id));
   }
 }
