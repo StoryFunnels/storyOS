@@ -26,6 +26,12 @@ export type Vacation = {
   leaveTypeId?: string;
   /** A single day taken as only its morning or afternoon. */
   half?: 'am' | 'pm';
+  /** Ticket #1436: `pending` = asked for and waiting for its approver: drawn hatched, counted as requested, never as used. Absent = approved. */
+  status?: 'pending';
+  /** What the person wrote with the request (at most 500 characters); only the owner's own booking carries it. */
+  requestNote?: string;
+  /** Who a pending request waits for (null = any admin). */
+  approver?: { id: string; name: string } | null;
 };
 export const leaveOf = (e: Vacation): Leave => e.leave ?? 'vacation';
 /** One day off (`off`) or one day worked back (`work`); `pair` is the id of the other half, absent while unpaired. */
@@ -36,6 +42,7 @@ export type SwapDay = {
   kind: 'off' | 'work';
   day: Iso;
   pair?: string;
+  status?: 'pending';
 };
 export type Entry = Vacation | SwapDay;
 
@@ -70,7 +77,7 @@ export const newVacation = (
   from: Iso,
   to: Iso,
   group: string = nid(),
-  extra: Pick<Vacation, 'leave' | 'leaveTypeId' | 'half'> = {},
+  extra: Pick<Vacation, 'leave' | 'leaveTypeId' | 'half' | 'requestNote'> = {},
 ): Entry[] => [{ id: nid(), group, person, kind: 'vacation', from, to, ...extra }];
 /** Days off and days worked booked together: the i-th of each are a pair; the rest stay unpaired. */
 export function newSwap(person: PersonId, offs: Iso[], works: Iso[], group: string = nid()): Entry[] {
@@ -96,9 +103,11 @@ export function fromBookings(bookings: TimeOffBooking[]): Entry[] {
   return bookings.flatMap((b): Entry[] => {
     if (b.kind === 'swap')
       return b.pairs.flatMap((p, i): SwapDay[] => [
-        { id: `${b.id}:o${i}`, group: b.id, person: b.user_id, kind: 'off', day: p.off, pair: `${b.id}:w${i}` },
-        { id: `${b.id}:w${i}`, group: b.id, person: b.user_id, kind: 'work', day: p.work, pair: `${b.id}:o${i}` },
+        { id: `${b.id}:o${i}`, group: b.id, person: b.user_id, kind: 'off', day: p.off, pair: `${b.id}:w${i}`, ...(b.status === 'pending' ? { status: 'pending' as const } : {}) },
+        { id: `${b.id}:w${i}`, group: b.id, person: b.user_id, kind: 'work', day: p.work, pair: `${b.id}:o${i}`, ...(b.status === 'pending' ? { status: 'pending' as const } : {}) },
       ]);
+    // A declined request is not on the calendar (the person sees why on their own page, from the requests read).
+    if (b.status === 'declined') return [];
     // Sick, unpaid and named leave (ticket #1432) are drawn and edited as the same range, tagged with what they are: only a
     // `vacation` is counted against the days (vacationUse), and saving one sends its own kind back, never a vacation.
     return [
@@ -107,6 +116,8 @@ export function fromBookings(bookings: TimeOffBooking[]): Entry[] {
         ...(b.kind !== 'vacation' ? { leave: b.kind } : {}),
         ...(b.leave_type_id ? { leaveTypeId: b.leave_type_id } : {}),
         ...(b.half_day ? { half: b.half_day } : {}),
+        ...(b.request_note ? { requestNote: b.request_note } : {}),
+        ...(b.status === 'pending' ? { status: 'pending' as const, approver: b.approver ? { id: b.approver.user_id, name: b.approver.name } : null } : {}),
       },
     ];
   });
@@ -123,6 +134,7 @@ export function toBookingInput(group: Entry[]): TimeOffBookingInput | null {
       end: vac.to,
       ...(leave === 'custom' && vac.leaveTypeId ? { leave_type_id: vac.leaveTypeId } : {}),
       ...(vac.half && vac.from === vac.to ? { half_day: vac.half } : {}),
+      ...(vac.requestNote ? { request_note: vac.requestNote } : {}),
     };
   }
   const byId = new Map(group.map((e) => [e.id, e]));
@@ -267,16 +279,19 @@ export function vacationUse(
   const year = today.slice(0, 4);
   let used = 0;
   let planned = 0;
+  let requested = 0;
   for (const e of entries) {
     if (e.person !== person || e.kind !== 'vacation' || leaveOf(e) !== 'vacation') continue;
     for (const d of eachDay(e.from, e.to)) {
       if (!countsOn(counting, d) || !d.startsWith(year)) continue;
       const n = e.half && e.from === e.to ? 0.5 : 1;
-      if (d <= today) used += n;
+      // A pending request is asked for, not taken: it never reduces what is left until its approver says yes (ticket #1436).
+      if (e.status === 'pending') requested += n;
+      else if (d <= today) used += n;
       else planned += n;
     }
   }
-  return { used, planned, left: total - used, free: Math.max(0, total - used - planned) };
+  return { used, planned, requested, left: total - used, free: Math.max(0, total - used - planned - requested) };
 }
 
 /** "Fri 20 Nov", or "Mon 23 – Fri 27 Nov" with the weekday on both ends: a teammate reads the first and last day at a glance. */

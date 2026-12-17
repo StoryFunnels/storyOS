@@ -2,7 +2,7 @@
 'use client';
 
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TimeOffCalendar, TimeOffLeaveTypes, TimeOffExtraDayInput, TimeOffHolidayPreset, TimeOffPersonTerms, TimeOffTermsPatch, TimeOffWorkspaceTerms } from '@storyos/schemas';
+import type { TimeOffCalendar, TimeOffTermsList, TimeOffLeaveTypes, TimeOffExtraDayInput, TimeOffHolidayPreset, TimeOffPersonTerms, TimeOffTermsPatch, TimeOffWorkspaceTerms } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
 
 const BASE = '/api/v1/workspaces/{ws}/time-off';
@@ -80,5 +80,22 @@ export function usePersonTermsYears(ws: string, userId: string, years: number[])
       queryKey: KEY(ws, 'person', userId, year),
       queryFn: () => read<TimeOffPersonTerms>(api.GET(`${BASE}/terms/{user}` as never, { params: { path: { ws, user: userId }, query: { year } } } as never) as never, 'Could not load your Time off terms'),
     })),
+  });
+}
+
+/** Everyone's terms at once (admin): the workspace default and each person's, with their approver (ticket #1444's "who approves whom"). */
+export const useTermsList = (ws: string, enabled = true) =>
+  useQuery({
+    queryKey: KEY(ws, 'list'),
+    enabled,
+    queryFn: () => read<TimeOffTermsList>(api.GET(`${BASE}/terms` as never, { params: { path: { ws }, query: { year: new Date().getFullYear() } } } as never) as never, 'Could not load who approves whom'),
+  });
+
+/** The workspace default (admin): the same body as a person's terms. */
+export function useWorkspaceTermsMutation(ws: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: TimeOffTermsPatch) => read(api.PATCH(`${BASE}/workspace-terms` as never, { params: { path: { ws } }, body: patch } as never) as never, 'Could not save the workspace default'),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: KEY(ws) }), qc.invalidateQueries({ queryKey: ['time-off', ws] })]),
   });
 }

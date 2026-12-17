@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { TIME_OFF_DEFAULT_DAYS, type TimeOffBookingInput, type TimeOffCalendar, type TimeOffExtraDay, type TimeOffTerms } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
+import { REQUESTS_KEY } from '@/lib/time-off-approvals-api';
 import type { Commit } from './draft';
 import { type BookingOp, type Counting, type Entry, type Iso, type Person, DEFAULT_COUNTING, TODAY, diffBookings, inverseOf } from './model';
 
@@ -24,8 +25,14 @@ export interface TimeOffContextValue {
   holidayNames: Record<string, string>;
   /** True when nothing is set for me: I have exactly the defaults, so the page explains nothing extra. */
   isDefault: boolean;
+  /**
+   * Ticket #1444: does a new or changed booking of each kind wait for my approver? The server answers it for the caller only (all false with
+   * approvals off or no approver; false for sick while it is exempt), so the page reads exactly as before until it is true. The decision is the server's.
+   */
+  approval: { requires: Record<'vacation' | 'sick' | 'unpaid' | 'custom' | 'swap', boolean>; approverName: string | null };
 }
-export const DEFAULT_TERMS_CONTEXT: Pick<TimeOffContextValue, 'counting' | 'allowance' | 'terms' | 'extraDays' | 'leaveTypes' | 'holidayNames' | 'isDefault'> = { counting: DEFAULT_COUNTING, allowance: TIME_OFF_DEFAULT_DAYS, terms: null, extraDays: [], leaveTypes: [], holidayNames: {}, isDefault: true };
+export const NO_APPROVAL: TimeOffContextValue['approval'] = { requires: { vacation: false, sick: false, unpaid: false, custom: false, swap: false }, approverName: null };
+export const DEFAULT_TERMS_CONTEXT: Pick<TimeOffContextValue, 'counting' | 'allowance' | 'terms' | 'extraDays' | 'leaveTypes' | 'holidayNames' | 'isDefault' | 'approval'> = { counting: DEFAULT_COUNTING, allowance: TIME_OFF_DEFAULT_DAYS, terms: null, extraDays: [], leaveTypes: [], holidayNames: {}, isDefault: true, approval: NO_APPROVAL };
 export const TimeOffContext = createContext<TimeOffContextValue | null>(null);
 export function useTimeOff(): TimeOffContextValue {
   const ctx = useContext(TimeOffContext);
@@ -102,10 +109,10 @@ export function useCommit(ws: string, me: string, shown: Entry[]): Commit {
             const back = inverseOf(op, await send(ws, op));
             if (back) undo.unshift(back);
           }
-          await qc.invalidateQueries({ queryKey: ['time-off', ws] });
+          await Promise.all([qc.invalidateQueries({ queryKey: ['time-off', ws] }), qc.invalidateQueries({ queryKey: REQUESTS_KEY(ws) })]);
           toast(message, { id: 'time-off', duration: 8000, action: undoAction() });
         } catch (e) {
-          await qc.invalidateQueries({ queryKey: ['time-off', ws] });
+          await Promise.all([qc.invalidateQueries({ queryKey: ['time-off', ws] }), qc.invalidateQueries({ queryKey: REQUESTS_KEY(ws) })]);
           toast.error(e instanceof Error ? e.message : 'Could not save', { id: 'time-off', action: undoAction() });
         }
       });
