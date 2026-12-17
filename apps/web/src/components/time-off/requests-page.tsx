@@ -112,6 +112,7 @@ export function RequestsPage() {
                   <div className="min-w-0 flex-1">
                     <p className="text-body font-semibold text-ink">{r.name}</p>
                     <p className="text-label text-ink-secondary">{words(r)} · {KIND[r.kind].toLowerCase()}{size(r) && ` · ${size(r)}`}</p>
+                    {r.request_note && <p data-testid="request-note" className="mt-1 text-body text-ink">“{r.request_note}”</p>}
                     <p className="text-label text-muted">{also.length ? `Also off then: ${also.slice(0, 3).join(', ')}${also.length > 3 ? ` and ${also.length - 3} more` : ''}` : 'Also off then: no one'}{r.as === 'admin' && ' · you decide as an admin'}</p>
                   </div>
                   <span className="flex shrink-0 gap-1.5">

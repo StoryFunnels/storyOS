@@ -28,6 +28,8 @@ export type Vacation = {
   half?: 'am' | 'pm';
   /** Ticket #1436: `pending` = asked for and waiting for its approver: drawn hatched, counted as requested, never as used. Absent = approved. */
   status?: 'pending';
+  /** What the person wrote with the request (at most 500 characters); only the owner's own booking carries it. */
+  requestNote?: string;
   /** Who a pending request waits for (null = any admin). */
   approver?: { id: string; name: string } | null;
 };
@@ -70,7 +72,7 @@ export const newVacation = (
   from: Iso,
   to: Iso,
   group: string = nid(),
-  extra: Pick<Vacation, 'leave' | 'leaveTypeId' | 'half'> = {},
+  extra: Pick<Vacation, 'leave' | 'leaveTypeId' | 'half' | 'requestNote'> = {},
 ): Entry[] => [{ id: nid(), group, person, kind: 'vacation', from, to, ...extra }];
 /** Days off and days worked booked together: the i-th of each are a pair; the rest stay unpaired. */
 export function newSwap(person: PersonId, offs: Iso[], works: Iso[], group: string = nid()): Entry[] {
@@ -109,6 +111,7 @@ export function fromBookings(bookings: TimeOffBooking[]): Entry[] {
         ...(b.kind !== 'vacation' ? { leave: b.kind } : {}),
         ...(b.leave_type_id ? { leaveTypeId: b.leave_type_id } : {}),
         ...(b.half_day ? { half: b.half_day } : {}),
+        ...(b.request_note ? { requestNote: b.request_note } : {}),
         ...(b.status === 'pending' ? { status: 'pending' as const, approver: b.approver ? { id: b.approver.user_id, name: b.approver.name } : null } : {}),
       },
     ];
@@ -126,6 +129,7 @@ export function toBookingInput(group: Entry[]): TimeOffBookingInput | null {
       end: vac.to,
       ...(leave === 'custom' && vac.leaveTypeId ? { leave_type_id: vac.leaveTypeId } : {}),
       ...(vac.half && vac.from === vac.to ? { half_day: vac.half } : {}),
+      ...(vac.requestNote ? { request_note: vac.requestNote } : {}),
     };
   }
   const byId = new Map(group.map((e) => [e.id, e]));

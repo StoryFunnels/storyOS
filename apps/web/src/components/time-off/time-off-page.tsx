@@ -19,6 +19,7 @@ import {
   TimeOffContext,
   type TimeOffContextValue,
   DEFAULT_TERMS_CONTEXT,
+  NO_APPROVAL,
   TimeOffUnavailable,
   peopleOf,
   useCommit,
@@ -111,12 +112,12 @@ function Loaded({ ws, data }: { ws: string; data: TimeOffCalendar }) {
   const years = [YEAR - 1, YEAR, YEAR + 1];
   const mine = usePersonTermsYears(ws, data.me, years);
   const types = useLeaveTypes(ws);
-  const settings = useWorkspace(ws).data?.settings as Record<string, unknown> | undefined;
+  const approval = useMemo(() => ({ requires: data.requires_approval ?? NO_APPROVAL.requires, approverName: data.approver_name ?? null }), [data.requires_approval, data.approver_name]);
   const mineKey = mine.map((q) => q.dataUpdatedAt).join(',');
   const ctx = useMemo<TimeOffContextValue>(() => {
     const ok = mine.map((q) => q.data).filter((d): d is NonNullable<typeof d> => Boolean(d));
     const own = ok.find((_, i) => years[i] === YEAR) ?? ok[0];
-    if (!own) return { me: data.me, people, ...DEFAULT_TERMS_CONTEXT, leaveTypes: types.data?.custom ?? [] };
+    if (!own) return { me: data.me, people, ...DEFAULT_TERMS_CONTEXT, leaveTypes: types.data?.custom ?? [], approval };
     const t = own.terms;
     const holidays = new Set(ok.flatMap((d) => (d.holidays ?? []).map((h) => h.date)));
     const holidayNames = Object.fromEntries(ok.flatMap((d) => (d.holidays ?? []).map((h) => [h.date, h.name] as const)));
@@ -126,13 +127,9 @@ function Loaded({ ws, data }: { ws: string; data: TimeOffCalendar }) {
       counting: { weekdays: t.working_weekdays, holidays },
       allowance: t.allowance_days + extra.reduce((n, e) => n + e.days, 0),
       terms: t, extraDays: extra, leaveTypes: types.data?.custom ?? [], holidayNames, isDefault: own.is_default,
-      approval: {
-        on: settings?.['time_off_approvals'] === true && Boolean(t.approver_id),
-        approver: t.approver_id ? { id: t.approver_id, name: people.find((p) => p.id === t.approver_id)?.name ?? 'your approver' } : null,
-        sickExempt: settings?.['time_off_sick_exempt'] !== false,
-      },
+      approval,
     };
-  }, [data.me, people, mineKey, types.data, settings]);
+  }, [data.me, people, mineKey, types.data, approval]);
   const commit = useCommit(ws, data.me, entries);
   return (
     <TimeOffContext.Provider value={ctx}>

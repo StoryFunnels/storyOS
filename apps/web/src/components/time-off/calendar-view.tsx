@@ -535,7 +535,7 @@ function ActionCard({ d, count }: { d: Draft; count: { all: number; taken: numbe
           </>
         ) : asks ? (
           <>
-            <b className="font-semibold text-ink">{typeName}: asks {approval.approver?.name}.</b> Not counted against your days either way.
+            <b className="font-semibold text-ink">{typeName}: asks {approval.approverName ?? 'an admin'}.</b> Not counted against your days either way.
           </>
         ) : d.leave === 'vacation' ? (
           <>
@@ -547,8 +547,14 @@ function ActionCard({ d, count }: { d: Draft; count: { all: number; taken: numbe
           </>
         )}
         {holidays > 0 && <> {plural(holidays, 'public holiday')} not counted.</>}
-        {asks && approval.approver && <> {approval.approver.name.split(' ')[0]} gets an Inbox notice and an email.</>}
+        {asks && approval.approverName && <> {approval.approverName.split(' ')[0]} gets an Inbox notice and an email.</>}
       </p>
+      {asks && (
+        <label className="flex flex-col gap-1 text-label font-semibold text-ink">
+          <span>Note{approval.approverName ? ` to ${approval.approverName.split(' ')[0]}` : ''} <span className="font-normal text-muted">· optional</span></span>
+          <input value={d.note} maxLength={500} onChange={(e) => d.setNote(e.target.value)} placeholder="Family trip, back on 4 Jan" className="h-9 rounded-[var(--radius-control)] border border-border-default bg-card px-2.5 text-body font-normal text-ink" />
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <Button onClick={d.markVacation} disabled={count.all === 0 || over} className={SOFT_BTN}>
           {asks ? 'Send request' : d.leave === 'vacation' ? 'Mark as vacation' : `Mark as ${typeName.toLowerCase()}`}

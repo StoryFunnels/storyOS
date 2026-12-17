@@ -210,3 +210,17 @@ describe('pending and declined bookings', () => {
     expect(fromBookings(server).some((e) => 'status' in e)).toBe(false);
   });
 });
+
+describe('the word to the approver (ticket #1444)', () => {
+  const noted = { id: 'b-n', user_id: ME, kind: 'vacation', start: '2027-05-03', end: '2027-05-04', request_note: 'Family trip', status: 'pending', approver: null } as TimeOffBooking;
+  it('is read from the booking and sent back unchanged, so an unchanged booking is never re-saved', () => {
+    const e = fromBookings([noted]);
+    expect(e[0]).toMatchObject({ requestNote: 'Family trip' });
+    expect(toBookingInput(e)).toEqual({ kind: 'vacation', start: '2027-05-03', end: '2027-05-04', request_note: 'Family trip' });
+    expect(diffBookings(e, e, ME)).toEqual([]);
+  });
+  it('a new request carries the note it was typed with, and none when nothing was typed', () => {
+    expect(toBookingInput(newVacation(ME, '2027-06-01', '2027-06-02', undefined, { requestNote: 'Back on the 3rd' }))).toMatchObject({ request_note: 'Back on the 3rd' });
+    expect(toBookingInput(newVacation(ME, '2027-06-01', '2027-06-02'))).not.toHaveProperty('request_note');
+  });
+});
