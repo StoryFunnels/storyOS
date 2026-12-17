@@ -136,7 +136,7 @@ export class TimeOffService {
             left: new Map<string, number>(),
             used: new Map<string, number>(),
             booked: new Map<string, number>(),
-            holidays: new Map<string, Array<{ date: string; name: string }>>(),
+            holidays: new Map<string, Array<{ date: string; name: string; source: string }>>(),
           },
         ];
     const sees = (id: string) => id === me || viewer.role === 'admin';
@@ -148,7 +148,11 @@ export class TimeOffService {
         image: p.image,
         carried_over: balances.carried.get(p.userId) ?? 0,
         days_left: balances.left.get(p.userId) ?? 0,
-        holidays: (balances.holidays.get(p.userId) ?? []).filter((h) => h.date >= q.from && h.date <= q.to),
+        // An ADMIN-ADDED day may carry a personal name an admin typed: a teammate reads it as "Day off" (ticket #1452); a preset's public
+        // name is public, and the person themself and an admin read every real name.
+        holidays: (balances.holidays.get(p.userId) ?? [])
+          .filter((h) => h.date >= q.from && h.date <= q.to)
+          .map((h) => ({ date: h.date, name: sees(p.userId) || h.source === 'preset' ? h.name : 'Day off' })),
         ...(sees(p.userId) ? { used: balances.used.get(p.userId) ?? 0, booked: balances.booked.get(p.userId) ?? 0 } : {}),
       })),
       bookings: rows.map(toBooking),
@@ -260,13 +264,13 @@ export class TimeOffService {
     }
     const usedNow = new Map<string, number>();
     const booked = new Map<string, number>();
-    const holidays = new Map<string, Array<{ date: string; name: string }>>();
+    const holidays = new Map<string, Array<{ date: string; name: string; source: string }>>();
     for (const [userId, { t }] of terms) {
       const total = used.get(userId)?.get(year) ?? 0;
       usedNow.set(userId, behind.get(userId) ?? 0);
       booked.set(userId, total - (behind.get(userId) ?? 0));
-      // Date and name only: where a day came from (preset or added) is the admin's business, not a teammate's.
-      holidays.set(userId, [...holidaysOf(t).values()].map((h) => ({ date: h.date, name: h.name })).sort((a, b) => (a.date < b.date ? -1 : 1)));
+      // `source` stays inside the service: calendar() uses it to hide an added day's name from teammates and never sends it.
+      holidays.set(userId, [...holidaysOf(t).values()].map((h) => ({ date: h.date, name: h.name, source: h.source })).sort((a, b) => (a.date < b.date ? -1 : 1)));
     }
     return { carried, left, used: usedNow, booked, holidays };
   }

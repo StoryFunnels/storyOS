@@ -70,7 +70,7 @@ beforeAll(async () => {
 
   // Dana: Ukraine (2027-08-24 is a holiday inside her Aug 23-27 week), one more day added by the admin with a name, one removed.
   expect(
-    (await as(admin, 'PATCH', `${T()}/terms/${dana.id}`, { country: 'UA', carry_over: false, allowance_days: 20, added_holidays: [{ date: '2027-08-25', name: 'Company day' }], removed_holidays: ['2027-01-01'] })).statusCode,
+    (await as(admin, 'PATCH', `${T()}/terms/${dana.id}`, { country: 'UA', carry_over: false, allowance_days: 20, added_holidays: [{ date: '2027-08-25', name: 'Dana wedding' }], removed_holidays: ['2027-01-01'] })).statusCode,
   ).toBe(200);
   await book(dana, { kind: 'vacation', start: '2027-08-23', end: '2027-08-27' });
 });
@@ -148,7 +148,8 @@ describe('holidays: a teammate\'s days, dates and names only', () => {
   it('a plain member reads Dana\'s holidays from her resolved terms: preset, plus the day added, minus the day removed', async () => {
     const days = of(await read(mate), dana).holidays;
     expect(days.find((h) => h.date === '2027-08-24')).toEqual({ date: '2027-08-24', name: 'Independence Day' });
-    expect(days.find((h) => h.date === '2027-08-25')).toEqual({ date: '2027-08-25', name: 'Company day' });
+    // An admin-ADDED day reads "Day off" to a teammate; the preset day keeps its public name.
+    expect(days.find((h) => h.date === '2027-08-25')).toEqual({ date: '2027-08-25', name: 'Day off' });
     expect(days.find((h) => h.date === '2027-01-01')).toBeUndefined();
     expect(days.map((h) => h.date)).toEqual([...days.map((h) => h.date)].sort());
     // Omar has no country: no holidays, and the field is still there.
@@ -160,8 +161,22 @@ describe('holidays: a teammate\'s days, dates and names only', () => {
     expect(aug.map((h) => h.date)).toEqual(['2027-08-24', '2027-08-25']);
   });
 
-  it('the admin reads the same holidays', async () => {
-    expect(of(await read(admin), dana).holidays).toEqual(of(await read(mate), dana).holidays);
+  it('the person themself and an admin read the real name of an added day; every date is the same for everyone', async () => {
+    const mine = of(await read(dana), dana).holidays;
+    const adminSees = of(await read(admin), dana).holidays;
+    const matesSees = of(await read(mate), dana).holidays;
+    expect(mine).toEqual(adminSees);
+    expect(mine.find((h) => h.date === '2027-08-25')?.name).toBe('Dana wedding');
+    expect(mine.map((h) => h.date)).toEqual(matesSees.map((h) => h.date));
+    expect(mine.find((h) => h.date === '2027-08-24')?.name).toBe('Independence Day');
+  });
+
+  it('the real name of an added day is nowhere in a teammate\'s raw response, and is in the person\'s own', async () => {
+    const q = `${WINDOW}&today=2027-06-15`;
+    expect((await as(mate, 'GET', `${T()}?${q}`)).body).not.toContain('Dana wedding');
+    expect((await as(omar, 'GET', `${T()}?${q}`)).body).not.toContain('Dana wedding');
+    expect((await as(dana, 'GET', `${T()}?${q}`)).body).toContain('Dana wedding');
+    expect((await as(admin, 'GET', `${T()}?${q}`)).body).toContain('Dana wedding');
   });
 
   it('NOTHING else about the terms leaves with them: a member\'s view of a teammate has exactly the old keys plus holidays', async () => {

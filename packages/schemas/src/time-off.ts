@@ -139,7 +139,7 @@ export const timeOffPersonSchema = z.object({
   days_left: z.number(),
   /**
    * Ticket #1452 - this person's public holidays (their RESOLVED terms: own country, days added and removed, the workspace default behind)
-   * that fall in the requested `from`..`to` window. Dates and names ONLY, for every person to every member: no source, country,
+   * that fall in the requested `from`..`to` window. Dates and names ONLY, for every person to every member (a day an ADMIN added for the person is named "Day off" to everyone but that person and admins; a preset's public name is shown to all): no source, country,
    * allowance, working weekdays, carry-over or approver comes with them. Always present (an empty list when none).
    */
   holidays: z.array(z.object({ date: isoDate, name: z.string() })),
