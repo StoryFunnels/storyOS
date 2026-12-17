@@ -26,12 +26,15 @@ export const useWorkspaceTerms = (ws: string) =>
 export const useHolidayPresets = (ws: string) =>
   useQuery({ queryKey: KEY(ws, 'presets'), staleTime: 60 * 60 * 1000, queryFn: () => read<TimeOffHolidayPreset[]>(api.GET(`${BASE}/holiday-presets` as never, { params: { path: { ws } } } as never) as never, 'Could not load the holiday lists') });
 
-/** The server's own balance for one person and year (GET /time-off): carried over and days left. Never recomputed here. */
+/** Ticket #1457: the viewer's own calendar day, what splits `used` (before it) from `booked` (from it on). */
+const localToday = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
+
+/** The server's own balance for one person and year (GET /time-off): carried over, used, booked and days left. Never recomputed here. */
 export const usePersonBalance = (ws: string, userId: string, year: number) =>
   useQuery({
     queryKey: KEY(ws, 'balance', userId, year),
     queryFn: async () => {
-      const cal = await read<TimeOffCalendar>(api.GET(BASE as never, { params: { path: { ws }, query: { year, from: `${year}-01-01`, to: `${year}-01-01` } } } as never) as never, 'Could not load the balance');
+      const cal = await read<TimeOffCalendar>(api.GET(BASE as never, { params: { path: { ws }, query: { year, from: `${year}-01-01`, to: `${year}-01-01`, today: localToday() } } } as never) as never, 'Could not load the balance');
       return cal.people.find((p) => p.user_id === userId) ?? null;
     },
   });

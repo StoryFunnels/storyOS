@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { TIME_OFF_DEFAULT_DAYS, type TimeOffBookingInput, type TimeOffCalendar, type TimeOffExtraDay, type TimeOffTerms } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
 import type { Commit } from './draft';
-import { type BookingOp, type Counting, type Entry, type Iso, type Person, DEFAULT_COUNTING, diffBookings, inverseOf } from './model';
+import { type BookingOp, type Counting, type Entry, type Iso, type Person, DEFAULT_COUNTING, TODAY, diffBookings, inverseOf } from './model';
 
 /** Who is looking and who is on the calendar: read by every part of the page through useTimeOff(). */
 export interface TimeOffContextValue {
@@ -44,10 +44,10 @@ export class TimeOffUnavailable extends Error {
 /** The calendar for `year` (the days each person carries into it), with bookings in [from, to] — the weeks the page scrolls through. */
 export function useTimeOffCalendar(ws: string, year: number, from: Iso, to: Iso) {
   return useQuery({
-    queryKey: ['time-off', ws, year, from, to],
+    queryKey: ['time-off', ws, year, from, to, TODAY],
     queryFn: async () => {
       const { data, error, response } = await api.GET('/api/v1/workspaces/{ws}/time-off', {
-        params: { path: { ws }, query: { year, from, to } },
+        params: { path: { ws }, query: { year, from, to, today: TODAY } },
       } as never);
       if (response.status === 404) throw new TimeOffUnavailable('off');
       if (response.status === 403) throw new TimeOffUnavailable('guest');
@@ -59,7 +59,7 @@ export function useTimeOffCalendar(ws: string, year: number, from: Iso, to: Iso)
 }
 
 export const peopleOf = (c: TimeOffCalendar): Person[] =>
-  c.people.map((p) => ({ id: p.user_id, name: p.name, carriedOver: p.carried_over }));
+  c.people.map((p) => ({ id: p.user_id, name: p.name, carriedOver: p.carried_over, holidays: p.holidays ?? [], used: p.used, booked: p.booked }));
 
 /** One op to the API; a create answers with the new booking's id (what its Undo removes). */
 async function send(ws: string, op: BookingOp): Promise<string | undefined> {
