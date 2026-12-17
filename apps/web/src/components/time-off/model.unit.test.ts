@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimeOffBooking } from '@storyos/schemas';
-import { diffBookings, fromBookings, inverseOf, newSwap, newVacation, toBookingInput, vacationUse, without, type Entry } from './model';
+import { DEFAULT_COUNTING, countedDays, diffBookings, fromBookings, inverseOf, newSwap, newVacation, toBookingInput, vacationUse, without, type Entry } from './model';
 
 /**
  * Time off (ticket #1404): the calendar commits "every entry at once", and diffBookings turns that into the API calls. A wrong
@@ -134,5 +134,45 @@ describe('vacationUse', () => {
     expect(vacationUse(entries, MATE, 23, '2027-01-04')).toEqual({ used: 0, planned: 0, left: 47, free: 47 });
     // Overdrawn last year: the year starts short.
     expect(vacationUse([], MATE, -3, '2027-01-04')).toMatchObject({ left: 21, free: 21 });
+  });
+});
+
+describe('per-person terms (ticket #1433, on #1432)', () => {
+  const UA = { weekdays: [1, 2, 3, 4, 5], holidays: new Set(['2026-12-25', '2027-01-01', '2027-01-07']) };
+  it('with nothing set, a vacation counts exactly as before', () => {
+    expect(countedDays(DEFAULT_COUNTING, '2026-12-21', '2027-01-08')).toBe(15);
+  });
+  it('a holiday is not counted: 21 Dec to 8 Jan with Ukraine\'s days is 12', () => {
+    expect(countedDays(UA, '2026-12-21', '2027-01-08')).toBe(12);
+  });
+  it('working weekdays are the person\'s own (Mon–Thu)', () => {
+    expect(countedDays({ ...DEFAULT_COUNTING, weekdays: [1, 2, 3, 4] }, '2026-12-14', '2026-12-18')).toBe(4);
+  });
+  it('a half day counts 0.5 and only on a single day', () => {
+    expect(countedDays(DEFAULT_COUNTING, '2026-12-14', '2026-12-14', 'vacation', 'am')).toBe(0.5);
+    expect(countedDays(DEFAULT_COUNTING, '2026-12-14', '2026-12-15', 'vacation', 'am')).toBe(2);
+  });
+  it('sick and unpaid never count', () => {
+    expect(countedDays(DEFAULT_COUNTING, '2026-12-14', '2026-12-18', 'sick')).toBe(0);
+    expect(countedDays(DEFAULT_COUNTING, '2026-12-14', '2026-12-18', 'unpaid')).toBe(0);
+  });
+  it('a sick range does not reduce what is left, a half vacation takes 0.5', () => {
+    const [sick] = newVacation(ME, '2027-03-01', '2027-03-05', 'g1', { leave: 'sick' });
+    const [half] = newVacation(ME, '2027-03-08', '2027-03-08', 'g2', { half: 'pm' });
+    expect(vacationUse([sick!], ME, 0, '2027-12-31')).toMatchObject({ used: 0, left: 24 });
+    expect(vacationUse([half!], ME, 0, '2027-12-31')).toMatchObject({ used: 0.5, left: 23.5 });
+  });
+  it('a person\'s own allowance and holidays move the balance', () => {
+    const [v] = newVacation(ME, '2027-01-04', '2027-01-08', 'g3');
+    expect(vacationUse([v!], ME, 0, '2027-12-31', UA, 20)).toMatchObject({ used: 4, left: 16 });
+  });
+  it('a sick booking is drawn, saved as sick, and never turned into a vacation', () => {
+    const entries = fromBookings([{ id: 'b1', user_id: ME, kind: 'sick', start: '2027-03-01', end: '2027-03-02' } as never]);
+    expect(entries).toHaveLength(1);
+    expect(toBookingInput(entries)).toEqual({ kind: 'sick', start: '2027-03-01', end: '2027-03-02' });
+  });
+  it('a half-day vacation and a named leave round-trip with their half and type', () => {
+    expect(toBookingInput(newVacation(ME, '2027-03-08', '2027-03-08', 'g', { half: 'am' }))).toEqual({ kind: 'vacation', start: '2027-03-08', end: '2027-03-08', half_day: 'am' });
+    expect(toBookingInput(newVacation(ME, '2027-03-08', '2027-03-09', 'g', { leave: 'custom', leaveTypeId: 'type-1' }))).toEqual({ kind: 'custom', start: '2027-03-08', end: '2027-03-09', leave_type_id: 'type-1' });
   });
 });

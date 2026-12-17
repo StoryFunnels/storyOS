@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/api';
@@ -12,6 +12,10 @@ import { SettingsBox, SettingsPageBody } from '@/components/settings/settings-ch
 import { AccessTree } from '@/components/access/access-tree';
 import { SaveBar } from '@/components/access/save-bar';
 import { CopyAccessMenu } from '@/components/access/copy-access-menu';
+import { Tabs } from '@/components/ui/tabs';
+import { CopyTermsDialog } from '@/components/time-off/copy-terms-dialog';
+import { PersonTermsPanel } from '@/components/time-off/person-terms-panel';
+import { useWorkspace } from '@/lib/queries';
 import { teamsApi, usePeople, usePersonRows, useTeams, useTeamsMutation } from '@/lib/teams-api';
 import { copyAccessFrom, pendingChanges, setDraftLevel } from '@/lib/teams-access-model';
 import type { AccessDraft } from '@/lib/teams-access-model';
@@ -19,6 +23,11 @@ import type { AccessDraft } from '@/lib/teams-access-model';
 /** Ticket #1427, screen 2 (Dara's mock, ticket #1426): one person's access, one list, one Save. */
 export default function PersonAccessPage() {
   const { ws, userId } = useParams<{ ws: string; userId: string }>();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const workspace = useWorkspace(ws);
+  const timeOffOn = workspace.data?.settings?.time_off === true;
+  const tab: 'access' | 'time-off' = timeOffOn && searchParams.get('tab') === 'time-off' ? 'time-off' : 'access';
   const people = usePeople(ws);
   const teams = useTeams(ws);
   const rows = usePersonRows(ws, userId);
@@ -60,12 +69,26 @@ export default function PersonAccessPage() {
               </p>
             </div>
           </div>
-          {person.role !== 'admin' && (
+          {tab === 'time-off' ? (
+            <CopyTermsDialog ws={ws} userId={person.id} name={person.name} />
+          ) : person.role !== 'admin' && (
             <CopyAccessMenu ws={ws} excludePersonId={person.id} onPick={(from) => setDraft(copyAccessFrom(rows.data, from))} />
           )}
         </div>
       </div>
-      {person.role === 'admin' ? (
+      {timeOffOn && (
+        <Tabs
+          label="Person"
+          idBase="person"
+          className="px-0"
+          value={tab}
+          onChange={(v) => router.replace(v === 'access' ? `/w/${ws}/settings/members/${userId}` : `/w/${ws}/settings/members/${userId}?tab=time-off`)}
+          options={[{ value: 'access', label: 'Access' }, { value: 'time-off', label: 'Time off' }]}
+        />
+      )}
+      {tab === 'time-off' ? (
+        <PersonTermsPanel ws={ws} userId={person.id} name={person.name} />
+      ) : person.role === 'admin' ? (
         <SettingsBox>
           <p className="px-3.5 py-3 text-body text-muted">Admins can always open every space, so there is nothing to set for {person.name.split(' ')[0]}.</p>
         </SettingsBox>

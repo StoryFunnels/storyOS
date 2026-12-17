@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Segmented } from '@/components/ui/segmented';
 import { cn } from '@/lib/utils';
 import { type Commit, type Draft, type End, countDays, useDraft } from './draft';
 import {
@@ -31,11 +32,15 @@ import {
   fmtMonth,
   fmtMonthYear,
   weekStart,
+  weekday,
   type Entry,
   type Iso,
+  type Leave,
 } from './model';
+import { useTimeOff } from './time-off-data';
 import { Balance, MyList } from './side-panel';
 
+const LEAVE_NAME: Record<Leave, string> = { vacation: 'Vacation', sick: 'Sick leave', unpaid: 'Unpaid leave', custom: 'Leave' };
 const short = (d: Iso) => `${Number(d.slice(8))} ${fmtMonth(d)}`;
 // #1404: deliberate — 44px targets (month arrows, Today, the range ends, the card's buttons), asked for by Anton (2026-12-01);
 // listed in the 28px button rule's exceptions (lib/button-single-size-1282.unit.test.ts) until Ievgen rules on it.
@@ -228,7 +233,8 @@ export function CalendarView({ entries, commit }: { entries: Entry[]; commit: Co
     );
     if (hover && !looks[hover]) looks[hover] = { tone: SWAP, part: 'one', dashed: true };
   }
-  const count = a && b ? countDays(a, b) : { all: 0, thisYear: 0 };
+  const { counting } = useTimeOff();
+  const count = a && b ? countDays(a, b, counting, d.leave, d.half) : { all: 0, taken: 0, thisYear: 0 };
   // The card sits over the day last picked; if that one is out of sight, over whichever end is in sight. It steps aside while
   // the weeks move and while an end is being picked up again, so it never covers the day you are about to click.
   const pinDay = [pin, to, from].find(
@@ -357,7 +363,7 @@ export function CalendarView({ entries, commit }: { entries: Entry[]; commit: Co
         <Balance
           entries={d.base}
           selected={d.swap ? 0 : count.thisYear}
-          later={d.swap ? 0 : count.all - count.thisYear}
+          later={d.swap ? 0 : count.taken - count.thisYear}
         />
         <MyList
           entries={entries}
@@ -455,7 +461,8 @@ function RangeBar({
 }
 
 /** Right above the days picked: what to make of them — a vacation (one click), or a day off worked back another day. */
-function ActionCard({ d, count }: { d: Draft; count: { all: number; thisYear: number } }) {
+function ActionCard({ d, count }: { d: Draft; count: { all: number; taken: number; thisYear: number } }) {
+  const { counting, leaveTypes, allowance } = useTimeOff();
   if (d.swap) {
     return (
       <>
@@ -489,15 +496,51 @@ function ActionCard({ d, count }: { d: Draft; count: { all: number; thisYear: nu
     );
   }
   const over = count.thisYear > d.free;
+  const single = d.from !== null && d.from === d.to;
+  const typeName = d.leave === 'custom' ? (leaveTypes.find((t) => t.id === d.leaveTypeId)?.name ?? 'Leave') : LEAVE_NAME[d.leave];
+  const holidays = d.from && d.to ? eachDay(d.from, d.to).filter((x) => counting.weekdays.includes(weekday(x) || 7) && counting.holidays.has(x)).length : 0;
+  const typeValue = d.leave === 'custom' ? `custom:${d.leaveTypeId ?? ''}` : d.leave;
   return (
     <>
       <p className="text-body text-ink">
         <span className="font-semibold">{plural(count.all, 'working day')}</span>
         {over && <span className="text-[var(--warning-text)]"> · only {d.free} left</span>}
       </p>
+      {/* Ticket #1433, Dara's mock 3: what it is, and whether a single day is a half. Absent when nothing is set: the page then reads as before. */}
+      <Segmented
+        label="Type"
+        value={typeValue}
+        onChange={(v) => (v.startsWith('custom:') ? d.setLeave('custom', v.slice(7)) : d.setLeave(v as Leave))}
+        options={[
+          { value: 'vacation', label: 'Vacation' },
+          { value: 'sick', label: 'Sick' },
+          { value: 'unpaid', label: 'Unpaid' },
+          ...leaveTypes.map((t) => ({ value: `custom:${t.id}`, label: t.name })),
+        ]}
+      />
+      {single && (
+        <Segmented
+          label="Part of the day"
+          value={d.half ?? 'full'}
+          onChange={(v) => d.setHalf(v === 'full' ? undefined : (v as 'am' | 'pm'))}
+          options={[{ value: 'full', label: 'Full day' }, { value: 'am', label: 'Morning' }, { value: 'pm', label: 'Afternoon' }]}
+        />
+      )}
+      <p data-testid="counts-note" className="rounded-[var(--radius-control)] bg-hover px-2.5 py-1.5 text-label text-ink-secondary">
+        {d.leave === 'vacation' ? (
+          <>
+            <b className="font-semibold text-ink">Counts {plural(count.taken, 'day')} of Vacation</b> out of {allowance} a year.
+          </>
+        ) : (
+          <>
+            <b className="font-semibold text-ink">{typeName}: not counted</b> against your days.
+          </>
+        )}
+        {holidays > 0 && <> {plural(holidays, 'public holiday')} not counted.</>}
+      </p>
       <div className="grid grid-cols-2 gap-2">
         <Button onClick={d.markVacation} disabled={count.all === 0 || over} className={SOFT_BTN}>
-          Mark as vacation
+          {d.leave === 'vacation' ? 'Mark as vacation' : `Mark as ${typeName.toLowerCase()}`}
         </Button>
         <Button
           variant="secondary"
