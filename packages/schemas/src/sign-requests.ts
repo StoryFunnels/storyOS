@@ -232,6 +232,8 @@ export type SignRequestList = z.infer<typeof signRequestListSchema>;
 export const signVerifyCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/, 'the code is six digits') });
 export type SignVerifyCodeInput = z.infer<typeof signVerifyCodeSchema>;
 
+/** After completion a signer's link downloads the sealed copy and nothing else, for this many days from `completed_at`. */
+export const SIGN_COMPLETED_LINK_DAYS = 30;
 export const SIGN_MAX_SIGNATURE_BYTES = 262_144;
 
 export const signSubmitSchema = z.object({
@@ -275,6 +277,8 @@ export const signerPageSchema = z.object({
     signed_at: z.iso.datetime().nullable(),
   }),
   code: z.object({ length: z.number().int(), ttl_minutes: z.number().int(), max_attempts: z.number().int(), locked: z.boolean() }),
+  /** Signed signers only: until when this link still downloads the sealed copy (30 days from completion). null otherwise. */
+  download_until: z.iso.datetime().nullable(),
   /** After the code only: who else signs and how far they are (names and states, never emails). */
   others: z.array(z.object({ name: z.string(), status: signSignerStatusSchema })).nullable(),
 });

@@ -31,9 +31,18 @@ particular kind of signature in your jurisdiction, check with a lawyer before re
    terms, the signatures and a certificate page with the hash and every signer's trail), attaches it
    to the record, and mails a copy to every signer and to the sender.
 
+After everyone has signed, each signer's link becomes **download-only** for the sealed copy and
+stops working **30 days after completion**. They can ask for a fresh code and download the PDF
+until then. They cannot read the terms again, sign again or decline, and a link that has not been
+sent yet (a draft, or an ordered request that has not reached their turn) shows nothing. After 30
+days it answers with the same 404 as any other dead link; the sealed PDF stays on the record.
+
 If you named a status field and a date field when you created the request, they are set on the
 record when everyone has signed. That write is an ordinary record update, so automations and agents
-that react to a record changing wake as they would for any other edit.
+that react to a record changing wake as they would for any other edit. That write is made as the
+person who sent the request, tagged as an automation, because the signers are not members. The
+**Everyone signed** entry in the audit log names the signers and the completion time, so the record's
+own history is not the place to look for who signed.
 
 ## States
 
@@ -47,6 +56,8 @@ that react to a record changing wake as they would for any other edit.
 | `revoked` | The sender withdrew it. Final. |
 | `voided` | The terms changed or the record or attachment was deleted after sending. Final. |
 | `expired` | The due date (end of that day, UTC) or, with none, 30 days passed. Final. |
+
+A request that is created and sent in one call but refused (no PDF renderer, empty terms, a rate limit) leaves nothing behind, so retrying never piles up drafts. Only `send: false` saves a draft on purpose.
 
 An illegal move (signing a revoked request, sending twice, revoking a finished one) is refused with a
 `409` and a stable error code; it never silently succeeds.

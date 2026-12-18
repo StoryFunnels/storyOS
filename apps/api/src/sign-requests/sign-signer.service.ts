@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import sharp from 'sharp';
-import { SIGN_CODE_MAX_ATTEMPTS, SIGN_CODE_TTL_MINUTES, SIGN_CODE_LENGTH, SIGN_MAX_SIGNATURE_BYTES, SIGN_SESSION_MINUTES } from '@storyos/schemas';
+import { SIGN_COMPLETED_LINK_DAYS, SIGN_CODE_MAX_ATTEMPTS, SIGN_CODE_TTL_MINUTES, SIGN_CODE_LENGTH, SIGN_MAX_SIGNATURE_BYTES, SIGN_SESSION_MINUTES } from '@storyos/schemas';
 import type { SignDeclineInput, SignField, SignSubmitInput, SignerPage, SignerSession, SignSignerStatus } from '@storyos/schemas';
 import { getStorage } from '../attachments/storage';
 import { codedException } from '../common/coded-exception';
@@ -26,6 +26,11 @@ const CODE_RESEND_MIN_GAP_MS = 30_000;
 const CODE_MAX_PER_HOUR = 5;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
+/** Open from completion for `SIGN_COMPLETED_LINK_DAYS` days: day 29 is inside, day 31 is gone. */
+export function downloadWindowOpen(req: { completedAt: Date | null }, now: number): boolean {
+  return !!req.completedAt && now < req.completedAt.getTime() + SIGN_COMPLETED_LINK_DAYS * 86_400_000;
+}
+
 /**
  * Ticket #1439 - the signer's side. Nobody here has an account: the link is the only credential, and a link alone signs NOTHING.
  *
@@ -46,7 +51,12 @@ export class SignSignerService {
   ) {}
 
   /** Link -> the signer and its request, or the dead-link 404. Runs the lazy expiry and void checks first. */
-  async resolve(token: string, opts: { allowDone?: boolean } = {}): Promise<{ signer: SignerRow; req: SignRequestRow }> {
+  /**
+   * The link, as the request stands now. After completion (Otto's ruling on ticket #1439) a signer's link is DOWNLOAD-ONLY for the
+   * sealed copy and lives 30 days from `completed_at`: the callers that serve the code step and the download pass `completed: 'allow'`,
+   * every other action (read the terms, sign, decline) leaves it out and meets the same dead-link 404 as a revoked request.
+   */
+  async resolve(token: string, opts: { completed?: 'allow' | 'refuse' } = {}): Promise<{ signer: SignerRow; req: SignRequestRow }> {
     const parsed = parseSignerToken(token);
     if (!parsed) throw portalDeadLink();
     const signer = await this.db.query.signRequestSigners.findFirst({ where: eq(signRequestSigners.id, parsed.signerId) });
@@ -55,9 +65,8 @@ export class SignSignerService {
     if (!stored) throw portalDeadLink();
     const req = await this.requests.refresh(stored);
     const open = OPEN_REQUEST_STATUSES.includes(req.status as never);
-    // A finished request keeps one door open: a signer who signed may still read where things stand and fetch the sealed copy.
-    const done = req.status === 'signed' && signer.status === 'signed';
-    if (!open && !(done && opts.allowDone !== false)) throw portalDeadLink();
+    const done = req.status === 'signed' && signer.status === 'signed' && downloadWindowOpen(req, Date.now());
+    if (!open && !(done && opts.completed === 'allow')) throw portalDeadLink();
     // Not yet invited (an ordered request, an earlier signer still to go) is not a link anyone was given.
     if (signer.status === 'pending') throw portalDeadLink();
     if (signer.status === 'declined') throw portalDeadLink();
@@ -82,7 +91,7 @@ export class SignSignerService {
   /* ---------------------------------------------------------------- the page */
 
   async page(token: string, session: string | undefined, caller: SignCaller): Promise<SignerPage> {
-    const resolved = await this.resolve(token);
+    const resolved = await this.resolve(token, { completed: 'allow' });
     const req = resolved.req;
     let signer = resolved.signer;
     if (signer.status === 'sent') {
@@ -97,9 +106,11 @@ export class SignSignerService {
     const verified = this.sessionOk(signer, session);
     const all = verified ? await this.db.select().from(signRequestSigners).where(eq(signRequestSigners.requestId, req.id)).orderBy(asc(signRequestSigners.position)) : null;
     const stage: SignerPage['stage'] = signer.status === 'signed' ? 'done' : verified && signer.status === 'verified' ? 'sign' : 'code';
+    const downloadUntil = req.status === 'signed' && req.completedAt ? new Date(req.completedAt.getTime() + SIGN_COMPLETED_LINK_DAYS * 86_400_000).toISOString() : null;
     return {
       stage,
       request: { title: req.title, workspace_name: ws?.name ?? '', requested_by: sender?.name ?? null, message: req.message, due_date: req.dueDate, in_order: req.inOrder, complete: req.status === 'signed' },
+      download_until: signer.status === 'signed' ? downloadUntil : null,
       signer: { name: signer.name, email_masked: maskEmail(signer.email), status: signer.status as SignSignerStatus, fields: signer.fields as unknown as SignField[], signed_at: signer.signedAt?.toISOString() ?? null },
       code: { length: SIGN_CODE_LENGTH, ttl_minutes: SIGN_CODE_TTL_MINUTES, max_attempts: SIGN_CODE_MAX_ATTEMPTS, locked: signer.lockedAt !== null },
       others: all ? all.filter((s) => s.id !== signer.id).map((s) => ({ name: s.name, status: s.status as SignSignerStatus })) : null,
@@ -109,9 +120,8 @@ export class SignSignerService {
   /* ---------------------------------------------------------------- the code */
 
   async requestCode(token: string, caller: SignCaller): Promise<{ sent: true; ttl_minutes: number; resend_after_seconds: number }> {
-    const { signer, req } = await this.resolve(token, { allowDone: false });
+    const { signer, req } = await this.resolve(token, { completed: 'allow' });
     this.assertNotLocked(signer);
-    if (signer.status === 'signed') throw portalDeadLink();
     const now = Date.now();
     if (signer.codeSentAt && now - signer.codeSentAt.getTime() < CODE_RESEND_MIN_GAP_MS) {
       throw codedException(429, 'sign_rate_limited', 'A code was just sent. Wait a moment before asking for another.', { retry_after_seconds: Math.ceil((CODE_RESEND_MIN_GAP_MS - (now - signer.codeSentAt.getTime())) / 1000) });
@@ -135,9 +145,8 @@ export class SignSignerService {
   }
 
   async verifyCode(token: string, code: string, caller: SignCaller): Promise<SignerSession> {
-    const { signer, req } = await this.resolve(token, { allowDone: false });
+    const { signer, req } = await this.resolve(token, { completed: 'allow' });
     this.assertNotLocked(signer);
-    if (signer.status === 'signed') throw portalDeadLink();
     if (!signer.codeHash || !signer.codeExpiresAt || signer.codeExpiresAt.getTime() <= Date.now()) {
       throw codedException(422, 'sign_code_expired', 'That code has expired. Ask for a new one.');
     }
@@ -165,7 +174,8 @@ export class SignSignerService {
     const verifiedSigner = await this.db.transaction(async (tx) => {
       const [fresh] = await tx.update(signRequestSigners).set({ codeHash: null, codeExpiresAt: null, codeFailures: sql`greatest(${signRequestSigners.codeFailures} - 1, 0)` }).where(and(eq(signRequestSigners.id, signer.id), eq(signRequestSigners.codeHash, signer.codeHash!))).returning();
       if (!fresh) throw codedException(422, 'sign_code_expired', 'That code has already been used. Ask for a new one.');
-      const moved = fresh.status === 'verified' ? fresh : await this.requests.moveSigner(tx, fresh, 'verified', { verifiedAt: new Date(), ip: caller.ip, userAgent: caller.userAgent?.slice(0, 300) ?? null });
+      // A signer who already signed only proves the inbox again (to download the copy): nothing about their signature moves.
+      const moved = fresh.status === 'verified' || fresh.status === 'signed' ? fresh : await this.requests.moveSigner(tx, fresh, 'verified', { verifiedAt: new Date(), ip: caller.ip, userAgent: caller.userAgent?.slice(0, 300) ?? null });
       await this.requests.record(tx, req, 'verified', { signer: moved, system: true, ip: caller.ip, userAgent: caller.userAgent });
       return moved;
     });
@@ -191,7 +201,7 @@ export class SignSignerService {
   }
 
   async sealed(token: string, session: string | undefined) {
-    const { signer, req } = await this.resolve(token);
+    const { signer, req } = await this.resolve(token, { completed: 'allow' });
     this.requireSession(signer, session);
     if (req.status !== 'signed') throw portalDeadLink();
     return this.requests.sealedStream(req);
@@ -200,7 +210,7 @@ export class SignSignerService {
   /* ---------------------------------------------------------------- sign / decline */
 
   async sign(token: string, session: string | undefined, body: SignSubmitInput, caller: SignCaller): Promise<SignerPage> {
-    const { signer, req } = await this.resolve(token, { allowDone: false });
+    const { signer, req } = await this.resolve(token);
     this.assertNotLocked(signer);
     this.requireSession(signer, session);
     if (signer.status !== 'verified') throw codedException(409, 'sign_signer_illegal_transition', `A signer who is ${signer.status} cannot sign.`, { from: signer.status, to: 'signed' });
@@ -278,7 +288,10 @@ export class SignSignerService {
         await this.requests.record(tx, req, 'signed', { signer: moved, system: true, ip: caller.ip, userAgent: caller.userAgent });
         if (allSigned) {
           const row = await this.requests.moveRequest(tx, locked, 'signed', { completedAt: new Date(), sealStatus: 'pending' });
-          await this.requests.record(tx, row, 'completed', { system: true, from: locked.status, to: 'signed' });
+          const signedNames = (await tx.select({ id: signRequestSigners.id, name: signRequestSigners.name, signedAt: signRequestSigners.signedAt }).from(signRequestSigners).where(eq(signRequestSigners.requestId, req.id)).orderBy(asc(signRequestSigners.position)));
+          // Ticket #1439 ruling: the record update that follows is written as the sender (source automation), so THIS entry is where a reader
+          // learns who signed and when it finished.
+          await this.requests.record(tx, row, 'completed', { system: true, from: locked.status, to: 'signed', extra: { completed_at: row.completedAt?.toISOString() ?? null, signers: signedNames.map((n) => ({ id: n.id, name: n.name, signed_at: n.signedAt?.toISOString() ?? null })) } });
           return row;
         }
         if (locked.status === 'sent') await this.requests.moveRequest(tx, locked, 'partly_signed');
@@ -294,7 +307,7 @@ export class SignSignerService {
   }
 
   async decline(token: string, session: string | undefined, body: SignDeclineInput, caller: SignCaller): Promise<{ declined: true }> {
-    const { signer, req } = await this.resolve(token, { allowDone: false });
+    const { signer, req } = await this.resolve(token);
     this.assertNotLocked(signer);
     this.requireSession(signer, session);
     if (signer.status !== 'verified') throw codedException(409, 'sign_signer_illegal_transition', `A signer who is ${signer.status} cannot decline.`, { from: signer.status, to: 'declined' });

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
@@ -20,7 +20,7 @@ import { AttachmentsService } from '../src/attachments/attachments.service';
 import { SignRequestsService } from '../src/sign-requests/sign-requests.service';
 import { getStorage } from '../src/attachments/storage';
 import { sha256Hex } from '../src/sign-requests/sign-terms';
-import { mintSignerToken, parseSignerToken } from '../src/sign-requests/sign-token';
+import { mintSignerSession, mintSignerToken, parseSignerToken } from '../src/sign-requests/sign-token';
 
 /**
  * Ticket #1439 - sign requests, end to end against a real Postgres, a STUB of the PDF sidecar (which answers real PDFs so the sealed
@@ -695,6 +695,38 @@ describe('drafts, the snapshot and limits', () => {
     expect((await create(member.token, f, { signers: [{ name: 'S', email: uniq() }] })).statusCode).toBe(201);
   });
 
+  it('a create that asks to send and is refused leaves no draft behind, so a retrying client cannot pile up duplicates', async () => {
+    const f = await fixture();
+    const renderer = app.get(PdfRenderer);
+    const original = renderer.status.bind(renderer);
+    const mine = () => db.select().from(signRequests).where(eq(signRequests.recordId, f.recId));
+    const createdEvents = async () => (await db.select().from(activityEvents).where(and(eq(activityEvents.workspaceId, wsId), eq(activityEvents.type, 'sign_request.created')))).filter((e) => (e.payload as { record_id?: string }).record_id === f.recId).length;
+    renderer.status = async () => ({ configured: true, reachable: false, available: false, checked_at: new Date().toISOString() });
+    try {
+      for (let i = 0; i < 3; i++) expect((await create(member.token, f, { signers: [{ name: 'Retry', email: uniq() }] })).statusCode).toBe(503);
+    } finally {
+      renderer.status = original;
+    }
+    expect(await mine()).toHaveLength(0);
+    expect(await createdEvents()).toBe(0);
+    // A refused one for a different reason (the record has no terms to sign) is the same.
+    const empty = await fixture({ terms: null });
+    expect((await create(member.token, empty, { signers: [{ name: 'Retry', email: uniq() }] })).statusCode).toBe(422);
+    expect(await db.select().from(signRequests).where(eq(signRequests.recordId, empty.recId))).toHaveLength(0);
+    // MUST KEEP: a draft saved on purpose stays, and a create that did go out stays.
+    expect((await create(member.token, f, { signers: [{ name: 'Draft', email: uniq() }], send: false })).statusCode).toBe(201);
+    expect((await create(member.token, f, { signers: [{ name: 'Sent', email: uniq() }] })).statusCode).toBe(201);
+    expect((await mine()).map((r) => r.status).sort()).toEqual(['draft', 'sent']);
+  });
+
+  it('the clean-up only ever removes an untouched draft: a request that has gone out is never deleted', async () => {
+    const f = await fixture();
+    const sent = await create(member.token, f, { signers: [{ name: 'Out', email: uniq() }] });
+    expect(sent.json().status).toBe('sent');
+    await (svc as unknown as { discardRefusedDraft(row: unknown): Promise<void> }).discardRefusedDraft(await rowOf(sent.json().id));
+    expect((await rowOf(sent.json().id)).status).toBe('sent');
+  });
+
   it('a workspace is held to 100 sent requests a day, whoever sends them', async () => {
     const f = await fixture();
     const [seed] = await db.select().from(signRequests).where(eq(signRequests.workspaceId, wsId)).limit(1);
@@ -941,5 +973,125 @@ describe('what the first mutation pass showed the suite did not hold', () => {
     const view = (await api(member.token, 'GET', `/workspaces/${wsId}/sign-requests/${res.json().id}`)).json();
     expect(view).toMatchObject({ status: 'signed', seal_status: 'failed', sealed: null });
     expect((await db.select().from(attachments).where(eq(attachments.recordId, f.recId))).length).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ after completion: download only, 30 days (Otto's ruling) */
+
+describe('after completion a signer link only downloads the signed copy, for 30 days', () => {
+  afterEach(() => vi.useRealTimers());
+  const DAY = 86_400_000;
+
+  async function completed(fields?: unknown[]) {
+    const f = await fixture();
+    const email = uniq();
+    const res = await create(member.token, f, { signers: [{ name: 'Done Signer', email, ...(fields ? { fields } : {}) }] });
+    const s = await verifyAs(email);
+    expect((await signTyped(s.token, s.session)).statusCode).toBe(200);
+    await svc.drain();
+    const row = await rowOf(res.json().id);
+    expect(row.sealStatus).toBe('sealed');
+    return { f, email, id: res.json().id as string, token: s.token, row };
+  }
+  const page = (token: string, session?: string) => api(null, 'GET', `/public/sign/${token}`, undefined, session ? { 'x-sign-session': session } : {});
+
+  it('a new code buys a session that downloads the copy and nothing else: no terms, no second signature, no decline', async () => {
+    const c = await completed();
+    await db.update(signRequestSigners).set({ codeSentAt: new Date(Date.now() - 60_000) }).where(eq(signRequestSigners.requestId, c.id)); // past the 30 s resend gap
+    const s = await verifyAs(c.email); // the code step still works for a signer who signed
+    const h = { 'x-sign-session': s.session };
+    const p = (await page(c.token, s.session)).json();
+    expect(p.stage).toBe('done');
+    expect(p.download_until).toBe(new Date(c.row.completedAt!.getTime() + 30 * DAY).toISOString());
+    const dl = await api(null, 'GET', `/public/sign/${c.token}/sealed`, undefined, h);
+    expect(dl.statusCode).toBe(200);
+    expect(dl.headers['content-type']).toBe('application/pdf');
+    // Every other action is refused with the dead-link 404, session or not.
+    expect((await api(null, 'GET', `/public/sign/${c.token}/document`, undefined, h)).statusCode).toBe(404);
+    expect((await api(null, 'GET', `/public/sign/${c.token}/document/file`, undefined, h)).statusCode).toBe(404);
+    expect((await signTyped(c.token, s.session)).statusCode).toBe(404);
+    expect((await api(null, 'POST', `/public/sign/${c.token}/decline`, { note: 'no' }, h)).statusCode).toBe(404);
+    // And nothing about the signature or the request moved.
+    expect((await signersOf(c.id))[0]!.status).toBe('signed');
+    expect((await rowOf(c.id)).status).toBe('signed');
+  });
+
+  it('a PDF the signer was shown cannot be fetched again once the request is complete (the signed copy is the only file)', async () => {
+    const f = await fixture({ terms: null });
+    const att = await app.get(AttachmentsService).upload(wsId, f.recId, { filename: 'Lease.pdf', mime: 'application/pdf', data: await onePagePdf() }, ownerId);
+    const email = uniq();
+    const res = await create(member.token, f, { terms: { kind: 'attachment', attachment_id: att.id }, signers: [{ name: 'Pdf Done', email }] });
+    const s = await verifyAs(email);
+    expect((await api(null, 'GET', `/public/sign/${s.token}/document/file`, undefined, { 'x-sign-session': s.session })).statusCode).toBe(200); // while open
+    expect((await signTyped(s.token, s.session)).statusCode).toBe(200);
+    await svc.drain();
+    expect((await rowOf(res.json().id)).status).toBe('signed');
+    expect((await api(null, 'GET', `/public/sign/${s.token}/document/file`, undefined, { 'x-sign-session': s.session })).statusCode).toBe(404);
+    expect((await api(null, 'GET', `/public/sign/${s.token}/sealed`, undefined, { 'x-sign-session': s.session })).statusCode).toBe(200);
+  });
+
+  it('a link that has not been sent yet shows nothing: a pending signer (draft, or an ordered request not yet their turn) is a dead link', async () => {
+    const f = await fixture();
+    const draft = await create(member.token, f, { signers: [{ name: 'Draft', email: uniq() }], send: false });
+    const [d] = await signersOf(draft.json().id);
+    const dtok = mintSignerToken(d!.id, d!.tokenVersion);
+    await expectDead(dtok, 'code', 'verify', 'sign');
+    const [a, b] = [uniq(), uniq()];
+    const ordered = await create(member.token, f, { in_order: true, signers: [{ name: 'First', email: a }, { name: 'Second', email: b }] });
+    const second = (await signersOf(ordered.json().id)).find((x) => x.email === b)!;
+    await expectDead(mintSignerToken(second.id, second.tokenVersion), 'code', 'verify', 'sign');
+  });
+
+  it('day 29 still downloads, day 31 is gone, on the clock of the completion', async () => {
+    const c = await completed();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(c.row.completedAt!.getTime() + 29 * DAY));
+    const s29 = await verifyAs(c.email);
+    expect((await api(null, 'GET', `/public/sign/${c.token}/sealed`, undefined, { 'x-sign-session': s29.session })).statusCode).toBe(200);
+    expect((await page(c.token)).statusCode).toBe(200);
+    vi.setSystemTime(new Date(c.row.completedAt!.getTime() + 31 * DAY));
+    // The session from day 29 has expired anyway; the point is the LINK: page, code, verify and download are all the uniform 404.
+    await expectDead(c.token, 'code', 'verify');
+    const withFreshSession = await api(null, 'GET', `/public/sign/${c.token}/sealed`, undefined, { 'x-sign-session': mintSignerSession((await signersOf(c.id))[0]!.id, (await signersOf(c.id))[0]!.tokenVersion, Date.now() + 60_000) });
+    expect(withFreshSession.statusCode).toBe(404);
+  });
+
+  it('the window is counted from completion, not from sending: a request completed just now is open however old it is', async () => {
+    const f = await fixture();
+    const email = uniq();
+    const res = await create(member.token, f, { signers: [{ name: 'Slow', email }] });
+    await db.update(signRequests).set({ sentAt: new Date(Date.now() - 40 * DAY), createdAt: new Date(Date.now() - 41 * DAY) }).where(eq(signRequests.id, res.json().id));
+    const s = await verifyAs(email);
+    expect((await signTyped(s.token, s.session)).statusCode).toBe(200);
+    await svc.drain();
+    expect((await api(null, 'GET', `/public/sign/${s.token}/sealed`, undefined, { 'x-sign-session': s.session })).statusCode).toBe(200);
+  });
+});
+
+describe('the completion entry names who signed and when', () => {
+  it('sign_request.completed carries the signers and the completion time, and the record update is the sender as automation', async () => {
+    const f = await fixture();
+    const [a, b] = [uniq(), uniq()];
+    const res = await create(member.token, f, {
+      signers: [{ name: 'Anna Berg', email: a }, { name: 'Ben Okafor', email: b }],
+      on_signed: { status_field_id: f.statusField, status_option_id: f.doneOption, date_field_id: f.dateField },
+    });
+    for (const email of [a, b]) {
+      const s = await verifyAs(email);
+      expect((await signTyped(s.token, s.session)).statusCode).toBe(200);
+    }
+    await svc.drain();
+    const row = await rowOf(res.json().id);
+    const events = await db.select().from(activityEvents).where(and(eq(activityEvents.workspaceId, wsId), eq(activityEvents.type, 'sign_request.completed')));
+    const mine = events.find((e) => (e.payload as { object?: { id?: string } }).object?.id === res.json().id)!;
+    const payload = mine.payload as { completed_at: string; signers: Array<{ name: string; signed_at: string | null }> };
+    expect(payload.completed_at).toBe(row.completedAt!.toISOString());
+    expect(payload.signers.map((x) => x.name)).toEqual(['Anna Berg', 'Ben Okafor']);
+    expect(payload.signers.every((x) => !!x.signed_at)).toBe(true);
+    expect(JSON.stringify(payload)).not.toMatch(new RegExp(`${a}|${b}`)); // names, never addresses
+    // The record write is the sender, tagged automation.
+    const upd = (await db.select().from(activityEvents).where(and(eq(activityEvents.workspaceId, wsId), eq(activityEvents.recordId, f.recId)))).filter((e) => e.type === 'record.updated' && e.source === 'automation');
+    expect(upd.length).toBeGreaterThan(0);
+    expect(upd.every((e) => e.actorId === member.id)).toBe(true);
   });
 });

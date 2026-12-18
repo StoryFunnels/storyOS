@@ -259,7 +259,7 @@ const SENTENCES: Record<string, [payload: unknown, sentence: string]> = {
   'sign_request.verified': [named('Acme NDA'), 'A signer confirmed their emailed code on “Acme NDA”'],
   'sign_request.signed': [named('Acme NDA'), 'A signer signed “Acme NDA”'],
   'sign_request.declined': [named('Acme NDA'), 'A signer declined to sign “Acme NDA”'],
-  'sign_request.completed': [named('Acme NDA'), 'Everyone signed “Acme NDA”'],
+  'sign_request.completed': [{ ...named('Acme NDA'), signers: [{ name: 'Anna Berg' }, { name: 'Ben Okafor' }], completed_at: '2026-12-18T10:05:33.000Z' }, 'Everyone signed “Acme NDA” · signed by Anna Berg, Ben Okafor · completed 2026-12-18 10:05 UTC'],
   'sign_request.sealed': [named('Acme NDA'), 'Sealed the signed copy of “Acme NDA”'],
   'sign_request.seal_failed': [named('Acme NDA'), 'Could not build the signed copy of “Acme NDA”'],
   'sign_request.reminded': [named('Acme NDA'), 'Reminded the signers of “Acme NDA”'],
