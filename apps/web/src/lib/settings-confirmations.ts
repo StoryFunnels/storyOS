@@ -160,3 +160,22 @@ export function confirmRemoveCalendarMapping(database: string, calendar: string)
     danger: true,
   };
 }
+
+/** Ticket #1462 — a person's own calendar address. Rotate and Turn off both end the old address at once; the words say what that breaks. */
+export function confirmRotateFeed(): SettingsConfirm {
+  return {
+    title: 'Get a new calendar address?',
+    message: 'The current address stops working right away. Every calendar app that subscribed with it stops updating until you paste the new one there.',
+    confirmLabel: 'Get a new address',
+    danger: true,
+  };
+}
+
+export function confirmTurnOffFeed(): SettingsConfirm {
+  return {
+    title: 'Turn off your calendar address?',
+    message: 'The address stops working right away and calendar apps using it stop updating. Turning it on again gives you a new address, not this one.',
+    confirmLabel: 'Turn off',
+    danger: true,
+  };
+}
