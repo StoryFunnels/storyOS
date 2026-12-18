@@ -135,7 +135,14 @@ const PHRASES: Record<string, PhraseFn> = {
   'sign_request.verified': (p) => sentence('A signer confirmed their emailed code on', { name: str(asRecord(p.object).name) }),
   'sign_request.signed': (p) => sentence('A signer signed', { name: str(asRecord(p.object).name) }),
   'sign_request.declined': (p) => sentence('A signer declined to sign', { name: str(asRecord(p.object).name) }),
-  'sign_request.completed': (p) => sentence('Everyone signed', { name: str(asRecord(p.object).name) }),
+  // Ticket #1439: the record update after completion is written as the sender, so this entry is where a reader learns who signed and when.
+  'sign_request.completed': (p) => {
+    const names = Array.isArray(p.signers) ? p.signers.map((x) => str(asRecord(x).name)).filter((n): n is string => !!n) : [];
+    const at = str(p.completed_at);
+    const when = at ? `${at.slice(0, 16).replace('T', ' ')} UTC` : null;
+    const detail = [names.length ? `signed by ${names.join(', ')}` : null, when ? `completed ${when}` : null].filter(Boolean).join(' · ');
+    return sentence('Everyone signed', { name: str(asRecord(p.object).name), detail: detail || null });
+  },
   'sign_request.sealed': (p) => sentence('Sealed the signed copy of', { name: str(asRecord(p.object).name) }),
   'sign_request.seal_failed': (p) => sentence('Could not build the signed copy of', { name: str(asRecord(p.object).name) }),
   'sign_request.reminded': (p) => sentence('Reminded the signers of', { name: str(asRecord(p.object).name) }),
