@@ -50,12 +50,18 @@ Creating, renaming and deleting a team is done through the [API](/api/authentica
 its memberships, and anyone who relied on it loses that access. A person removed from the workspace, or erased,
 leaves every team.
 
+![The Studio team page: three members with an Add people button, and What this team can open, listing each space and database with the team's level](/images/teams-team-page.png)
+
+**Copy access from…** at the top of a team's page copies another team's levels, or a person's, onto this team.
+
 ## A new space goes to its creator's teams
 
 When a **member who is in one or more teams** creates a space, the space starts **restricted**, shared with each of
 the creator's teams at **Can edit**, and the creator keeps their own **Full** on it. Teams the creator is not in get
 nothing until an admin shares wider (**Share with a team** in the space's Share dialog). The dialog says so:
 *New spaces start with your team. Share wider to give other teams access.*
+
+![The Share dialog for the Client work space: two teams with their levels, and below them two people with exceptions, one tagged Exception with No access](/images/teams-share-dialog.png)
 
 A creator in **no team** gets an open space, as before. Spaces made by connections and mirrors, such as GitHub or
 Linear, are open as before. **Members still have Full on every open space**, whatever the teams say.
@@ -79,16 +85,20 @@ their teams give.
 ## The access matrix
 
 **Settings → Access** is one grid of everyone's reach. Rows are spaces and their databases. Switch the columns
-between **Teams** and **People** (**Columns**). Each cell is a level; change it and press **Save**, which sends
+between **Teams** and **People** (the switch at the top right). Each cell is a level; change it and press **Save**, which sends
 every change at once. A person with an exception is shown in an orange column. An **open** space reads **Full ·
 Everyone** and cannot be edited here: to restrict it, use **Manage access** on the space.
+
+![The access matrix: spaces and databases down the side, the Client services and Studio teams across, and two people with exceptions in orange columns](/images/teams-access-matrix.png)
 
 ## A person's access page
 
 **Settings → Members**, then the person, shows **Spaces and databases** with their level on each and where it
 comes from: a team (*via Studio*), **Everyone** (an open space), **Same as space**, or an **Exception**. Change
 levels and press **Save**: one request, only what changed. **Copy access from…** copies another person's levels
-(or a team's) onto this one, so people on the same deal can be set up in a click.
+(or a team's) onto this person, so people on the same deal can be set up in a click.
+
+![Omar's access page: each space and database with his level and where it comes from, such as via Studio, Everyone, or an Exception with No access](/images/teams-person-access.png)
 
 ## Invites with teams
 

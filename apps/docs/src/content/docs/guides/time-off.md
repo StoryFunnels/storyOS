@@ -35,6 +35,8 @@ they are all back when an admin turns Time off on again.
 
 Open **Time off** in the rail. The calendar is one long strip of weeks: scroll to go across months.
 
+![The Time off calendar for December: teammates' vacations as bars, a half day and a sick day, with public holidays hatched and a balance of 24 days left on the right](/images/time-off-calendar.png)
+
 1. Click a day, then click another day to select the days in between.
 2. The card beside the selection counts the **working days** in it (Monday to Friday).
 3. Pick the **Type** in the card: **Vacation**, **Sick**, **Unpaid**, or a leave type an admin has named.
@@ -108,6 +110,8 @@ exactly as above.
 - **Bookings need approval**: new and changed time off waits for the person's approver.
 - **Sick leave skips approval** (on by default): sick days are rarely asked for in advance.
 
+![Time off settings: the default public holidays and annual allowance, and the two approval switches, Bookings need approval and Sick leave skips approval](/images/time-off-settings.png)
+
 **Choose who approves whom:** on the person's **Time off** tab in **Settings → Members**, pick their
 **Approver**. A person with no approver is not asked: their days count as soon as they are added. Admins can
 approve anyone's time off, and **nobody approves their own**.
@@ -124,6 +128,8 @@ approve anyone's time off, and **nobody approves their own**.
    person sees the approver's note under **My requests**, and can **Dismiss** it or **Request other dates**.
 4. If a request is still waiting after **three working days**, the approver gets one reminder. If the approver
    has left the workspace, the request stays pending and the admins are asked.
+
+![The Requests page: Priya's pending vacation with her days left before the request and her note, with Decline and Approve buttons](/images/time-off-requests.png)
 
 You can add a short note (up to 500 characters) when you ask. The approver sees it on the request; teammates do
 not.
@@ -143,6 +149,8 @@ guest has no Time off at all.
 allowance**, **Extra days**, **Working days** and **Carry over**. **Save** sends everything changed in one go. To
 give someone the same deal as a colleague, **Copy settings from…** lets you choose a person and which parts to
 copy; extra days are never copied.
+
+![A person's Time off tab: the 2026 balance, public holidays for Ukraine, the annual allowance, extra days and working days](/images/time-off-person-terms.png)
 
 | Term | What it does | Default |
 |---|---|---|

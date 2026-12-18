@@ -1,26 +1,33 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/api';
 import { entityGateView } from '@/components/quill/entity-gate';
 import { combineEntityStates, entityState } from '@/lib/entity-state';
 import { Avatar } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { DialogTrigger } from '@/components/ui/dialog';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { TeamNameDialog } from '@/components/access/team-name-dialog';
+import { confirmDeleteTeam } from '@/lib/settings-confirmations';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SettingsBox, SettingsPageBody } from '@/components/settings/settings-chrome';
 import { AccessTree } from '@/components/access/access-tree';
 import { SaveBar } from '@/components/access/save-bar';
 import { CopyAccessMenu } from '@/components/access/copy-access-menu';
-import { teamsApi, usePeople, useTeamRows, useTeams, useTeamsMutation } from '@/lib/teams-api';
-import { copyAccessFrom, pendingChanges, setDraftLevel } from '@/lib/teams-access-model';
+import { teamsApi, useDeleteTeam, usePeople, useTeamRows, useTeams, useTeamsMutation } from '@/lib/teams-api';
+import { copyAccessFrom, pendingChanges, setDraftLevel, teamGrantCount } from '@/lib/teams-access-model';
 import type { AccessDraft } from '@/lib/teams-access-model';
 
 /** Ticket #1427, screen 3 (Dara's mock, ticket #1426): a team's members, plus the same space list as a person's. */
 export default function TeamPage() {
   const { ws, teamId } = useParams<{ ws: string; teamId: string }>();
+  const router = useRouter();
+  const confirm = useConfirm();
   const teams = useTeams(ws);
   const people = usePeople(ws);
   const rows = useTeamRows(ws, teamId);
@@ -28,6 +35,8 @@ export default function TeamPage() {
   const [adding, setAdding] = useState(false);
   const save = useTeamsMutation(ws, (changes: ReturnType<typeof pendingChanges>) => teamsApi(ws).saveTeam(teamId, changes));
   const members = useTeamsMutation(ws, (ids: string[]) => teamsApi(ws).setTeamMembers(teamId, ids));
+  const rename = useTeamsMutation(ws, (name: string) => teamsApi(ws).renameTeam(teamId, name));
+  const remove = useDeleteTeam(ws);
 
   const blocked = entityGateView(combineEntityStates(entityState(teams), entityState(people), entityState(rows)), () => {
     void teams.refetch();
@@ -48,6 +57,18 @@ export default function TeamPage() {
       onError: (e) => toast.error(apiErrorMessage(e, 'Could not save. Nothing changed.')),
     });
 
+  const onDelete = async () => {
+    // The confirm names who loses what, from the rows this page already holds; the server's own count comes back and is what the toast reports.
+    if (!(await confirm(confirmDeleteTeam(team.name, memberRows.length, teamGrantCount(rows.data))))) return;
+    try {
+      const done = await remove.mutateAsync(teamId);
+      toast.success(`Deleted ${team.name}${done.grants_removed ? ` and its ${done.grants_removed === 1 ? '1 grant' : `${done.grants_removed} grants`}` : ''}`);
+      router.push(`/w/${ws}/settings/teams`);
+    } catch (e) {
+      toast.error(apiErrorMessage(e, 'Could not delete the team. Nothing changed.'));
+    }
+  };
+
   return (
     <SettingsPageBody>
       <div>
@@ -60,7 +81,21 @@ export default function TeamPage() {
               <p className="text-label text-muted">{memberRows.length} {memberRows.length === 1 ? 'person' : 'people'} · {spaceCount} {spaceCount === 1 ? 'space' : 'spaces'}</p>
             </div>
           </div>
-          <CopyAccessMenu ws={ws} excludeTeamId={team.id} onPick={(from) => setDraft(copyAccessFrom(rows.data, from))} />
+          <div className="flex flex-wrap items-center gap-2">
+            <TeamNameDialog
+              title="Rename team"
+              submitLabel="Rename"
+              initial={team.name}
+              others={teams.data.filter((t) => t.id !== team.id).map((t) => t.name)}
+              onSubmit={async (name) => { await rename.mutateAsync(name); toast.success(`Renamed to ${name}`); }}
+            >
+              <DialogTrigger asChild>
+                <Button variant="secondary" size="sm"><Pencil className="h-[13px] w-[13px]" aria-hidden />Rename</Button>
+              </DialogTrigger>
+            </TeamNameDialog>
+            <CopyAccessMenu ws={ws} excludeTeamId={team.id} onPick={(from) => setDraft(copyAccessFrom(rows.data, from))} />
+            <Button variant="secondary" size="sm" onClick={() => void onDelete()}><Trash2 className="h-[13px] w-[13px]" aria-hidden />Delete</Button>
+          </div>
         </div>
       </div>
       <SettingsBox title="Members">
