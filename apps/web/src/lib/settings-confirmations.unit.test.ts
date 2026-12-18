@@ -71,6 +71,9 @@ describe('what each consequential Settings action asks (#1093)', () => {
     expect(confirmDeleteTeam('Empty', 0, 4).message).toContain('no one loses access');
     expect(confirmDeleteTeam('Quiet', 2, 0).message).toContain("not shared with anything, so no one's access changes");
     expect(confirmDeleteTeam('Quiet', 2, 0).message).not.toContain('lose the access');
+    // The verb agrees with the count in every branch.
+    expect(confirmDeleteTeam('Quiet', 1, 0).message).toContain('1 person in Quiet stays in the workspace');
+    expect(confirmDeleteTeam('Quiet', 2, 0).message).toContain('2 people in Quiet stay in the workspace');
   });
 
   it('each of the eight actions awaits the dialog BEFORE it calls its mutation, so Cancel changes nothing', () => {
