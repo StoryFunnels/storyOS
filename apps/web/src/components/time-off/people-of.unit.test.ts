@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TimeOffCalendar } from '@storyos/schemas';
 import { peopleOf } from './time-off-data';
 import { fromBookings } from './model';
+import { requestKindName } from './requests-page';
 import { leaveLabel } from './month-grid';
 
 type P = TimeOffCalendar['people'][number];
@@ -38,5 +39,15 @@ describe('a teammate\'s away day (ticket #1459)', () => {
     const [e] = fromBookings([{ id: 'b', user_id: 'them', kind: 'away', start: '2026-12-21', end: '2026-12-22' } as never]);
     expect(leaveLabel(e as never)).toBe('Away');
     expect(leaveLabel({ ...(e as object), half: 'am' } as never)).toBe('Away · AM');
+  });
+});
+
+describe('requestKindName (ticket #1462)', () => {
+  it('names a custom leave by its type, falls back to "Leave" when the type is gone, and keeps the other kinds\' words', () => {
+    const types = [{ id: 't1', name: 'Study leave' }];
+    expect(requestKindName({ kind: 'custom', leave_type_id: 't1' }, types)).toBe('Study leave');
+    expect(requestKindName({ kind: 'custom', leave_type_id: 'gone' }, types)).toBe('Leave');
+    expect(requestKindName({ kind: 'sick' }, types)).toBe('Sick leave');
+    expect(requestKindName({ kind: 'swap' }, types)).toBe('Day off swap');
   });
 });

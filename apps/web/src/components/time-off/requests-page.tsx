@@ -13,12 +13,15 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { formatDayLabel } from '@/lib/format';
 import { useDecide, useRequests } from '@/lib/time-off-approvals-api';
-import { usePersonBalance, usePersonTerms } from '@/lib/time-off-terms-api';
+import { useLeaveTypes, usePersonBalance, usePersonTerms } from '@/lib/time-off-terms-api';
 import { fromBookings, fmtDay, fmtRange, YEAR, type Iso } from './model';
 import { SHOWN_DAYS } from './calendar-view';
 import { useTimeOffCalendar } from './time-off-data';
 
 const KIND: Record<TimeOffRequest['kind'], string> = { vacation: 'Vacation', sick: 'Sick leave', unpaid: 'Unpaid leave', custom: 'Leave', swap: 'Day off swap' };
+/** What a request is called: a custom leave by the admin's own name for it (as the calendar says it), else the kind's word. */
+export const requestKindName = (r: Pick<TimeOffRequest, 'kind' | 'leave_type_id'>, types: { id: string; name: string }[]): string =>
+  r.kind === 'custom' ? (types.find((t) => t.id === r.leave_type_id)?.name ?? KIND.custom) : KIND[r.kind];
 const stamp = (iso: string | null) => (iso ? formatDayLabel(new Date(iso), 'monthDay') : '');
 const words = (r: TimeOffRequest) => (r.kind === 'swap' ? `${r.pairs?.length ?? 0} ${r.pairs?.length === 1 ? 'day' : 'days'} off` : fmtRange(r.start, r.end));
 /** Weekdays a range covers, as the page can honestly say it: the requester's own working week is theirs, not ours. */
@@ -37,6 +40,10 @@ export function RequestsPage() {
   const { ws } = useParams<{ ws: string }>();
   const router = useRouter();
   const requests = useRequests(ws);
+  const customTypes = useLeaveTypes(ws).data?.custom ?? [];
+  const kindName = (r: Pick<TimeOffRequest, 'kind' | 'leave_type_id'>) => requestKindName(r, customTypes);
+  // Mid-sentence the kind's word is lower case; the admin's own name for a leave is a name and keeps its capitals.
+  const kindInSentence = (r: Pick<TimeOffRequest, 'kind' | 'leave_type_id'>) => (r.kind === 'custom' ? kindName(r) : kindName(r).toLowerCase());
   const decide = useDecide(ws);
   const calendar = useTimeOffCalendar(ws, YEAR, SHOWN_DAYS.from, SHOWN_DAYS.to);
   const [declining, setDeclining] = useState<TimeOffRequest | null>(null);
@@ -67,7 +74,7 @@ export function RequestsPage() {
     localStorage.setItem(`time-off-dismissed:${ws}`, JSON.stringify(next));
   };
   const approve = (r: TimeOffRequest) =>
-    decide.mutate({ id: r.id, decision: 'approve' }, { onSuccess: () => toast.success(`Approved ${r.name.split(' ')[0]}'s ${KIND[r.kind].toLowerCase()}`), onError: (e) => toast.error(e.message) });
+    decide.mutate({ id: r.id, decision: 'approve' }, { onSuccess: () => toast.success(`Approved ${r.name.split(' ')[0]}'s ${kindInSentence(r)}`), onError: (e) => toast.error(e.message) });
   const sendDecline = () => {
     if (!declining) return;
     const r = declining;
@@ -88,7 +95,7 @@ export function RequestsPage() {
             <Avatar userId={r.decided_by?.user_id ?? r.id} name={r.decided_by?.name ?? 'Approver'} size={26} />
             <div className="min-w-0">
               <p className="text-body"><b className="font-semibold text-ink">{r.decided_by?.name ?? 'Your approver'} declined your request</b> <span className="text-muted">· {stamp(r.decided_at)}</span></p>
-              <p className="text-label text-muted">{KIND[r.kind]} · {words(r)}</p>
+              <p className="text-label text-muted">{kindName(r)} · {words(r)}</p>
               {r.note && <p className="mt-1.5 text-body text-ink">“{r.note}”</p>}
             </div>
           </div>
@@ -111,7 +118,7 @@ export function RequestsPage() {
                   <Avatar userId={r.user_id} name={r.name} size={26} />
                   <div className="min-w-0 flex-1">
                     <p className="text-body font-semibold text-ink">{r.name}</p>
-                    <p className="text-label text-ink-secondary">{words(r)} · {KIND[r.kind].toLowerCase()}{size(r) && ` · ${size(r)}`}</p>
+                    <p className="text-label text-ink-secondary">{words(r)} · {kindInSentence(r)}{size(r) && ` · ${size(r)}`}</p>
                     {/* Ticket #1459: what the days are drawn from. The requester's balance is visible here and nowhere else to a member approver; absent = not shown, never a 0. */}
                     {r.days_left !== undefined && <p data-testid="requester-days-left" className="text-label tabular-nums text-ink-secondary">{num(r.days_left)} {r.days_left === 1 ? 'day' : 'days'} left before this request</p>}
                     {r.request_note && <p data-testid="request-note" className="mt-1 text-body text-ink">“{r.request_note}”</p>}
@@ -138,7 +145,7 @@ export function RequestsPage() {
           <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
             {mine.map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-body text-ink">
-                <span>{KIND[r.kind]} · {words(r)}</span>
+                <span>{kindName(r)} · {words(r)}</span>
                 <span className="flex items-center gap-2 text-label">
                   {r.status === 'pending' && r.approver && <span className="text-muted">waiting for {r.approver.name}</span>}
                   <span className={r.status === 'declined' ? 'rounded-full bg-error/10 px-2 py-0.5 font-semibold text-error' : 'rounded-full bg-hover px-2 py-0.5 font-semibold text-ink-secondary'}>{r.status === 'declined' ? 'Declined' : 'Pending'}</span>
@@ -151,7 +158,7 @@ export function RequestsPage() {
 
       <Dialog open={declining !== null} onOpenChange={(o) => !o && setDeclining(null)}>
         <DialogContent title={declining ? `Decline ${declining.name.split(' ')[0]}'s request?` : 'Decline'}>
-          {declining && <p className="-mt-2 mb-3 text-label text-muted">{KIND[declining.kind]} · {declining.kind === 'swap' ? words(declining) : declining.start === declining.end ? fmtDay(declining.start) : fmtRange(declining.start, declining.end)}</p>}
+          {declining && <p className="-mt-2 mb-3 text-label text-muted">{kindName(declining)} · {declining.kind === 'swap' ? words(declining) : declining.start === declining.end ? fmtDay(declining.start) : fmtRange(declining.start, declining.end)}</p>}
           <label className="text-label font-semibold text-ink">Note to {declining?.name.split(' ')[0]} <span className="font-normal text-muted">· they see this</span>
             <Textarea className="mt-1" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
           </label>
