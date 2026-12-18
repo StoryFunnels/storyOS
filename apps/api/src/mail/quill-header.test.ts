@@ -49,6 +49,7 @@ const SAMPLES: Record<EmailKind, () => { html: string }> = {
     return renderEmail({ kind: 'my-work-digest', to: 'a@b.c', subject: d.subject, html: d.html, text: d.text, unsubscribeUrl: 'https://api.test/u' });
   },
   'time-off-request': () => renderEmail({ kind: 'time-off-request', to: 'a@b.c', stage: 'requested', personName: 'Omar', days: '2027-01-13 - 2027-01-15', workspaceName: 'Acme', url: 'https://x/t' }),
+  'sign-request': () => renderEmail({ kind: 'sign-request', to: 'a@b.c', stage: 'invite', recipientName: 'Anna', documentTitle: 'NDA', requesterName: 'Maya', workspaceName: 'Acme', url: 'https://x/s' }),
   invite: () => renderEmail({ kind: 'invite', to: 'a@b.c', role: 'member', acceptUrl: 'https://x/i', workspaceName: 'Acme' }),
   mention: () => renderEmail({ kind: 'mention', to: 'a@b.c', actorName: 'Ada', recordTitle: 'R', excerpt: 'e', url: 'https://x/r' }),
   'record-changed': () => renderEmail({ kind: 'record-changed', to: 'a@b.c', actorName: 'Ada', recordTitle: 'R', summary: 's', url: 'https://x/r' }),
@@ -82,7 +83,7 @@ describe('Quill header card (ticket #1266)', () => {
 
   it('every source file that renders a whole HTML document uses the shared header', () => {
     // Not emails: the public API docs page and the document-to-PDF/HTML export render HTML documents too.
-    const NOT_EMAILS = new Set(['docs/docs.controller.ts', 'documents/export/blocks-to-html.ts']);
+    const NOT_EMAILS = new Set(['docs/docs.controller.ts', 'documents/export/blocks-to-html.ts', 'sign-requests/sign-certificate.ts']);
     const offenders = walk(SRC)
       .filter((f) => !f.endsWith('.test.ts'))
       .filter((f) => /<!doctype html>/i.test(readFileSync(f, 'utf8')))

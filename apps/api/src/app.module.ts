@@ -16,6 +16,7 @@ import { RecordsModule } from './records/records.module';
 import { AiFieldModule } from './records/ai-field.module';
 import { RelationsModule } from './relations/relations.module';
 import { PortalModule } from './portal/portal.module';
+import { SignRequestsModule } from './sign-requests/sign-requests.module';
 import { ViewsModule } from './views/views.module';
 import { ExportModule } from './export/export.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
@@ -93,6 +94,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     AiFieldModule,
     RelationsModule,
     PortalModule,
+    SignRequestsModule,
     ViewsModule,
     ExportModule,
     WebhooksModule,

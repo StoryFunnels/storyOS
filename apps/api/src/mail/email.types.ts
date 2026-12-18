@@ -4,7 +4,42 @@
  * (templates.ts) is the only place that knows what an email says, and MN-147
  * (branded HTML) can swap that layer out without touching any call site below.
  */
+/** A file sent with a message (ticket #1439: the sealed PDF). */
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+}
+
 export type EmailInput =
+  | {
+      /**
+       * Ticket #1439 - Sign requests. `invite`: a signer is asked to sign; `code`: the six-digit code that ties a signature to the
+       * email; `reminder`: the sender nudges; `declined`: a signer declined (to the sender); `completed`: everyone signed (to every
+       * party, with the sealed PDF attached when there is one). Subjects and bodies say what this is: an electronic signature with an
+       * audit trail, never "qualified" or "legally binding everywhere".
+       */
+      kind: 'sign-request';
+      to: string;
+      stage: 'invite' | 'reminder' | 'code' | 'declined' | 'completed';
+      /** The signer's own name, the document, and who asks / the workspace they ask for. */
+      recipientName: string;
+      documentTitle: string;
+      requesterName: string;
+      workspaceName: string;
+      /** invite / reminder: the signer's personal link. completed / declined to the sender: the record's address. code: none. */
+      url?: string;
+      /** code only: the six digits and how long they last. */
+      code?: string;
+      codeMinutes?: number;
+      message?: string;
+      dueDate?: string;
+      pages?: number | null;
+      /** declined: who declined and what they said. */
+      declinedBy?: string;
+      note?: string;
+      attachments?: EmailAttachment[];
+    }
   | {
       /** Ticket #1251 — the My work digest. Rendered by `my-work-digest/digest-render.ts` (the template is long and has its own tests);
        * this kind only carries the finished message and the one-click unsubscribe URL for the List-Unsubscribe headers. */
@@ -118,4 +153,6 @@ export interface RenderedEmail {
   text: string;
   /** Extra message headers (ticket #1251). */
   headers?: Record<string, string>;
+  /** Ticket #1439: the message carries a one-time code or a personal link, so the log-only driver must not print its text. */
+  sensitive?: boolean;
 }

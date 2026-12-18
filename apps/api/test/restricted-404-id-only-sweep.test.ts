@@ -12,7 +12,7 @@ import type { SweepRoute } from './helpers/route-sweep';
 import { ACCESS_COVERAGE } from './access-coverage.registry';
 import { DB } from '../src/db/db.module';
 import type { Db } from '../src/db/client';
-import { approvals, automationRuns, automations } from '../src/db/schema';
+import { approvals, automationRuns, automations, signRequests } from '../src/db/schema';
 
 /**
  * ticket #1101 (part 2 of ticket #1098) / ADR-0018 (b): a restricted resource is hidden COMPLETELY — to a caller who cannot read it the
@@ -98,6 +98,11 @@ beforeAll(async () => {
   secretIdent = `PAY-${await numberOfRecord(secretDb, recSecret)}`;
   backIdent = `BRD-${await numberOfRecord(backDb, backRec)}`;
 
+  // ticket #1439 - a sign request is keyed by its own id and reaches the record's database only through its row
+  const mkSign = async (databaseId: string, recordId: string) => (await dbh.insert(signRequests).values({ workspaceId: ws, databaseId, recordId, title: 'NDA', status: 'draft', termsKind: 'record' }).returning())[0]!.id;
+  const signSecret = await mkSign(secretDb, recSecret);
+  const signBack = await mkSign(backDb, backRec);
+
   bob = await joinAs(app, owner.token, ws, 'Idonly Bob', 'member');
   const gina = await joinAs(app, owner.token, ws, 'Idonly Gina', 'guest', [{ database_id: openDb, role: 'viewer' }]);
   await setRestricted(app, owner.token, ws, 'database', secretDb);
@@ -124,6 +129,7 @@ beforeAll(async () => {
     { re: /\/runs\/:id/, param: 'id', real: () => [secretRun.run, backRun.run] },
     { re: /\/approvals\/:id\//, param: 'id', real: () => [secretRun.approval, backRun.approval] },
     { re: /\/favorites\/:type\/:id/, param: 'id', real: () => [secretDb, backDb], fixed: { type: 'database' } },
+    { re: /\/sign-requests\/:id/, param: 'id', real: () => [signSecret, signBack] },
     { re: /\/records\/by-identifier\/:identifier/, param: 'identifier', real: () => [secretIdent, backIdent] },
   );
 }, 300_000);
