@@ -4097,7 +4097,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       title: 'Update field',
       description:
         'Rename a field, set or clear its description (help text), add select options, or edit and remove existing ones. Returns the updated field. ' +
-        'Recolouring or renaming an option leaves every record holding it untouched (records point at its id). ' +
+        'Editing is non-destructive: recolouring or renaming an option leaves every record holding it untouched (records point at its id). ' +
         'Removing one is the exception — it refuses with a usage count unless you confirm, and can reassign holders to another option.',
       inputSchema: {
         workspace: z.string(),
@@ -4561,7 +4561,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create view',
       description:
-        'Create a saved view. board needs group_by (a select, a single user, or a one-to-many relation field); calendar needs date_field; timeline needs start_date_field/end_date_field; board/gallery/list show card_fields (chips on calendar); form takes form_* to build the actual public-facing form (title/fields/access) — a bare "form" type with no form_* params creates an unconfigured, members-only form.',
+        'Create a saved view. board needs group_by (a select, a single user, or a one-to-many relation field); calendar needs date_field; timeline needs start_date_field/end_date_field; board/gallery/list show card_fields (chips on calendar); form takes form_* to build the public form (title/fields/access) — a bare "form" type with no form_* params creates an unconfigured, members-only form.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
@@ -6216,7 +6216,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Delete space',
       description:
-        'Soft delete: the space, every database and record inside it. Recoverable via restore_space (see list_spaces_trash). Guardrail: `confirm` must be true (boolean); the tool then sends the resolved space name to the API. An empty space needs no confirm.',
+        'Soft delete: the space, every database and record inside it. Recoverable via restore_space (see list_spaces_trash). Guardrail: `confirm` must be true (boolean). An empty space needs no confirm.',
       inputSchema: {
         workspace: z.string(),
         space: z.string().describe('Space name, slug or id.'),
@@ -7421,7 +7421,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my connected AI clients',
       short:
-        "The AI clients the CALLING person has connected: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens, each with its `reaches`: all_workspaces, one_workspace, needs_reconnect or this_workspace. An OAuth connection takes the person's workspace role and grants. A personal access token (connected: token) DOES carry a scope, read, write or admin, enforced on every call. Own only; read-only. [Full notes: get_started section \"TOOL NOTES list_ai_connections\"]",
+        "The AI clients the CALLING person has connected: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens, each with its `reaches`: all_workspaces, one_workspace, needs_reconnect or this_workspace. An OAuth connection has no access level of its own: their workspace role and grants decide what it can do. A personal access token (connected: token) DOES carry a scope, read, write or admin, enforced on every call. Own connections only; read-only. [Full notes: get_started section \"TOOL NOTES list_ai_connections\"]",
       description:
         "The AI clients the CALLING person has connected, as one list: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens for this workspace, each with its name, how it connected (oauth or token), when, and for a token when it was last used (null for OAuth, which is not tracked). Each row says what it `reaches`: all_workspaces (the default for an OAuth connection: every workspace the person belongs to), one_workspace (limited to the one in `approved`), needs_reconnect (refused until the client is reconnected), or this_workspace (a token). An OAuth connection has no access level of its own: it acts as the person, so their workspace role and grants decide what it can do (a guest's AI reaches only what that guest has been granted). A personal access token (connected: token) DOES carry a scope, read, write or admin, set when it was created and enforced on every call: a read token is refused a write, and it can never exceed the person's own role. It needs no admin role and lists only the caller's own connections, never a colleague's. Read-only: disconnecting a client is something a person does in Settings, never an assistant, so there is no tool for it.",
       inputSchema: { workspace: z.string() },
@@ -8454,7 +8454,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'What I am working on',
       short:
-        "The surfaces a person opens, for this token's identity, as `kind`: \"assigned\" (default; open records assigned to them, with who set them and when), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, with `rule_label`; unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; at most 50 rows per database, with an exact `total` and `truncated: true` when cut. Your own surfaces only. [Full notes: get_started section \"TOOL NOTES get_my_work\"]",
+        "The surfaces a person opens, for this token's identity, as `kind`: \"assigned\" (default; open records assigned to them, with who set them and when), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, each with `rule_label`: the asking rule's name if you may read that database's automations, else \"A rule in <database>\"; and unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; at most 50 rows per database, with an exact `total` and `truncated: true` when cut. Your own surfaces only. [Full notes: get_started section \"TOOL NOTES get_my_work\"]",
       description:
         'The surfaces a person actually opens, for the identity this token belongs to. kind:"assigned" (default) = open records assigned to them, each with `assigned_by` ({id, name, kind: "user"|"agent"}) and `assigned_at` = who LAST set them into a person field and when (both null when no change ever did: the record was created with them set, or imported); kind:"created" = open records they made (assigned_by is null there); kind:"assigned_by_me" = open records whose current assignee THEY set to someone else, with `assigned_at` (what they are waiting on from others); kind:"waiting" = what waits on THEM: `approvals` they can decide (pending, not expired) and `mentions` of them they have neither replied to nor read, each list with its own exact `total`; kind:"recent" = what they touched most recently; kind:"favorites" = what they starred. ' +
         'Finished records (a completed or canceled state) are never returned. Record lists come per database, ordered overdue, due within a week, in progress, then the rest, each by most recently changed, at most 50 rows per database; every group and the top level carry the exact `total`, and `truncated: true` when rows were cut, so a count is never the size of one page. ' +
@@ -8743,7 +8743,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my Runners',
       short:
-        "The StoryOS Runners YOU own (a program on your own computer that wakes your agents in your own Claude Code), each with status, connection (online, offline, paused, outdated, tool_missing, revoked), working hours, reserve and hold. An agent set to \"Your own AI\" with no active, online Runner waits, which is the usual reason an agent is not running. Adding or changing one is a person's job (Settings, Runners): no tool. [Full notes: get_started section \"TOOL NOTES list_runners\"]",
+        "The StoryOS Runners YOU own (a program on your own computer that wakes your agents in your own Claude Code), each with status, connection (online, offline, paused, outdated, tool_missing, revoked), working hours, reserve and hold. An agent set to \"Your own AI\" with no active, online Runner waits, which is the usual reason an agent is not running. Only your own. Adding or changing one is a person's job (Settings, Runners): no tool. [Full notes: get_started section \"TOOL NOTES list_runners\"]",
       description:
         'The StoryOS Runners YOU own (a Runner is a program on your own computer that wakes your agents inside your own Claude Code, on your own subscription). Only your own, never a colleague\'s, even for an admin. Each has status (pending = paired but not turned on yet; active; a removed Runner is not listed), connection (online, offline, paused, outdated = needs an update, tool_missing = the chosen tool is no longer found, revoked), tools (what it found on that computer), chosen_tool, runner_version, protocol_version, last_seen_at, offline_since (derived: set only while the Runner is active and has not been heard from for 2 minutes), connected (true = active and heard from within those 2 minutes; the one definition the counts use), paused_until and agents (the agents assigned to it). The result also carries counts for the whole set: total_count (listed Runners, pending included), connected_count ("N Runners connected"), offline_count (active but silent), at_limit_count (active with the tool\'s limit still in force) and needs_attention (true when any Runner is offline or at its limit); use them instead of counting the list. How the person shares their subscription: working_hours (days, start, end, timezone; null = any hour), reserve_percent ("leave me X%"), reserve_measurable (false = the tool does not report plan usage, so the reserve cannot be kept: say so, never claim it is) and hold (why it is not claiming right now: limit_reached, working_hours or reserve, and when it resumes). ' +
         'Read this to see why an agent is not running: an agent set to "Your own AI" with no active, online Runner waits. Adding, turning on, changing and removing a Runner are done by a person in StoryOS (Settings, Runners); there is deliberately no tool for them, because a Runner decides where your agents\' instructions and the workspace\'s data go.',
@@ -9617,7 +9617,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       title: 'List source runs',
       description:
         'The sync history for ONE source, newest first — status, when it ran, how many records it fetched/created/updated, and the error message when it failed. ' +
-        'This is the answer to "the data looks stale" and "did my sync actually do anything": a source can sit at status active and be failing every cycle.',
+        'Answers "the data looks stale": a source can be active and failing every cycle.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),
