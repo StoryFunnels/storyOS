@@ -57,13 +57,12 @@ yours as "Name · Vacation".
 
 ### What your teammates see
 
-Everyone on the calendar sees **who is away and when**. What they can tell about *why*, and about
-your balance, depends on who is looking:
+Everyone on the calendar sees **who is away, when, and what kind of leave it is**: a vacation, a sick day,
+unpaid leave, a named type or a swap, exactly as you see your own. Your balance is different:
 
-- **You and admins** see everything: the real kind of each day (vacation, sick, unpaid, a named type, a swap)
-  and the balance.
-- **A teammate** sees a vacation as a vacation. Any other kind (sick, unpaid, a named type, a swap) shows to
-  them only as **Away**: the days are on the calendar, the reason is not. A named type's name is never shown.
+- **You and admins** see the balance.
+- **A teammate** sees the days and the kind, so a sick day reads as sick. They see a booking that is waiting
+  for approval as waiting, but not who approves it or the note you wrote.
 - **A teammate never sees your balance**: not your days left, carried over, taken or booked. They do see
   your public holidays, so they can see when you are off for a national day.
 - An approver sees the days left of the person asking, on the request (see [Approvals](#approvals)).
@@ -286,8 +285,8 @@ those records' history. Their name is blanked in the audit-log lines about their
   `GET .../time-off/requests` returns `{ mine, waiting_for_me }`; `POST .../time-off/requests/{booking}/approve`
   and `.../decline` take `{ note? }` (your own request answers 403 `time_off_own_request`).
 - **Who sees what (REST)**: on `GET .../time-off`, balances (`carried_over`, `days_left`, `used`, `booked`,
-  `requested`) are present only on your own entry, and on every entry for an admin. A teammate's leave of any
-  kind but vacation reads `kind: "away"`.
+  `requested`) are present only on your own entry, and on every entry for an admin. A teammate's bookings carry
+  their real `kind`, as the person's own do.
 - **MCP**: setting terms and naming leave types has no MCP tool yet. The `time_off` tool lists who is away (by default the next four weeks, with everyone's days
   left where you may see them), and marks, changes or removes your own days. `time_off_requests` lists your
   requests and those waiting for you, and approves or declines (approver or admin). An admin turns Time off on or off with
