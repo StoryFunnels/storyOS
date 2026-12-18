@@ -13,7 +13,7 @@ import { currentActor } from '../common/credential-context';
 import { env } from '../config/env';
 import type { Db } from '../db/client';
 import { DB } from '../db/db.module';
-import { attachments, databases, documents, fields, records, selectOptions, signRequestEvents, signRequestSigners, signRequests, user, workspaces } from '../db/schema';
+import { activityEvents, attachments, databases, documents, fields, records, selectOptions, signRequestEvents, signRequestSigners, signRequests, user, workspaces } from '../db/schema';
 import { extractText } from '../documents/documents.service';
 import { PdfRenderer } from '../documents/export/pdf-renderer';
 import { renderBlocksToPdf } from '../documents/export/render-blocks-pdf';
@@ -278,7 +278,22 @@ export class SignRequestsService {
       return req!;
     });
     if (!input.send) return this.view(membership, row, true);
-    return this.send(membership, row.id, actor);
+    try {
+      return await this.send(membership, row.id, actor);
+    } catch (err) {
+      // A create that asked to send and was REFUSED (no renderer, empty terms, a rate limit, ...) must leave nothing behind, or a client that
+      // retries makes a draft each time. Only while it is still the untouched draft this call made; a request that did go out is never removed.
+      await this.discardRefusedDraft(row);
+      throw err;
+    }
+  }
+
+  private async discardRefusedDraft(row: SignRequestRow): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const gone = await tx.delete(signRequests).where(and(eq(signRequests.id, row.id), eq(signRequests.status, 'draft'))).returning({ id: signRequests.id });
+      if (gone.length === 0) return;
+      await tx.delete(activityEvents).where(and(eq(activityEvents.workspaceId, row.workspaceId), eq(activityEvents.type, 'sign_request.created'), sql`${activityEvents.payload}->'object'->>'id' = ${row.id}`));
+    });
   }
 
   private async validateOnSigned(databaseId: string, onSigned: CreateSignRequestInput['on_signed']): Promise<void> {

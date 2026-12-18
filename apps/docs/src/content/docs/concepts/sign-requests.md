@@ -57,6 +57,8 @@ own history is not the place to look for who signed.
 | `voided` | The terms changed or the record or attachment was deleted after sending. Final. |
 | `expired` | The due date (end of that day, UTC) or, with none, 30 days passed. Final. |
 
+A request that is created and sent in one call but refused (no PDF renderer, empty terms, a rate limit) leaves nothing behind, so retrying never piles up drafts. Only `send: false` saves a draft on purpose.
+
 An illegal move (signing a revoked request, sending twice, revoking a finished one) is refused with a
 `409` and a stable error code; it never silently succeeds.
 

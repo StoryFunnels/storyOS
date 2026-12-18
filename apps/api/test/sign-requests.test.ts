@@ -695,6 +695,38 @@ describe('drafts, the snapshot and limits', () => {
     expect((await create(member.token, f, { signers: [{ name: 'S', email: uniq() }] })).statusCode).toBe(201);
   });
 
+  it('a create that asks to send and is refused leaves no draft behind, so a retrying client cannot pile up duplicates', async () => {
+    const f = await fixture();
+    const renderer = app.get(PdfRenderer);
+    const original = renderer.status.bind(renderer);
+    const mine = () => db.select().from(signRequests).where(eq(signRequests.recordId, f.recId));
+    const createdEvents = async () => (await db.select().from(activityEvents).where(and(eq(activityEvents.workspaceId, wsId), eq(activityEvents.type, 'sign_request.created')))).filter((e) => (e.payload as { record_id?: string }).record_id === f.recId).length;
+    renderer.status = async () => ({ configured: true, reachable: false, available: false, checked_at: new Date().toISOString() });
+    try {
+      for (let i = 0; i < 3; i++) expect((await create(member.token, f, { signers: [{ name: 'Retry', email: uniq() }] })).statusCode).toBe(503);
+    } finally {
+      renderer.status = original;
+    }
+    expect(await mine()).toHaveLength(0);
+    expect(await createdEvents()).toBe(0);
+    // A refused one for a different reason (the record has no terms to sign) is the same.
+    const empty = await fixture({ terms: null });
+    expect((await create(member.token, empty, { signers: [{ name: 'Retry', email: uniq() }] })).statusCode).toBe(422);
+    expect(await db.select().from(signRequests).where(eq(signRequests.recordId, empty.recId))).toHaveLength(0);
+    // MUST KEEP: a draft saved on purpose stays, and a create that did go out stays.
+    expect((await create(member.token, f, { signers: [{ name: 'Draft', email: uniq() }], send: false })).statusCode).toBe(201);
+    expect((await create(member.token, f, { signers: [{ name: 'Sent', email: uniq() }] })).statusCode).toBe(201);
+    expect((await mine()).map((r) => r.status).sort()).toEqual(['draft', 'sent']);
+  });
+
+  it('the clean-up only ever removes an untouched draft: a request that has gone out is never deleted', async () => {
+    const f = await fixture();
+    const sent = await create(member.token, f, { signers: [{ name: 'Out', email: uniq() }] });
+    expect(sent.json().status).toBe('sent');
+    await (svc as unknown as { discardRefusedDraft(row: unknown): Promise<void> }).discardRefusedDraft(await rowOf(sent.json().id));
+    expect((await rowOf(sent.json().id)).status).toBe('sent');
+  });
+
   it('a workspace is held to 100 sent requests a day, whoever sends them', async () => {
     const f = await fixture();
     const [seed] = await db.select().from(signRequests).where(eq(signRequests.workspaceId, wsId)).limit(1);
