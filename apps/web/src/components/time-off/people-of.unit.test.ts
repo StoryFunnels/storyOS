@@ -51,3 +51,19 @@ describe('requestKindName (ticket #1462)', () => {
     expect(requestKindName({ kind: 'swap' }, types)).toBe('Day off swap');
   });
 });
+
+describe("a teammate's real leave kind (ticket #1460)", () => {
+  it('reads as what it is: Sick, Unpaid and the admin\'s own name for a custom leave, with the half day', () => {
+    const [sick, unpaid, custom, half] = fromBookings([
+      { id: 'a', user_id: 'them', kind: 'sick', start: '2026-12-21', end: '2026-12-21' },
+      { id: 'b', user_id: 'them', kind: 'unpaid', start: '2026-12-22', end: '2026-12-22' },
+      { id: 'c', user_id: 'them', kind: 'custom', leave_type_id: 't1', start: '2026-12-23', end: '2026-12-24' },
+      { id: 'd', user_id: 'them', kind: 'sick', start: '2026-12-28', end: '2026-12-28', half_day: 'pm' },
+    ] as never) as Parameters<typeof leaveLabel>[0][];
+    const types = [{ id: 't1', name: 'Study leave' }];
+    expect(leaveLabel(sick!, types)).toBe('Sick');
+    expect(leaveLabel(unpaid!, types)).toBe('Unpaid');
+    expect(leaveLabel(custom!, types)).toBe('Study leave');
+    expect(leaveLabel(half!, types)).toBe('Sick · PM');
+  });
+});
