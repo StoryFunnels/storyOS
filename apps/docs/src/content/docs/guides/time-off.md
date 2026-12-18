@@ -57,19 +57,11 @@ yours as "Name · Vacation".
 
 ### What your teammates see
 
-<<<<<<< HEAD
-Everyone on the calendar sees **who is away, when, and what kind of leave it is**: a vacation, a sick day,
-unpaid leave, a named type or a swap, exactly as you see your own. Your balance is different:
-
-- **You and admins** see the balance.
-- **A teammate** sees the days and the kind, so a sick day reads as sick. They see a booking that is waiting
-  for approval as waiting, but not who approves it or the note you wrote.
-=======
 Everyone on the calendar sees **who is away, when and what kind of leave it is** (vacation, sick, unpaid, a named
 type, a swap). What stays yours is the **balance**:
 
 - **You and admins** see everything, including the balance.
->>>>>>> origin/main
+- **A teammate sees a booking that is waiting for approval** as waiting, but not who approves it or the note you wrote.
 - **A teammate never sees your balance**: not your days left, carried over, taken or booked. They do see
   your public holidays, so they can see when you are off for a national day.
 - An approver sees the days left of the person asking, on the request (see [Approvals](#approvals)).
