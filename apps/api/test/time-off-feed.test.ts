@@ -191,7 +191,8 @@ describe('the URL is a capability: every wrong one is the same 404', () => {
     const url = await turnOn(omar);
     const token = tokenOf(url);
     const [payload, sig] = token.split('.') as [string, string];
-    const flip = sig.slice(0, -1) + (sig.endsWith('A') ? 'B' : 'A');
+    // The FIRST character: all 6 bits count there. (The last one holds only 4 real bits, so swapping it can decode to the same bytes.)
+    const flip = (sig[0] === 'A' ? 'B' : 'A') + sig.slice(1);
     const mateMembership = (await db.select().from(memberships).where(and(eq(memberships.workspaceId, ws), eq(memberships.userId, mate.id))))[0]!;
     const asMate = mintFeedToken(ws, omar.id, mateMembership.id, 1).split('.')[0]!; // Mate's membership, signed for Omar's person: not a signature of Mate's
     const wrongVersion = mintFeedToken(ws, omar.id, (await db.select().from(memberships).where(and(eq(memberships.workspaceId, ws), eq(memberships.userId, omar.id))))[0]!.id, 99).split('.')[0]!;
@@ -205,6 +206,30 @@ describe('the URL is a capability: every wrong one is the same 404', () => {
     }
     expect(bodies.size).toBe(1);
     expect((await fetchFeed(url)).statusCode).toBe(200);
+  });
+
+  it('one spelling only: a token whose final character is swapped for one that decodes to the SAME bytes is refused, in either part, with the same 404', async () => {
+    const url = await turnOn(omar);
+    const [payload, sig] = tokenOf(url).split('.') as [string, string];
+    const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    // The last character of each part carries 4 real bits; the low 2 are ignored by the decoder. Same top 4 bits, different low 2: same bytes.
+    const sameBytes = (part: string) => {
+      const i = ALPHABET.indexOf(part.slice(-1));
+      return part.slice(0, -1) + ALPHABET[(i & ~3) | ((i + 1) & 3)];
+    };
+    const twinSig = sameBytes(sig);
+    const twinPayload = sameBytes(payload);
+    expect(twinSig).not.toBe(sig);
+    expect(Buffer.from(twinSig, 'base64url').equals(Buffer.from(sig, 'base64url'))).toBe(true); // the premise: really the same 32 bytes
+    expect(Buffer.from(twinPayload, 'base64url').equals(Buffer.from(payload, 'base64url'))).toBe(true);
+    const bodies = new Set<string>();
+    for (const w of [`${payload}.${twinSig}`, `${twinPayload}.${sig}`]) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/public/time-off-feed/${w}.ics` });
+      expect(res.statusCode, w).toBe(404);
+      bodies.add(JSON.stringify({ ...(res.json() as { error: Record<string, unknown> }).error, request_id: undefined }));
+    }
+    expect(bodies.size).toBe(1);
+    expect((await fetchFeed(url)).statusCode).toBe(200); // the real spelling still works
   });
 
   it('a rotated URL stops at once and the new one works; a revoked one is dead and a re-enabled feed is at a NEW address', async () => {
@@ -402,5 +427,18 @@ describe("the who's-out message", () => {
     expect((await sent('Out today: Feed Omar (vacation, back 1 Jul)')).map((r) => `${r.userId}:${r.count}`).sort()).toEqual(counts);
     expect(before).toBeGreaterThanOrEqual(0);
     await slack.disconnect(ws);
+  });
+  // Kept LAST: the once-a-day claim only moves forward, so these 2028 days must come after the 2027 ones above.
+  it('opens exactly at 08:00 local time, across a daylight-saving change, and then only once that day', async () => {
+    await book(omar, { kind: 'vacation', start: '2028-03-10', end: '2028-03-10' }); // a Friday, still PST (UTC-8): 08:00 is 16:00Z
+    await book(omar, { kind: 'vacation', start: '2028-03-13', end: '2028-03-13' }); // the Monday after the clocks went forward (12 Mar 2028) (PDT, UTC-7): 08:00 is 15:00Z
+    expect((await flags({ time_off_timezone: 'America/Los_Angeles' })).statusCode).toBe(200);
+    expect(await service.sweep(at('2028-03-10T15:59:00Z'), ws)).toBe(0); // 07:59 PST
+    expect(await service.sweep(at('2028-03-10T16:00:00Z'), ws)).toBe(1); // 08:00 PST
+    expect(await service.sweep(at('2028-03-10T16:10:00Z'), ws)).toBe(0); // already claimed today
+    expect(await service.sweep(at('2028-03-13T14:59:00Z'), ws)).toBe(0); // 07:59 PDT: still early, though 14:59Z would read 06:59 PST
+    expect(await service.sweep(at('2028-03-13T15:00:00Z'), ws)).toBe(1); // 08:00 PDT
+    expect(await service.sweep(at('2028-03-13T23:00:00Z'), ws)).toBe(0); // the evening: claimed
+    expect((await flags({ time_off_timezone: null })).statusCode).toBe(200);
   });
 });

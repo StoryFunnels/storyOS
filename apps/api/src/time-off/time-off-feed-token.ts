@@ -50,6 +50,9 @@ export function parseFeedToken(raw: string): ParsedFeedToken | null {
   const bytes = Buffer.from(payload, 'base64url');
   const signature = Buffer.from(sig, 'base64url');
   if (bytes.length !== 20 || signature.length !== 32) return null;
+  // ONE spelling per token: the last character of each part carries 2 spare bits that Node ignores when decoding (27 characters hold 162 bits
+  // for 160, 43 hold 258 for 256), so two different strings decode to the same bytes. A capability URL has a single canonical form.
+  if (bytes.toString('base64url') !== payload || signature.toString('base64url') !== sig) return null;
   const hex = bytes.subarray(0, 16).toString('hex');
   const version = bytes.readUInt32BE(16);
   if (version < 1) return null;

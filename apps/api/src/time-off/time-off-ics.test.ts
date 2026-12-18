@@ -51,6 +51,18 @@ describe('ticket #1435 - the feed token', () => {
     expect(verifyFeedSignature({ ...parsed, version: 4 }, WS, 'user-1')).toBe(false);
     expect(verifyFeedSignature({ ...parsed, membershipId: 'a1b2c3d4-0000-4000-8000-00000000abce' }, WS, 'user-1')).toBe(false);
   });
+  it('has ONE spelling: a final character that decodes to the same bytes is refused in both parts (the last character holds only 4 real bits)', () => {
+    const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const twin = (part: string) => {
+      const i = ALPHABET.indexOf(part.slice(-1));
+      return part.slice(0, -1) + ALPHABET[(i & ~3) | ((i + 1) & 3)];
+    };
+    const [payload, sig] = mintFeedToken(WS, 'user-1', MEMBERSHIP, 3).split('.') as [string, string];
+    expect(parseFeedToken(`${payload}.${sig}`)).not.toBeNull();
+    expect(Buffer.from(twin(sig), 'base64url').equals(Buffer.from(sig, 'base64url'))).toBe(true);
+    expect(parseFeedToken(`${payload}.${twin(sig)}`)).toBeNull();
+    expect(parseFeedToken(`${twin(payload)}.${sig}`)).toBeNull();
+  });
   it('rejects every malformed shape without throwing', () => {
     for (const bad of ['', '.', 'x', 'a.b', 'a.b.c', '!!.??', `${'A'.repeat(27)}.${'A'.repeat(42)}`, `${'A'.repeat(26)}.${'A'.repeat(43)}`]) expect(parseFeedToken(bad), bad).toBeNull();
   });
