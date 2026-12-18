@@ -8,6 +8,10 @@ export interface MailMessage {
   text: string;
   /** Extra message headers (ticket #1251: List-Unsubscribe on the My work digest). */
   headers?: Record<string, string>;
+  /** Files sent with the message (ticket #1439: the sealed PDF). */
+  attachments?: Array<{ filename: string; content: Buffer; contentType: string }>;
+  /** Ticket #1439: carries a one-time code or a personal link; the log-only driver prints no body for it. */
+  sensitive?: boolean;
 }
 
 export interface MailDriver {
@@ -75,6 +79,9 @@ export class ResendMailDriver implements MailDriver {
         html: message.html,
         text: message.text,
         ...(message.headers ? { headers: message.headers } : {}),
+        ...(message.attachments?.length
+          ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: a.content.toString('base64') })) }
+          : {}),
       }),
     });
     if (res.status >= 300) {
@@ -105,6 +112,7 @@ export class SmtpMailDriver implements MailDriver {
       html: message.html,
       text: message.text,
       ...(message.headers ? { headers: message.headers } : {}),
+      ...(message.attachments?.length ? { attachments: message.attachments } : {}),
     });
   }
 }
@@ -118,6 +126,11 @@ export class LogMailDriver implements MailDriver {
   constructor(private readonly warn: (message: string) => void) {}
 
   async send(message: MailMessage): Promise<void> {
-    this.warn(`Email delivery not configured — to ${message.to} [${message.subject}] ${message.text}`);
+    // A one-time code or a personal link must not land in a log file: say that the mail was not sent, and nothing else.
+    this.warn(
+      message.sensitive
+        ? `Email delivery not configured — to ${message.to} [${message.subject}] (body withheld: it carries a code or a personal link)`
+        : `Email delivery not configured — to ${message.to} [${message.subject}] ${message.text}`,
+    );
   }
 }

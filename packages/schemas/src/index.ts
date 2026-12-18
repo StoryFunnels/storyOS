@@ -61,6 +61,7 @@ export * from './skills';
 export * from './billing';
 export * from './column-match';
 export * from './portal';
+export * from './sign-requests';
 export * from './workflow-nomination';
 export * from './agent-tools';
 export * from './agents';

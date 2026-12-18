@@ -145,6 +145,7 @@ function emittedEventTypes(): { types: Set<string>; templates: Set<string> } {
   for (const k of kinds) for (const a of actions) types.add(`${k}.${a}`);
   for (const a of literalsAfter(structural, /PORTAL_RECIPIENT_ACTIONS = \[/)) types.add(`portal_recipient.${a}`);
   for (const a of literalsAfter(structural, /PUBLISHING_ACTIONS = \[/)) types.add(`publishing.${a}`);
+  for (const a of literalsAfter(structural, /SIGN_REQUEST_ACTIONS = \[/)) types.add(`sign_request.${a}`);
   for (const a of literalsAfter(text('runners/runner-present.ts'), /action: /)) types.add(`runner.${a}`);
   for (const c of literalsAfter(text('activity/agent-origin-log.ts'), /export type AgentOutwardChannel =/)) types.add(`outward.${c}`);
   return { types, templates };
@@ -160,8 +161,8 @@ describe('every audit event code the API can emit has a sentence (#1287)', () =>
     }
   });
 
-  it('the template-built families are exactly the four this test expands (a fifth must be added to the derivation)', () => {
-    expect([...templates].sort()).toEqual(['${event.kind}.${event.action}', 'outward.${input.channel}', 'portal_recipient.${event.action}', 'publishing.${event.action}', 'runner.${event.action}']);
+  it('the template-built families are exactly the five this test expands (a sixth must be added to the derivation)', () => {
+    expect([...templates].sort()).toEqual(['${event.kind}.${event.action}', 'outward.${input.channel}', 'portal_recipient.${event.action}', 'publishing.${event.action}', 'runner.${event.action}', 'sign_request.${event.action}']);
   });
 
   it('the web knows the same structural kinds and actions as the API', () => {
@@ -252,6 +253,22 @@ const SENTENCES: Record<string, [payload: unknown, sentence: string]> = {
   'portal_recipient.created': [named('Acme'), 'Created a portal link for “Acme”'],
   'portal_recipient.rotated': [named('Acme'), 'Replaced the portal link for “Acme”'],
   'portal_recipient.revoked': [named('Acme'), 'Revoked the portal link for “Acme”'],
+  'sign_request.created': [named('Acme NDA'), 'Asked for signatures on “Acme NDA”'],
+  'sign_request.sent': [named('Acme NDA'), 'Sent for signature “Acme NDA”'],
+  'sign_request.opened': [named('Acme NDA'), 'A signer opened the request for signature “Acme NDA”'],
+  'sign_request.verified': [named('Acme NDA'), 'A signer confirmed their emailed code on “Acme NDA”'],
+  'sign_request.signed': [named('Acme NDA'), 'A signer signed “Acme NDA”'],
+  'sign_request.declined': [named('Acme NDA'), 'A signer declined to sign “Acme NDA”'],
+  'sign_request.completed': [named('Acme NDA'), 'Everyone signed “Acme NDA”'],
+  'sign_request.sealed': [named('Acme NDA'), 'Sealed the signed copy of “Acme NDA”'],
+  'sign_request.seal_failed': [named('Acme NDA'), 'Could not build the signed copy of “Acme NDA”'],
+  'sign_request.reminded': [named('Acme NDA'), 'Reminded the signers of “Acme NDA”'],
+  'sign_request.link_reissued': [named('Acme NDA'), 'Issued a new signing link for “Acme NDA”'],
+  'sign_request.locked': [named('Acme NDA'), 'A signing link was locked after five wrong codes on “Acme NDA”'],
+  'sign_request.revoked': [named('Acme NDA'), 'Withdrew the signature request “Acme NDA”'],
+  'sign_request.voided': [named('Acme NDA'), 'Voided the signature request (its terms changed) “Acme NDA”'],
+  'sign_request.expired': [named('Acme NDA'), 'The signature request expired “Acme NDA”'],
+  'sign_request.erased': [named('Acme NDA'), "Erased a signer's personal data from “Acme NDA”"],
   'linear_ownership.changed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, to: 'storyos' }, 'Handed ownership to StoryOS for the Linear team “ENG”'],
   'linear_ownership.failed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, to: 'storyos' }, 'The switch to StoryOS did not complete (still owned by Linear) for the Linear team “ENG”'],
   'linear_status_write_back.changed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, enabled: true }, 'Turned on writing status changes to Linear for the team “ENG”'],

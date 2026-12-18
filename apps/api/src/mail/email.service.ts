@@ -66,7 +66,8 @@ export class EmailService {
   async send(input: EmailInput, workspaceId?: string): Promise<void> {
     const rendered = renderEmail(input);
     const driver = this.resolveDriver();
-    void driver.send({ to: input.to, ...rendered }).catch((err: unknown) => {
+    const attachments = input.kind === 'sign-request' ? input.attachments : undefined;
+    void driver.send({ to: input.to, ...rendered, ...(attachments?.length ? { attachments } : {}) }).catch((err: unknown) => {
       this.logger.error(
         `Email send failed to ${input.to} [${rendered.subject}] via ${driver.name}: ${err instanceof Error ? err.message : String(err)}`,
       );

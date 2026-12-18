@@ -3608,3 +3608,168 @@ export const timeOffBookings = pgTable(
     ),
   ],
 );
+
+/**
+ * Sign requests (ticket #1439). One row is one ask: this record's terms, snapshotted at send, to be signed by one or more people.
+ * See packages/schemas/src/sign-requests.ts for the state machine; the service enforces it with a guarded UPDATE per transition.
+ *
+ * THE TERMS ARE A SNAPSHOT, never a pointer. `terms_snapshot` (kind `record`: the record's title and description as JSON) or the file
+ * copied to `terms_storage_key` (kind `attachment`: a PDF) is what was sent; `terms_hash` is its SHA-256. Editing the record after send
+ * does not change what was sent, it voids the request (recomputed on every read and every signer action). The attachment copy has its
+ * own storage key so deleting the original attachment cannot destroy the evidence.
+ *
+ * `record_id` cascades: purging a record purges its requests. A record in the TRASH keeps them (and the request voids on the next
+ * look: a deleted record cannot be signed). The sealed PDF is stored under its own key AND attached to the record, so the record owner
+ * keeps it (legal-hold note in the docs).
+ */
+export const signRequests = pgTable(
+  'sign_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    databaseId: uuid('database_id')
+      .notNull()
+      .references(() => databases.id, { onDelete: 'cascade' }),
+    recordId: uuid('record_id')
+      .notNull()
+      .references(() => records.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    /** draft | sent | partly_signed | signed | declined | expired | revoked | voided (SIGN_REQUEST_STATUSES). */
+    status: text('status').notNull().default('draft'),
+    inOrder: boolean('in_order').notNull().default(false),
+    message: text('message'),
+    /** The last day the links work (the end of that day, UTC, is `expiresAt`). */
+    dueDate: date('due_date', { mode: 'string' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    /** `record` | `attachment`. */
+    termsKind: text('terms_kind').notNull(),
+    /** kind `record`: JSON of `{ title, blocks }`, exactly the string `terms_hash` was taken over. */
+    termsSnapshot: text('terms_snapshot'),
+    termsHash: text('terms_hash'),
+    /** kind `attachment`: the PDF's own copy in storage, its file name and page count. */
+    termsStorageKey: text('terms_storage_key'),
+    /** The record attachment the copy was made from (no FK: the copy outlives it). Deleting the original voids the request. */
+    termsAttachmentId: uuid('terms_attachment_id'),
+    termsFilename: text('terms_filename'),
+    termsPages: integer('terms_pages'),
+    /** `{ status_field_id, status_option_id, date_field_id }` applied to the record when everyone has signed. */
+    onSigned: jsonb('on_signed').$type<{ status_field_id?: string; status_option_id?: string; date_field_id?: string }>(),
+    voidReason: text('void_reason'),
+    /** null until the last signature; then pending | sealing | sealed | failed. */
+    sealStatus: text('seal_status'),
+    sealedStorageKey: text('sealed_storage_key'),
+    sealedHash: text('sealed_hash'),
+    sealedSize: integer('sealed_size'),
+    sealedFilename: text('sealed_filename'),
+    /** The copy on the record. No FK: deleting the attachment must not touch the sealed PDF in storage. */
+    sealedAttachmentId: uuid('sealed_attachment_id'),
+    /** Who sent it (a user id; no FK, like every audit-shaped column: an erased account leaves the row). */
+    createdBy: text('created_by'),
+    createdSource: changeSource('created_source'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    check(
+      'sign_requests_status_valid',
+      sql`${t.status} IN ('draft', 'sent', 'partly_signed', 'signed', 'declined', 'expired', 'revoked', 'voided')`,
+    ),
+    check('sign_requests_terms_kind_valid', sql`${t.termsKind} IN ('record', 'attachment')`),
+    check('sign_requests_seal_status_valid', sql`${t.sealStatus} IS NULL OR ${t.sealStatus} IN ('pending', 'sealing', 'sealed', 'failed')`),
+    check('sign_requests_void_reason_valid', sql`${t.voidReason} IS NULL OR ${t.voidReason} IN ('terms_changed', 'record_deleted')`),
+    index('sign_requests_record_idx').on(t.recordId, t.createdAt),
+    index('sign_requests_workspace_idx').on(t.workspaceId, t.createdAt),
+    index('sign_requests_open_idx').on(t.workspaceId).where(sql`${t.status} IN ('sent', 'partly_signed')`),
+  ],
+);
+
+/**
+ * One person asked to sign. Their link is `signer id . token version . hmac` (api/src/sign-requests/sign-token.ts): a pure function of
+ * this row's id and `tokenVersion`, never stored. A distinct HMAC domain from the portal recipients' tokens, so neither can be
+ * presented as the other. `codeHash` is an HMAC of the emailed code, never the code.
+ *
+ * Personal data on this row (name, email, IP, user agent, signature) is exported with the signer's request and erased with it, except
+ * the sealed PDF kept for the record owner (docs: legal hold).
+ */
+export const signRequestSigners = pgTable(
+  'sign_request_signers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    requestId: uuid('request_id')
+      .notNull()
+      .references(() => signRequests.id, { onDelete: 'cascade' }),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** 1-based order as given. Only meaningful for the ordering when the request is `in_order`. */
+    position: integer('position').notNull(),
+    name: text('name').notNull(),
+    /** Lower-cased. */
+    email: text('email').notNull(),
+    fields: jsonb('fields').$type<Array<Record<string, unknown>>>().notNull(),
+    /** pending | sent | opened | verified | signed | declined (SIGN_SIGNER_STATUSES). */
+    status: text('status').notNull().default('pending'),
+    /** Bumped to kill the old link and every session minted for it (a reminder to a locked signer, a re-issue). */
+    tokenVersion: integer('token_version').notNull().default(1),
+    invitedAt: timestamp('invited_at', { withTimezone: true }),
+    openedAt: timestamp('opened_at', { withTimezone: true }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    signedAt: timestamp('signed_at', { withTimezone: true }),
+    declinedAt: timestamp('declined_at', { withTimezone: true }),
+    declineNote: text('decline_note'),
+    codeHash: text('code_hash'),
+    codeExpiresAt: timestamp('code_expires_at', { withTimezone: true }),
+    codeSentAt: timestamp('code_sent_at', { withTimezone: true }),
+    /** Wrong codes, cumulative for this link. */
+    codeFailures: integer('code_failures').notNull().default(0),
+    lockedAt: timestamp('locked_at', { withTimezone: true }),
+    lastRemindedAt: timestamp('last_reminded_at', { withTimezone: true }),
+    /** What they signed: typed text or the PNG's storage key, the date, the agree box, the extra answers. */
+    signatureKind: text('signature_kind'),
+    signatureText: text('signature_text'),
+    signatureImageKey: text('signature_image_key'),
+    signedDate: date('signed_date', { mode: 'string' }),
+    agreed: boolean('agreed'),
+    fieldValues: jsonb('field_values').$type<Record<string, string>>(),
+    /** Where and on what they opened, verified and signed (audit page; erased with the signer). */
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    ...timestamps,
+  },
+  (t) => [
+    check('sign_signers_status_valid', sql`${t.status} IN ('pending', 'sent', 'opened', 'verified', 'signed', 'declined')`),
+    uniqueIndex('sign_signers_request_email_uidx').on(t.requestId, t.email),
+    index('sign_signers_request_idx').on(t.requestId, t.position),
+    index('sign_signers_email_idx').on(t.workspaceId, t.email),
+  ],
+);
+
+/**
+ * The request's own timeline: who did what and when. Written in the same transaction as the transition it records. The workspace audit
+ * log gets a matching `sign_request.<action>` row in `activity_events` for every STATE change (who, when, what, source); this table
+ * also carries the signer's own steps (opened, code sent, code failed) that are not workspace events. IP and user agent live here and
+ * on the signer row only; they never reach `activity_events`. A token, a link or a code is never written to either.
+ */
+export const signRequestEvents = pgTable(
+  'sign_request_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    requestId: uuid('request_id')
+      .notNull()
+      .references(() => signRequests.id, { onDelete: 'cascade' }),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    signerId: uuid('signer_id').references(() => signRequestSigners.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(),
+    actorId: text('actor_id'),
+    source: changeSource('source'),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('sign_events_request_idx').on(t.requestId, t.createdAt), index('sign_events_signer_idx').on(t.signerId, t.type, t.createdAt)],
+);

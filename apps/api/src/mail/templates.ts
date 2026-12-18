@@ -522,6 +522,44 @@ function renderTimeOffRequest(i: Extract<EmailInput, { kind: 'time-off-request' 
   return { subject: copy.subject, text, html };
 }
 
+
+/**
+ * Ticket #1439 - the five Sign request emails. Plain about what this is: an electronic signature with an audit trail. The invite
+ * and the reminder carry the signer's personal link, the code mail carries the six digits: all three are `sensitive`, so the
+ * log-only driver prints no body for them.
+ */
+function renderSignRequest(i: Extract<EmailInput, { kind: 'sign-request' }>): RenderedEmail {
+  const doc = i.documentTitle;
+  const facts = [i.pages ? `${i.pages} ${i.pages === 1 ? 'page' : 'pages'}` : null, i.dueDate ? `sign by ${i.dueDate}` : null].filter(Boolean).join(' · ');
+  const noAccount = 'You do not need an account. We will email you a six-digit code to confirm that this address is yours before you can sign.';
+  const small = 'This is an electronic signature with an audit trail. Not expecting this? Ignore this email: nothing is signed until you confirm the code and sign.';
+  const copy = (() => {
+    switch (i.stage) {
+      case 'invite':
+        return { subject: `${i.requesterName} asks you to sign ${doc}`, heading: `${i.requesterName} asks you to sign`, lines: [`${i.requesterName} (${i.workspaceName}) asked you to sign "${doc}".`, ...(facts ? [facts] : []), ...(i.message ? [`Their note: ${i.message}`] : []), noAccount, small], cta: 'Review and sign', sensitive: true };
+      case 'reminder':
+        return { subject: `Reminder: ${i.requesterName} is waiting for your signature on ${doc}`, heading: 'Still waiting for your signature', lines: [`${i.requesterName} (${i.workspaceName}) is still waiting for you to sign "${doc}".`, ...(facts ? [facts] : []), noAccount, small], cta: 'Review and sign', sensitive: true };
+      case 'code':
+        return { subject: `Your code to sign ${doc}`, heading: 'Your signing code', lines: [`Your code is ${i.code}. It works for ${i.codeMinutes ?? 10} minutes and only for the link you opened.`, 'If you did not ask for it, ignore this email: nobody can sign without it.'], cta: null, sensitive: true };
+      case 'declined':
+        return { subject: `${i.declinedBy ?? 'A signer'} declined to sign ${doc}`, heading: `${i.declinedBy ?? 'A signer'} declined to sign`, lines: [`${i.declinedBy ?? 'A signer'} declined to sign "${doc}" in ${i.workspaceName}. The other links no longer work.`, ...(i.note ? [`Their note: ${i.note}`] : [])], cta: 'Open the record', sensitive: false };
+      case 'completed':
+        return { subject: `Signed by everyone: ${doc}`, heading: 'Everyone has signed', lines: [`"${doc}" (${i.workspaceName}) has been signed by every party.`, i.attachments?.length ? 'The sealed PDF is attached: the document, every signature and a signature certificate with the date, time and email of each signer. Keep it.' : 'The sealed PDF is being prepared and will be on the record.', 'This is an electronic signature with an audit trail.'], cta: i.url ? 'Open the record' : null, sensitive: false };
+    }
+  })();
+  const text = [`Hi ${i.recipientName},`, '', ...copy.lines, ...(copy.cta && i.url ? ['', `${copy.cta}: ${i.url}`] : [])].join('\n');
+  const html = renderBrandedEmail({
+    heading: escapeHtml(copy.heading),
+    preheader: copy.lines[0],
+    bodyHtml: `
+      <p style="margin: 0 0 12px;">Hi ${escapeHtml(i.recipientName)},</p>
+      ${copy.lines.map((l, n) => (i.stage === 'code' && n === 0 ? `<p style="margin: 0 0 12px; font-size: 28px; letter-spacing: 6px; font-weight: 700;">${escapeHtml(i.code ?? '')}</p><p style="margin: 0 0 12px;">It works for ${i.codeMinutes ?? 10} minutes and only for the link you opened.</p>` : `<p style="margin: 0 0 12px;">${escapeHtml(l)}</p>`)).join('')}
+    `,
+    ...(copy.cta && i.url ? { cta: { label: copy.cta, url: i.url } } : {}),
+  });
+  return { subject: copy.subject, text, html, ...(copy.sensitive ? { sensitive: true } : {}) };
+}
+
 /** One small render function per email kind (MN-103), each producing StoryOS's
  * branded HTML shell (MN-147) — the seam callers (invites/comments/auth) never
  * have to touch when the template changes. */
@@ -540,6 +578,8 @@ export function renderEmail(input: EmailInput): RenderedEmail {
       };
     case 'time-off-request':
       return renderTimeOffRequest(input);
+    case 'sign-request':
+      return renderSignRequest(input);
     case 'invite':
       return renderInvite(input.role, input.acceptUrl, input.workspaceName);
     case 'mention':

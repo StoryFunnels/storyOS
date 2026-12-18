@@ -125,3 +125,8 @@ view, when, and whether it was **served** or **rejected** (with a reason for the
   is an audit trail for identified clients, not a generic hit counter for anonymous requests.
 - **A logging failure never blocks the portal itself.** If the write fails, the client still sees
   their content; the failure is visible to you, not to them.
+
+## Asking a client to sign
+
+A sign request is a separate tool: its signers are not portal recipients and get no portal access. See
+[Sign requests](/concepts/sign-requests/) for asking someone to sign a record's terms.

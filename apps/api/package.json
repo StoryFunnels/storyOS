@@ -42,6 +42,7 @@
     "nestjs-pino": "^4.6.1",
     "nestjs-zod": "^5.4.0",
     "nodemailer": "^9.0.3",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.22.0",
     "pino": "^10.3.1",
     "pino-http": "^11.0.0",
