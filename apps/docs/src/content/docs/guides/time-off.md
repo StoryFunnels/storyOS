@@ -263,7 +263,7 @@ or `PATCH /api/v1/workspaces/{ws}`.
 
 ## The calendar feed
 
-A person can have a **private calendar address** (an `.ics` link) to subscribe to in Google Calendar, Apple
+Once the screen ships, a person can have a **private calendar address** (an `.ics` link) to subscribe to in Google Calendar, Apple
 Calendar or Outlook. It lists the same people and days as the Time off calendar: names, dates and the real kind
 of leave, approved days only, with your own holidays. It never carries notes, balances or approvers.
 
@@ -271,10 +271,10 @@ of leave, approved days only, with your own holidays. It never carries notes, ba
 calendar, until you rotate it. **Rotating** gives a new address and kills the old one; **turning it off** kills
 it too. A person who leaves the workspace loses theirs. Guests have no feed.
 
-There is no screen for the feed yet, so nobody can turn it on from the web app today. It is managed with
-`POST`, `GET`, `DELETE` `/api/v1/workspaces/{ws}/time-off/feed` and `POST .../feed/rotate`, which answer only a
-signed-in browser session, not an API token or a connected AI, because the answer is a secret. On a self-hosted
-instance, see [the feed and your proxy logs](/self-hosting/configuration/#the-time-off-calendar-feed-and-your-proxy-logs).
+**Turning it on is not available yet.** The feed is switched on, rotated and turned off from a screen that has
+not shipped, and the API refuses API tokens and connected AIs for it because the address is a secret. This page
+is updated with where to click when that screen ships. On a self-hosted instance, see
+[the feed and your proxy logs](/self-hosting/configuration/#the-time-off-calendar-feed-and-your-proxy-logs).
 
 ## Personal data
 
