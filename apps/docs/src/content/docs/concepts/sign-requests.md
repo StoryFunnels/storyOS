@@ -115,10 +115,9 @@ is offered `list_sign_requests` and not `request_signature`. What the AI does is
 who connected it, with the source "mcp".
 
 **No tool can sign.** Signing, confirming the emailed code and declining happen only on the signer's own page, in
-their own browser, and no tool reaches any of that. A signer's link is never in a tool's answer: the API withholds
-it from every token, and the tool strips it again. To get an agent moving when everyone has signed, pass
-`on_signed` (a status option and, optionally, a date field to set) and give the agent a trigger on that status
-option: it wakes when the record moves there.
+their own browser, and no tool reaches any of that. A signer's link is never in a tool's answer. To get an agent
+moving when everyone has signed, pass `on_signed` (a status option and, optionally, a date field to set) and give
+the agent a trigger on that status option: it wakes when the record moves there.
 
 **What is not a tool, on purpose.** The admin export and erasure of one signer's data by email stay in the app and
 the API: a tool answer is transcript, and the export carries another person's signature, IP address and browser,
