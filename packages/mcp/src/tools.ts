@@ -300,6 +300,20 @@ function rejectUnknownArgs(
   };
 }
 
+/**
+ * ticket #1441 - a signer's own link is the first of the two things signing takes (the other is the code mailed to their inbox), so no
+ * tool answer may carry it. The API already withholds `own_sign_url` from every token; this removes it again, and any /sign/<token>
+ * URL that turned up in another field, so the line does not rest on one layer.
+ */
+export function stripSignerLinks(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(/https?:\/\/[^\s"']*\/sign\/[A-Za-z0-9_.~-]{16,}/g, '[signer link withheld]');
+  if (Array.isArray(value)) return value.map(stripSignerLinks);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([k]) => k !== 'own_sign_url').map(([k, v]) => [k, stripSignerLinks(v)]));
+  }
+  return value;
+}
+
 function handle<A>(fn: (args: A) => Promise<ReturnType<typeof text>>) {
   return async (args: A) => {
     try {
@@ -1070,6 +1084,9 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   time_off: 'write',
   // Ticket #1436: lists the caller's requests and decides the ones they are the approver of (or any, for an admin); write, like time_off.
   time_off_requests: 'write',
+  // Ticket #1441: sender-side sign requests. Reading is read; asking, reminding and revoking are write (the API needs a member who can edit the record).
+  list_sign_requests: 'read',
+  request_signature: 'write',
   attach_file: 'write',
   delete_attachment: 'write',
   run_button: 'write',
@@ -2883,7 +2900,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Get record history',
       short:
-        "What happened to a record, newest first, through one of four lenses (`kind`): \"fields\" (default; per-field changes with before/after, for \"who changed the status and when\"), \"versions\" (whole-record snapshots; a version id goes to restore_version), \"activity\" (the full trail including comments, links and attachments) and \"document_versions\" (snapshots of the description document; an id goes to restore_document_version). Every row carries `source` (human/agent/automation/mcp). [Full notes: get_started section \"TOOL NOTES get_history\"]",
+        "What happened to a record, newest first, through one of four lenses (`kind`): \"fields\" (default; per-field changes with before/after), \"versions\" (whole-record snapshots; id to restore_version), \"activity\" (the full trail including comments, links and attachments) and \"document_versions\" (description snapshots; id to restore_document_version). Every row carries `source` (human/agent/automation/mcp). [Full notes: get_started section \"TOOL NOTES get_history\"]",
       description:
         'What happened to this record, newest first, through one of four lenses. kind:"fields" (default) = per-field changes with readable before/after values — use this to answer "who changed the status and when". kind:"versions" = whole-record snapshots, each with a version id you can hand to restore_version. kind:"activity" = the full trail including comments, links and attachments, not just value edits. kind:"document_versions" = snapshots of the record\'s DESCRIPTION document (BlockNote), each with a version id you can hand to restore_document_version — separate from "versions" above which never covers the description. Four lenses on one question, so pick by what you are answering rather than calling all four. Every row carries `source` (human/agent/automation/mcp); an agent-made row also carries `agent_id` and `agent_name` (null otherwise), so "which agent did that" needs no second call.',
       inputSchema: {
@@ -3263,6 +3280,134 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     }),
   );
 
+  // ============ Sign requests, the sender's side (ticket #1441) ============
+  // THE LINE THIS BLOCK HOLDS: no tool signs, confirms a code or declines for a person, and no tool answer carries a signer's link. A
+  // signature is only worth anything because a person made it in their own browser after a code mailed to their own inbox, so the signer
+  // routes (/public/sign/..) are not reachable from here at all (coverage.ts EXCLUDED), and sign-request-tools.test.ts scans the registered
+  // set to keep it so. `own_sign_url` is withheld by the API from any token; stripSignerLinks removes it (and any /sign/<token> URL) again here.
+  reg(
+    'list_sign_requests',
+    {
+      title: 'List sign requests',
+      description:
+        'Signature requests sent to people, newest first, or ONE with `id` (per-signer status and decline note, timeline, sealed PDF attachment id once all signed). Filter by record, status, signer_email. Signer links are never shown.',
+      inputSchema: {
+        workspace: z.string(),
+        id: z.string().optional().describe('One sign request (with its timeline). Omit to list.'),
+        database: z.string().optional().describe('With `record`: the record\'s database.'),
+        record: z.string().optional().describe('Only this record\'s requests (uuid or public number; needs `database`).'),
+        status: z.enum(['draft', 'sent', 'partly_signed', 'signed', 'declined', 'expired', 'revoked', 'voided']).optional(),
+        signer_email: z.string().optional().describe('Requests that have a signer with this email: "who has not signed yet".'),
+        limit: z.number().int().min(1).max(100).optional(),
+        cursor: z.string().optional().describe('next_cursor of the previous page.'),
+      },
+    },
+    handle<{ workspace: string; id?: string; database?: string; record?: string; status?: string; signer_email?: string; limit?: number; cursor?: string }>(
+      async ({ workspace, id, database, record, status, signer_email, limit, cursor }) => {
+        const ws = await resolveWorkspace(client, workspace);
+        if (id) return text(stripSignerLinks(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/sign-requests/{id}', { params: { path: { ws: ws.id, id } } } as never))));
+        let record_id: string | undefined;
+        if (record) {
+          if (!database) throw new Error('`record` needs `database` too (the record\'s database).');
+          const db = await resolveDatabase(client, ws.id, database);
+          record_id = await resolveRecordId(ws.id, db.id, record);
+        }
+        const query = { record_id, status, signer_email, limit, cursor };
+        return text(stripSignerLinks(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/sign-requests', { params: { path: { ws: ws.id }, query } } as never))));
+      },
+    ),
+  );
+
+  reg(
+    'request_signature',
+    {
+      title: 'Request a signature',
+      description:
+        'Ask outside people to sign a record. create EMAILS each signer (unless send:false, a draft); send and remind email them too; revoke kills every link and CANNOT BE UNDONE (confirm:true); seal retries a failed sealed PDF. Needs edit access. You can never sign, enter a code or decline for anyone: they do it on their own page.',
+      inputSchema: {
+        workspace: z.string(),
+        action: z.enum(['create', 'send', 'remind', 'revoke', 'seal']).optional().describe('Default create. create: new request on `record` (sends now unless send:false). send: a draft, by `id`. remind: signers who have not signed (all, or `signer_id`). revoke: needs confirm. seal: retry the sealed PDF.'),
+        database: z.string().optional().describe('create: the record\'s database.'),
+        record: z.string().optional().describe('create: record uuid or public number.'),
+        id: z.string().optional().describe('send/remind/revoke/seal: the sign request id (list_sign_requests).'),
+        title: z.string().optional().describe('create: shown to signers. Default: the record title.'),
+        attachment_id: z.string().optional().describe('create: sign this PDF attached to the record (list_attachments). Omit to sign the record\'s own text.'),
+        signers: z
+          .array(
+            z.object({
+              name: z.string(),
+              email: z.string(),
+              fields: z
+                .array(z.object({ type: z.enum(['signature', 'date', 'agree', 'text']), mode: z.enum(['auto', 'pick']).optional(), label: z.string().optional(), key: z.string().optional(), required: z.boolean().optional() }))
+                .optional()
+                .describe('What this signer fills in. Default: signature, auto date, agree box. text needs `label`.'),
+            }),
+          )
+          .optional()
+          .describe('create: 1-10 people with different emails.'),
+        in_order: z.boolean().optional().describe('create: invite signer 2 only after signer 1 has signed, and so on.'),
+        due_date: z.string().optional().describe('create: last day the link works, YYYY-MM-DD. Default 30 days after sending.'),
+        message: z.string().optional().describe('create: a note shown to the signers in the email and on the page.'),
+        on_signed: z
+          .object({ status_field_id: z.string().optional(), status_option_id: z.string().optional(), date_field_id: z.string().optional() })
+          .optional()
+          .describe('create: when all have signed, set this select field to this option and stamp this date field (ids from describe_database). An agent trigger on that option wakes then.'),
+        send: z.boolean().optional().describe('create: false saves a draft and emails nobody.'),
+        signer_id: z.string().optional().describe('remind: one signer (from list_sign_requests).'),
+        confirm: confirmFlag('revoke: must be true.').optional(),
+      },
+    },
+    handle<{
+      workspace: string;
+      action?: 'create' | 'send' | 'remind' | 'revoke' | 'seal';
+      database?: string;
+      record?: string;
+      id?: string;
+      title?: string;
+      attachment_id?: string;
+      signers?: Array<Record<string, unknown>>;
+      in_order?: boolean;
+      due_date?: string;
+      message?: string;
+      on_signed?: Record<string, unknown>;
+      send?: boolean;
+      signer_id?: string;
+      confirm?: boolean;
+    }>(async (args0) => {
+      const a = { ...args0, action: args0.action ?? 'create' };
+      const ws = await resolveWorkspace(client, a.workspace);
+      const path = { ws: ws.id };
+      if (a.action === 'create') {
+        if (!a.database || !a.record) throw new Error('create needs `database` and `record`. Nothing was sent.');
+        if (!a.signers?.length) throw new Error('create needs `signers` (name and email each). Nothing was sent.');
+        const db = await resolveDatabase(client, ws.id, a.database);
+        const rec = await resolveRecordId(ws.id, db.id, a.record);
+        const body = {
+          title: a.title,
+          terms: a.attachment_id ? { kind: 'attachment', attachment_id: a.attachment_id } : { kind: 'record' },
+          signers: a.signers,
+          in_order: a.in_order,
+          due_date: a.due_date,
+          message: a.message,
+          on_signed: a.on_signed,
+          send: a.send,
+        };
+        return text(stripSignerLinks(await unwrap<unknown>(client.POST('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/sign-requests', { params: { path: { ...path, db: db.id, rec } }, body } as never))));
+      }
+      if (!a.id) throw new Error(`${a.action} needs \`id\`: the sign request id from list_sign_requests. Nothing was sent.`);
+      const args = { params: { path: { ...path, id: a.id } } };
+      // One literal route per branch: coverage.test.ts finds the routes a tool reaches by reading these strings.
+      if (a.action === 'send') return text(stripSignerLinks(await unwrap<unknown>(client.POST('/api/v1/workspaces/{ws}/sign-requests/{id}/send', args as never))));
+      if (a.action === 'remind') {
+        const body = a.signer_id ? { signer_id: a.signer_id } : {};
+        return text(stripSignerLinks(await unwrap<unknown>(client.POST('/api/v1/workspaces/{ws}/sign-requests/{id}/remind', { ...args, body } as never))));
+      }
+      if (a.action === 'seal') return text(stripSignerLinks(await unwrap<unknown>(client.POST('/api/v1/workspaces/{ws}/sign-requests/{id}/seal', args as never))));
+      if (a.confirm !== true) throw new Error(confirmRefusal('request_signature revoke', 'revoke this request (every signer link stops working, and it cannot be undone)').replace('Nothing was deleted.', 'Nothing was revoked.'));
+      return text(stripSignerLinks(await unwrap<unknown>(client.POST('/api/v1/workspaces/{ws}/sign-requests/{id}/revoke', args as never))));
+    }),
+  );
+
   // ============ Attachments (MN-37): files on a record ============
 
   const MIME_BY_EXT: Record<string, string> = {
@@ -3495,7 +3640,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Build a proposed schema',
       description:
-        'Build an approved plan from propose_schema in ONE call — every database, field, relation and state together, reusing existing databases where the plan says reuse. A plan field (and a state) may carry a `description`, the field\'s help text (plain text, up to 200 characters). Returns a summary of what was created vs reused, with ids. Replaces a sequence of create_database/add_field calls.',
+        'Build an approved plan from propose_schema in ONE call — every database, field, relation and state together, reusing existing databases where the plan says reuse. A plan field (and a state) may carry a `description`, the field\'s help text (plain text, up to 200 characters). Returns what was created or reused, with ids.',
       inputSchema: {
         workspace: z.string(),
         plan: z
@@ -3952,8 +4097,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       title: 'Update field',
       description:
         'Rename a field, set or clear its description (help text), add select options, or edit and remove existing ones. Returns the updated field. ' +
-        'Editing is non-destructive: recolouring or renaming an option leaves every record holding it untouched, ' +
-        'because options have stable ids and records point at the id, not the text. ' +
+        'Editing is non-destructive: recolouring or renaming an option leaves every record holding it untouched (records point at its id). ' +
         'Removing one is the exception — it refuses with a usage count unless you confirm, and can reassign holders to another option.',
       inputSchema: {
         workspace: z.string(),
@@ -4417,7 +4561,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create view',
       description:
-        'Create a saved view. board needs group_by (a select, a single user, or a one-to-many relation field); calendar needs date_field; timeline needs start_date_field/end_date_field; board/gallery/list show card_fields (chips on calendar); form takes form_* to build the actual public-facing form (title/fields/access) — a bare "form" type with no form_* params creates an unconfigured, members-only form.',
+        'Create a saved view. board needs group_by (a select, a single user, or a one-to-many relation field); calendar needs date_field; timeline needs start_date_field/end_date_field; board/gallery/list show card_fields (chips on calendar); form takes form_* to build the public form (title/fields/access) — a bare "form" type with no form_* params creates an unconfigured, members-only form.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
@@ -6072,7 +6216,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Delete space',
       description:
-        'Soft delete: the space, every database and record inside it. Recoverable via restore_space (see list_spaces_trash) as long as it stays undone — this tool does not warn "irreversible" the way it used to, because it no longer is one. Guardrail: `confirm` must be true (boolean); the tool then sends the resolved space name to the API. An empty space needs no confirm.',
+        'Soft delete: the space, every database and record inside it. Recoverable via restore_space (see list_spaces_trash). Guardrail: `confirm` must be true (boolean). An empty space needs no confirm.',
       inputSchema: {
         workspace: z.string(),
         space: z.string().describe('Space name, slug or id.'),
@@ -8599,7 +8743,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my Runners',
       short:
-        "The StoryOS Runners YOU own (a Runner is a program on your own computer that wakes your agents inside your own Claude Code, on your own subscription), each with status, connection (online, offline, paused, outdated, tool_missing, revoked), working hours, reserve and hold. An agent set to \"Your own AI\" with no active, online Runner waits, which is the usual reason an agent is not running. Only your own. Adding or changing one is a person's job (Settings, Runners): no tool. [Full notes: get_started section \"TOOL NOTES list_runners\"]",
+        "The StoryOS Runners YOU own (a program on your own computer that wakes your agents in your own Claude Code), each with status, connection (online, offline, paused, outdated, tool_missing, revoked), working hours, reserve and hold. An agent set to \"Your own AI\" with no active, online Runner waits, which is the usual reason an agent is not running. Only your own. Adding or changing one is a person's job (Settings, Runners): no tool. [Full notes: get_started section \"TOOL NOTES list_runners\"]",
       description:
         'The StoryOS Runners YOU own (a Runner is a program on your own computer that wakes your agents inside your own Claude Code, on your own subscription). Only your own, never a colleague\'s, even for an admin. Each has status (pending = paired but not turned on yet; active; a removed Runner is not listed), connection (online, offline, paused, outdated = needs an update, tool_missing = the chosen tool is no longer found, revoked), tools (what it found on that computer), chosen_tool, runner_version, protocol_version, last_seen_at, offline_since (derived: set only while the Runner is active and has not been heard from for 2 minutes), connected (true = active and heard from within those 2 minutes; the one definition the counts use), paused_until and agents (the agents assigned to it). The result also carries counts for the whole set: total_count (listed Runners, pending included), connected_count ("N Runners connected"), offline_count (active but silent), at_limit_count (active with the tool\'s limit still in force) and needs_attention (true when any Runner is offline or at its limit); use them instead of counting the list. How the person shares their subscription: working_hours (days, start, end, timezone; null = any hour), reserve_percent ("leave me X%"), reserve_measurable (false = the tool does not report plan usage, so the reserve cannot be kept: say so, never claim it is) and hold (why it is not claiming right now: limit_reached, working_hours or reserve, and when it resumes). ' +
         'Read this to see why an agent is not running: an agent set to "Your own AI" with no active, online Runner waits. Adding, turning on, changing and removing a Runner are done by a person in StoryOS (Settings, Runners); there is deliberately no tool for them, because a Runner decides where your agents\' instructions and the workspace\'s data go.',
@@ -8694,7 +8838,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "An agent's monthly budget and usage",
       short:
-        "One agent's monthly token budget and run cap and what it has used this UTC month, counted from its Run records (state: unlimited, ok, warning, paused, not_measured). `tokens.used` is null, never 0, when the runs' tool reported no usage, and a partial total is a lower bound (\"at least\"). The numbers are measured, not estimates. A budget is raised with update_record on the agent's record (a person can; an agent cannot change its own). [Full notes: get_started section \"TOOL NOTES get_agent_budget\"]",
+        "One agent's monthly token budget and run cap and what it has used this UTC month, counted from its Run records (state: unlimited, ok, warning, paused, not_measured). `tokens.used` is null, never 0, when the runs' tool reported no usage, and a partial total is a lower bound (\"at least\"). A budget is raised with update_record on the agent's record (a person can; an agent cannot change its own). [Full notes: get_started section \"TOOL NOTES get_agent_budget\"]",
       description:
         "One agent's monthly budget (tokens, and a cap on runs) and what it has used this UTC calendar month, counted from its Run records. `limits` are the two number fields on the agent's record (`Monthly token budget`, `Monthly run cap`; null = no limit). `tokens` and `runs` each carry limit, used, percent (whole number, rounded down) and state: unlimited, ok, warning (80% or more: its manager was told once), paused (100%: the agent is not given new work until the budget is raised or the month resets, and its queued work waits) or not_measured. READ `tokens.used` CAREFULLY: it is null, never 0, when the finished runs' tool did not report token usage (the Claude Code CLI may not), and `tokens.measurement` (full, partial, not_reported, no_finished_runs) with `unmeasured_runs` says how much of the total is real. A partial total is a lower bound: say \"at least\". `tokens.used` also includes the tokens AI fields used when THIS agent's write caused the recompute (`tokens.ai_field`: tokens (null when the calls finished and the vendor reported none), calls, unmeasured_calls); a person's write and another agent's are not counted, and a call that failed is not counted. `state` is the worst of the two, `paused_reason` names which, and `resumes_at` is the month reset. To SET or RAISE a budget, update those fields on the agent's record with update_record (a person can; the API refuses an agent changing its own budget, so do not try to raise yours). You can read it only if you can read both the Agents and the Runs databases. Quote these numbers, never estimate them.",
       inputSchema: { workspace: z.string(), agent: z.string().describe("The agent record's uuid (from the Agents database; list_agent_wakes and get_agent_wake_summary show it).") },
@@ -9002,7 +9146,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       title: 'List YouTube channels',
       description:
         'The YouTube channels a connected Google account owns, as `{ id, title }`. Fills the `channel_id` config key of the youtube.* source providers; a source on the wrong channel syncs nothing yet looks healthy. ' +
-        'Reads through to YouTube using the stored connection; creates and changes nothing. Requires a "google" connection — any other provider is rejected.',
+        'Reads through to YouTube; changes nothing. Requires a "google" connection — any other provider is rejected.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),
@@ -9473,8 +9617,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       title: 'List source runs',
       description:
         'The sync history for ONE source, newest first — status, when it ran, how many records it fetched/created/updated, and the error message when it failed. ' +
-        'This is the answer to "the data looks stale" and "did my sync actually do anything": a source can sit at status active and be failing every cycle. ' +
-        'Covers scheduled runs and sync_source runs alike.',
+        'Answers "the data looks stale": a source can be active and failing every cycle.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),

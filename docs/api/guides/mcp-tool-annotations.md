@@ -7,7 +7,7 @@ whether it only reads (`readOnlyHint`), whether it can delete or overwrite (`des
 (`idempotentHint`, stated only where it is true) and whether it can reach outside the workspace (`openWorldHint`). Claude and ChatGPT use them to decide what to
 run without asking, and both directories require them.
 
-For the 226 tools a customer connection is offered: 101 only read, 72 may delete or overwrite, 16 can reach outside StoryOS.
+For the 228 tools a customer connection is offered: 102 only read, 73 may delete or overwrite, 17 can reach outside StoryOS.
 
 **How to read the columns**
 
@@ -159,6 +159,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `list_records` | List records (manual order) | yes | no |  | no |
 | `list_relations` | List relations | yes | no |  | no |
 | `list_runners` | List my Runners | yes | no |  | no |
+| `list_sign_requests` | List sign requests | yes | no |  | no |
 | `list_skill_templates` | List skill templates | yes | no |  | no |
 | `list_skills` | List skills | yes | no |  | no |
 | `list_slack_subscriptions` | List Slack channel subscriptions | yes | no |  | no |
@@ -193,6 +194,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `reorder_fields` | Reorder fields | no | no | yes | no |
 | `reorder_options` | Reorder a choice field's options | no | no | yes | no |
 | `reorder_views` | Reorder views | no | no | yes | no |
+| `request_signature` | Request a signature | no | yes |  | yes |
 | `rerun_action` | Re-run a failed action | no | yes |  | yes |
 | `rerun_run` | Run a run again | no | yes |  | yes |
 | `restore_database` | Restore database | no | no |  | no |
