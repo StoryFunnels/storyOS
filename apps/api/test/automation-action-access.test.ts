@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, desc, eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createTestApp } from './helpers/app';
@@ -12,6 +12,7 @@ import { accessGrants, activityEvents, automationJobs, automationRuns, automatio
 import { AutomationsService } from '../src/automations/automations.service';
 import { JobRunnerService } from '../src/automations/job-runner.service';
 import { ActionAccessGuardService } from '../src/automations/action-access-guard.service';
+import { leaveDueJobsBehind, tickJobs } from './helpers/job-queue';
 
 /**
  * Ticket #1353 — every automation action re-checks its actor's access when it RUNS, not only when the rule is saved.
@@ -373,6 +374,12 @@ describe('the other ways a rule starts (ticket #1353)', () => {
 });
 
 describe('a queued action is re-checked when its job is CLAIMED, and never retried (ticket #1353)', () => {
+  // Ticket #1454: the worst case a shared database can offer. claimBatch takes the oldest 10 due rows DB-wide, so 12 older ones
+  // would fill the whole batch if the tick below did not scope the queue to this test's own job.
+  beforeEach(async () => {
+    await leaveDueJobsBehind(db, wsId);
+  });
+
   it('an owner who leaves between queueing and sending: the job fails once with the refusal, attempts stay 0, nothing is sent', async () => {
     const f = await fixture();
     const person = await maker(f, 'Queue owner');
@@ -384,13 +391,13 @@ describe('a queued action is re-checked when its job is CLAIMED, and never retri
     expect(queued!.status).toBe('queued');
 
     await degrade(person, 'left');
-    await jobs.tick();
+    await tickJobs(jobs, db, [queued!.id]);
     const [after] = await db.select().from(automationJobs).where(eq(automationJobs.id, queued!.id));
     expect(after!.status).toBe('failed');
     expect(after!.attempts).toBe(0);
     expect(after!.lastError).toMatch(/^automation_owner_missing: /);
     // Terminal: a second pass does not touch it.
-    await jobs.tick();
+    await tickJobs(jobs, db, [queued!.id]);
     const [again] = await db.select().from(automationJobs).where(eq(automationJobs.id, queued!.id));
     expect(again!.status).toBe('failed');
     expect(again!.attempts).toBe(0);
@@ -429,6 +436,10 @@ describe('ownerMissing on the rule (ticket #1353)', () => {
 });
 
 describe('the guard fails closed (ticket #1353, review)', () => {
+  beforeEach(async () => {
+    await leaveDueJobsBehind(db, wsId); // ticket #1454: see the same line above
+  });
+
   it('an action type it does not know is refused, not waved through', async () => {
     const f = await fixture();
     const person = await maker(f, 'Unknown type');
@@ -444,7 +455,7 @@ describe('the guard fails closed (ticket #1353, review)', () => {
       .insert(automationJobs)
       .values({ workspaceId: wsId, ruleId: rule.id, actionIndex: 0, kind: 'http_request', payload: { action: { type: 'http_request', method: 'GET', url: 'https://example.invalid' } }, idempotencyKey: randomUUID() })
       .returning();
-    await jobs.tick();
+    await tickJobs(jobs, db, [job!.id]);
     const [after] = await db.select().from(automationJobs).where(eq(automationJobs.id, job!.id));
     expect(after!.status).toBe('failed');
     expect(after!.attempts).toBe(0);
