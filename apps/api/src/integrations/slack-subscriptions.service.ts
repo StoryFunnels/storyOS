@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { databases, fields, memberships, records, selectOptions, slackSubscriptions, spaces, user } from '../db/schema';
+import { FIELD_ORDER } from '../fields/field-order';
 import { env } from '../config/env';
 import { DomainEventsService } from '../events/domain-events.service';
 import type { DomainEvent } from '../events/domain-events.service';
@@ -420,7 +421,8 @@ export class SlackSubscriptionsService implements OnModuleInit {
    * plain select, built before workflow fields existed). Null when it has neither, and then `status_changed` never fires for it.
    */
   private async statusOf(databaseId: string): Promise<{ fieldId: string; labels: Map<string, string> } | null> {
-    const defs = await this.db.query.fields.findMany({ where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)) });
+    // Ticket #1453: a total order, because `find()` below takes the FIRST workflow field and two fields can share a position.
+    const defs = await this.db.query.fields.findMany({ where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)), orderBy: FIELD_ORDER });
     const field = defs.find((f) => f.type === 'workflow') ?? defs.find((f) => f.type === 'select' && ['state', 'status'].includes(f.apiName.toLowerCase()));
     if (!field) return null;
     const options = await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, field.id) });

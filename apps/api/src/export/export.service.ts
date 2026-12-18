@@ -4,6 +4,7 @@ import { activeFilter, type FilterNode, type ViewConfig } from '@storyos/schemas
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { databases, fields, selectOptions, views } from '../db/schema';
+import { FIELD_ORDER } from '../fields/field-order';
 import { RecordsService } from '../records/records.service';
 import { ViewerStateService } from '../viewer-state/viewer-state.service';
 import { MentionNarrowingService } from '../access/mention-narrowing.service';
@@ -72,8 +73,10 @@ export class ExportService {
 
     const live = await this.db.query.fields.findMany({
       where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)),
+      // Ticket #1453: a TOTAL order. This read had no ORDER BY and a JS sort by position alone, so two fields at one position came out
+      // in whatever order the plan produced (api_name index or heap) and the CSV columns could swap between two exports.
+      orderBy: FIELD_ORDER,
     });
-    live.sort((a, b) => a.position - b.position);
 
     // The view decides which columns and in what order — the CSV is what you see.
     const hidden = new Set(config?.hidden_field_ids ?? []);
