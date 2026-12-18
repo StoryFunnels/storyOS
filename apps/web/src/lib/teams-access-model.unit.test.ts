@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addPersonLevel, copyAccessFrom, matrixColumns, nestRows, pendingChanges, rowKey, setDraftLevel, shownLevel } from './teams-access-model';
+import { addPersonLevel, copyAccessFrom, matrixColumns, nestRows, pendingChanges, rowKey, setDraftLevel, shownLevel, teamGrantCount, teamNameProblem } from './teams-access-model';
 import type { AccessDraft, AccessRow, DraftLevel } from './teams-access-model';
 
 const row = (kind: AccessRow['kind'], id: string, over: Partial<AccessRow> = {}): AccessRow => ({
@@ -119,5 +119,33 @@ describe('addPersonLevel (ticket #1456): Add person never lowers someone', () =>
   it('starts at view when no team gives access (or they have no team)', () => {
     expect(addPersonLevel([])).toBe('viewer');
     expect(addPersonLevel([null, null])).toBe('viewer');
+  });
+});
+
+describe('teamGrantCount (ticket #1461)', () => {
+  it("counts only the team's own grants: not an open space, a database that follows its space, or an empty row", () => {
+    const team: AccessRow[] = [
+      row('space', 'studio', { level: 'editor', source: null }),
+      row('database', 'jobs', { level: 'viewer', source: 'database' }),
+      row('database', 'clients', { level: 'editor', source: 'follows' }),
+      row('space', 'open', { level: 'viewer', source: 'everyone', locked: true }),
+      row('space', 'none', { level: null }),
+    ];
+    expect(teamGrantCount(team)).toBe(2);
+    expect(teamGrantCount([])).toBe(0);
+  });
+});
+
+describe('teamNameProblem (ticket #1461)', () => {
+  it('accepts a name, refuses blank, over 80, and another team\'s name in any case', () => {
+    expect(teamNameProblem('Design', ['Ops'])).toBeNull();
+    expect(teamNameProblem('   ', [])).toBe('Give the team a name.');
+    expect(teamNameProblem('x'.repeat(80), [])).toBeNull();
+    expect(teamNameProblem('x'.repeat(81), [])).toContain('at most 80');
+    expect(teamNameProblem(' design ', ['Design'])).toBe('A team with that name already exists.');
+  });
+
+  it("renaming a team to its own name is not a clash: the caller leaves the team itself out of `others`", () => {
+    expect(teamNameProblem('Design', [])).toBeNull();
   });
 });
