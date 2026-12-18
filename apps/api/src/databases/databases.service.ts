@@ -23,6 +23,7 @@ import { ActionGatesService, DELETE_RECORDS_ACTION_CLASS } from '../action-gates
 import type { ChangeSource } from '../db/schema';
 import type { PendingApprovalResult } from '../records/records.service';
 import { SalesSignalService } from '../billing/sales-signal.service';
+import { FIELD_ORDER } from '../fields/field-order';
 import { OPTION_ORDER } from '../fields/option-order';
 import { inheritRollupFormats } from '../fields/rollup-format';
 
@@ -247,7 +248,8 @@ export class DatabasesService {
     const [fieldRows, viewRows] = await Promise.all([
       this.db.query.fields.findMany({
         where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)),
-        orderBy: [asc(fields.position)],
+        // Ticket #1453: total orders (position is not unique), so the `fields` and `views` arrays do not depend on the plan.
+        orderBy: FIELD_ORDER,
       }),
       this.db.query.views.findMany({
         /*
@@ -271,7 +273,7 @@ export class DatabasesService {
           this.access.notOthersPersonalView(membership),
           notDeleted(views.deletedAt),
         ),
-        orderBy: [asc(views.position)],
+        orderBy: [asc(views.position), asc(views.id)],
       }),
     ]);
 

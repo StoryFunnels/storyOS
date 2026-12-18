@@ -57,13 +57,10 @@ yours as "Name · Vacation".
 
 ### What your teammates see
 
-Everyone on the calendar sees **who is away and when**. What they can tell about *why*, and about
-your balance, depends on who is looking:
+Everyone on the calendar sees **who is away, when and what kind of leave it is** (vacation, sick, unpaid, a named
+type, a swap). What stays yours is the **balance**:
 
-- **You and admins** see everything: the real kind of each day (vacation, sick, unpaid, a named type, a swap)
-  and the balance.
-- **A teammate** sees a vacation as a vacation. Any other kind (sick, unpaid, a named type, a swap) shows to
-  them only as **Away**: the days are on the calendar, the reason is not. A named type's name is never shown.
+- **You and admins** see everything, including the balance.
 - **A teammate never sees your balance**: not your days left, carried over, taken or booked. They do see
   your public holidays, so they can see when you are off for a national day.
 - An approver sees the days left of the person asking, on the request (see [Approvals](#approvals)).

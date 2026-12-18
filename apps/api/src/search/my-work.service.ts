@@ -6,6 +6,8 @@ import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { databases, fields, records, selectOptions } from '../db/schema';
 import { user } from '../db/auth-schema';
+import { FIELD_ORDER } from '../fields/field-order';
+import { OPTION_ORDER } from '../fields/option-order';
 import { notDeleted } from '../db/soft-delete';
 import { AccessService } from '../access/access.service';
 import { RecordsService } from '../records/records.service';
@@ -108,12 +110,12 @@ export class MyWorkService {
   private async denseFields(databaseId: string) {
     const fieldRows = await this.db.query.fields.findMany({
       where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)),
-      orderBy: (f, { asc }) => [asc(f.position)],
+      orderBy: FIELD_ORDER,
     });
     const dense = fieldRows.filter((f) => DENSE_TYPES.has(f.type));
     const selectIds = dense.filter((f) => f.type === 'select' || f.type === 'multi_select' || f.type === 'workflow').map((f) => f.id);
     const opts = selectIds.length
-      ? await this.db.query.selectOptions.findMany({ where: inArray(selectOptions.fieldId, selectIds) })
+      ? await this.db.query.selectOptions.findMany({ where: inArray(selectOptions.fieldId, selectIds), orderBy: OPTION_ORDER })
       : [];
     const byField = new Map<string, Array<{ id: string; label: string; color: string; category: string | null }>>();
     for (const o of opts) {
@@ -140,7 +142,7 @@ export class MyWorkService {
   private async stateAndDue(databaseId: string) {
     const fieldRows = await this.db.query.fields.findMany({
       where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)),
-      orderBy: (f, { asc }) => [asc(f.position)],
+      orderBy: FIELD_ORDER,
     });
     const stateField =
       fieldRows.find((f) => f.type === 'workflow') ??

@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { databases, fields, records, selectOptions, spaces } from '../db/schema';
+import { FIELD_ORDER } from '../fields/field-order';
 import { notDeleted } from '../db/soft-delete';
 import { env } from '../config/env';
 import { AccessService, spaceCanHoldDatabases } from '../access/access.service';
@@ -173,7 +174,8 @@ export class SlackUnfurlService {
    * call the status; one resolver should serve both once both have landed.
    */
   private async stateOf(databaseId: string, values: Record<string, unknown>): Promise<string | null> {
-    const defs = await this.db.query.fields.findMany({ where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)) });
+    // Ticket #1453: a total order, because `find()` below takes the FIRST workflow field and two fields can share a position.
+    const defs = await this.db.query.fields.findMany({ where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)), orderBy: FIELD_ORDER });
     const field =
       defs.find((f) => f.type === 'workflow') ?? defs.find((f) => f.type === 'select' && ['state', 'status'].includes(f.apiName.toLowerCase()));
     if (!field) return null;

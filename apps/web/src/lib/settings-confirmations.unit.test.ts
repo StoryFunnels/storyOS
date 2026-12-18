@@ -5,6 +5,7 @@ import {
   confirmRemoveCalendarMapping,
   confirmRemoveMember,
   confirmRemovePhoto,
+  confirmDeleteTeam,
   confirmRevokeInvite,
   confirmRevokeSession,
   confirmRevokeToken,
@@ -42,7 +43,7 @@ describe('what each consequential Settings action asks (#1093)', () => {
   });
 
   it('removing things is danger-styled; enabling a webhook is not, disabling it is', () => {
-    for (const c of [confirmRemoveMember('A'), confirmRevokeInvite('a@b.c'), confirmRevokeSession('d', 'ip'), confirmRevokeToken('t', 'w'), confirmRemovePhoto(), confirmRemoveCalendarMapping('d', 'c')]) {
+    for (const c of [confirmRemoveMember('A'), confirmRevokeInvite('a@b.c'), confirmRevokeSession('d', 'ip'), confirmRevokeToken('t', 'w'), confirmRemovePhoto(), confirmRemoveCalendarMapping('d', 'c'), confirmDeleteTeam('T', 1, 1)]) {
       expect(c.danger, c.title).toBe(true);
     }
     expect(confirmToggleWebhook('u', true).danger).toBe(false);
@@ -52,10 +53,27 @@ describe('what each consequential Settings action asks (#1093)', () => {
   it('every dialog has a distinct confirm label that is a verb, never "OK" or a bare "Confirm"', () => {
     const labels = [
       confirmRoleChange('A', 'member', 'guest'), confirmRemoveMember('A'), confirmRevokeInvite('a@b.c'), confirmRemovePhoto(), confirmRevokeSession('d', 'ip'),
-      confirmRevokeToken('t', 'w'), confirmToggleWebhook('u', true), confirmToggleWebhook('u', false), confirmRemoveCalendarMapping('d', 'c'),
+      confirmRevokeToken('t', 'w'), confirmToggleWebhook('u', true), confirmToggleWebhook('u', false), confirmRemoveCalendarMapping('d', 'c'), confirmDeleteTeam('T', 1, 1),
     ].map((c) => c.confirmLabel);
     expect(new Set(labels).size).toBe(labels.length);
     for (const l of labels) expect(l).not.toMatch(/^(ok|confirm|yes)$/i);
+  });
+
+  it("deleting a team says who loses what, what stays, and that it cannot be undone (ticket #1461)", () => {
+    const both = confirmDeleteTeam('Design', 3, 2);
+    expect(both.title).toBe('Delete Design?');
+    expect(both.message).toContain('3 people in Design lose the access it gives them to 2 spaces and databases');
+    expect(both.message).toContain('Personal exceptions, roles and other teams are not affected');
+    expect(both.message).toContain('cannot be undone');
+    expect(confirmDeleteTeam('Design', 1, 1).message).toContain('1 person in Design loses the access it gives them to 1 space or database');
+    // Nobody in it, or nothing shared: it must not claim a loss that does not happen.
+    expect(confirmDeleteTeam('Empty', 0, 0).message).toContain("no one's access changes");
+    expect(confirmDeleteTeam('Empty', 0, 4).message).toContain('no one loses access');
+    expect(confirmDeleteTeam('Quiet', 2, 0).message).toContain("not shared with anything, so no one's access changes");
+    expect(confirmDeleteTeam('Quiet', 2, 0).message).not.toContain('lose the access');
+    // The verb agrees with the count in every branch.
+    expect(confirmDeleteTeam('Quiet', 1, 0).message).toContain('1 person in Quiet stays in the workspace');
+    expect(confirmDeleteTeam('Quiet', 2, 0).message).toContain('2 people in Quiet stay in the workspace');
   });
 
   it('each of the eight actions awaits the dialog BEFORE it calls its mutation, so Cancel changes nothing', () => {
@@ -68,6 +86,8 @@ describe('what each consequential Settings action asks (#1093)', () => {
       ['members/page.tsx', /if \(await confirm\(confirmRevokeInvite\(invite\.email\)\)\) revokeInvite\.mutate\(invite\.id\)/],
       ['api/page.tsx', /: await confirm\(confirmRevokeToken\(token\.name, currentName\)\);\s*if \(!ok\) return;\s*revoke\.mutate\(token\.id\)/],
       ['webhooks/page.tsx', /if \(await confirm\(confirmToggleWebhook\(hook\.url, !hook\.enabled\)\)\) toggle\.mutate/],
+      // Ticket #1461: the team is deleted only after the awaited dialog says yes.
+      ['teams/[teamId]/page.tsx', /if \(!\(await confirm\(confirmDeleteTeam\([^;]*\)\)\) return;\s*try \{\s*const done = await remove\.mutateAsync/],
       ['integrations/google-calendar/page.tsx', /if \(await confirm\(confirmRemoveCalendarMapping\([^)]*\)\)\) remove\.mutate\(binding\.id\)/],
     ];
     for (const [file, re] of cases) expect(page(file), `${file} ${re}`).toMatch(re);

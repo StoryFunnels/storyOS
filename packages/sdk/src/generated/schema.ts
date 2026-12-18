@@ -5851,6 +5851,59 @@ export interface paths {
         patch: operations["TimeOffController_leaveTypeRename"];
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/time-off/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My private calendar feed: whether it is on and its secret URL (null while off). Only ever my own. */
+        get: operations["TimeOffFeedController_get"];
+        put?: never;
+        /** Turn my calendar feed on (already on: unchanged) and get its URL to add to Google, Apple or Outlook by URL */
+        post: operations["TimeOffFeedController_enable"];
+        /** Turn my calendar feed off: its URL stops working. Turning it on again gives a new URL. */
+        delete: operations["TimeOffFeedController_revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/feed/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give my calendar feed a new URL: the old one stops working at once */
+        post: operations["TimeOffFeedController_rotate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/time-off-feed/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A person's private Time off calendar feed (iCal). The URL is the credential; 404 for anything else. */
+        get: operations["TimeOffPublicFeedController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/overview": {
         parameters: {
             query?: never;
@@ -6111,6 +6164,8 @@ export interface components {
             time_off?: boolean;
             time_off_approvals?: boolean;
             time_off_sick_exempt?: boolean;
+            time_off_whos_out?: boolean;
+            time_off_timezone?: string | null;
             approve_pending_count?: number;
             description?: string | null;
             branding?: {
@@ -17938,6 +17993,93 @@ export interface operations {
                 "application/json": components["schemas"]["TimeOffLeaveTypeDto"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffFeedController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffFeedController_enable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffFeedController_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffFeedController_rotate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffPublicFeedController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
