@@ -61,6 +61,7 @@ Everyone on the calendar sees **who is away, when and what kind of leave it is**
 type, a swap). What stays yours is the **balance**:
 
 - **You and admins** see everything, including the balance.
+- **A teammate sees a booking that is waiting for approval** as waiting, but not who approves it or the note you wrote.
 - **A teammate never sees your balance**: not your days left, carried over, taken or booked. They do see
   your public holidays, so they can see when you are off for a national day.
 - An approver sees the days left of the person asking, on the request (see [Approvals](#approvals)).
@@ -248,6 +249,33 @@ When someone leaves the workspace, their days leave the calendar and the databas
 off removes the database and the **Time off** field on **Members**. Turning it on again rebuilds both
 from the calendar.
 
+## The who's-out message
+
+An admin can have StoryOS post who is away, once each working morning. It is **off** until an admin turns it on.
+At **08:00** in the workspace's time zone (UTC unless an admin sets another), on Monday to Friday and only when
+someone is away, it sends one line, such as *Out today: Priya (vacation, back 21 Jun), Omar (sick, back 10 Jan)*.
+It goes to Slack when Slack is connected, and otherwise, or when Slack does not take it, to every member's Inbox,
+once. It shows the real kind of leave, the same as the calendar does, and never balances, notes or approvers.
+
+There is no switch for it on a screen yet. An admin turns it on with `time_off_whos_out: true` (and, for the
+time zone, `time_off_timezone` as an IANA name such as `Europe/Kyiv`) through `update_workspace` in a connected AI,
+or `PATCH /api/v1/workspaces/{ws}`.
+
+## The calendar feed
+
+Once the screen ships, a person can have a **private calendar address** (an `.ics` link) to subscribe to in Google Calendar, Apple
+Calendar or Outlook. It lists the same people and days as the Time off calendar: names, dates and the real kind
+of leave, approved days only, with your own holidays. It never carries notes, balances or approvers.
+
+**The address is a key.** Anyone who has it sees who is away, when and what kind of leave, for everyone on the
+calendar, until you rotate it. **Rotating** gives a new address and kills the old one; **turning it off** kills
+it too. A person who leaves the workspace loses theirs. Guests have no feed.
+
+**Turning it on is not available yet.** The feed is switched on, rotated and turned off from a screen that has
+not shipped, and the API refuses API tokens and connected AIs for it because the address is a secret. This page
+is updated with where to click when that screen ships. On a self-hosted instance, see
+[the feed and your proxy logs](/self-hosting/configuration/#the-time-off-calendar-feed-and-your-proxy-logs).
+
 ## Personal data
 
 A member's Time off is part of their data in the workspace: their days, their half days and leave
@@ -283,8 +311,8 @@ those records' history. Their name is blanked in the audit-log lines about their
   `GET .../time-off/requests` returns `{ mine, waiting_for_me }`; `POST .../time-off/requests/{booking}/approve`
   and `.../decline` take `{ note? }` (your own request answers 403 `time_off_own_request`).
 - **Who sees what (REST)**: on `GET .../time-off`, balances (`carried_over`, `days_left`, `used`, `booked`,
-  `requested`) are present only on your own entry, and on every entry for an admin. A teammate's leave of any
-  kind but vacation reads `kind: "away"`.
+  `requested`) are present only on your own entry, and on every entry for an admin. A teammate's bookings carry
+  their real `kind`, as the person's own do.
 - **MCP**: setting terms and naming leave types has no MCP tool yet. The `time_off` tool lists who is away (by default the next four weeks, with everyone's days
   left where you may see them), and marks, changes or removes your own days. `time_off_requests` lists your
   requests and those waiting for you, and approves or declines (approver or admin). An admin turns Time off on or off with
