@@ -167,6 +167,19 @@ StoryOS sets these on its responses:
   `web` container's log (origins only, never paths or query strings; at most 30 lines a minute).
   If you put your own proxy in front, let `/csp-report` through to the web service.
 
+## The Time off calendar feed and your proxy logs
+
+A person can turn on a private calendar address (an `.ics` link) for Time off, so the team's days away show up in Google Calendar, Apple
+Calendar or Outlook. **The address is the credential**: anyone who holds it reads what any member of that workspace can already see on the
+Time off calendar (who is away, when, and the kind of leave; never notes or balances). The person can rotate it (a new address, the old one
+stops at once) or turn it off.
+
+- It lives under `/api/v1/public/time-off-feed/` and is signed with a key derived from `BETTER_AUTH_SECRET`. **Changing
+  `BETTER_AUTH_SECRET` kills every existing feed address**; people turn theirs on again.
+- StoryOS redacts the address from its own request log. **It cannot redact your reverse proxy, load balancer or CDN access log**, which
+  are outside the application. If you run one, configure it to drop or mask the path after `/api/v1/public/time-off-feed/` (and the same
+  for the other `/api/v1/public/` links), or keep those logs private and short-lived. Whoever can read those logs can read the feed.
+
 ## The API on your instance
 
 Your instance serves its own interactive docs at `{API_URL}/api/docs` and the raw spec at

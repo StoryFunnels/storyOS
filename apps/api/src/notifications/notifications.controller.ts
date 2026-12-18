@@ -46,6 +46,7 @@ export class NotificationsController {
       'time_off_requested',
       'time_off_decided',
       'time_off_reminder',
+      'time_off_whos_out',
     ]);
     const page = await this.notifications.list(req.membership, req.user.id, unreadOnly === 'true', cursor, {
       type: type && allowed.has(type) ? (type as NotificationType) : undefined,

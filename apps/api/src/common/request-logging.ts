@@ -18,7 +18,7 @@
 const REDACTED = '[redacted]';
 
 /** Path segments that are themselves a credential: the segment right after each prefix. */
-const TOKEN_SEGMENT = /(\/(?:public\/(?:views|forms|skills)|auth\/reset-password)\/)[^/?#]+/g;
+const TOKEN_SEGMENT = /(\/(?:public\/(?:views|forms|skills|time-off-feed)|auth\/reset-password)\/)[^/?#]+/g;
 
 export function redactUrl(url: string): string {
   const q = url.indexOf('?');

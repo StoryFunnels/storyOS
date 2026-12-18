@@ -333,6 +333,11 @@ export const DEFERRED: CoverageRule[] = [
       "ticket #1355 (a real gap, not a decision: pausing is the safe direction and an agent SHOULD be able to do it) - the tool was written and tested, then taken out because tool-description-budget.test.ts caps the listed descriptions at 60,000 characters and the registry is within ~100 characters of it. The cap is not raised to fit it; #1355 frees the headroom or ships the tool when the cap is reworked.",
   },
   {
+    match: /\/time-off-feed\/|\/workspaces\/\{ws\}\/time-off\/feed/,
+    reason:
+      "ticket #1435 - a person's private calendar feed: its URL IS the credential (whoever holds it reads the team's time off), so every answer of the management routes carries a bearer secret that a tool would put into a model's transcript and the logs of whatever client runs it, and the feed itself is fetched by a calendar app (Google, Apple, Outlook), not called. The person turns it on, rotates or revokes it in Time off; an agent has nothing to do with it that a person cannot do in the app, and handing it the secret is the risk, not a missing feature.",
+  },
+  {
     // Ticket #1432 shipped the Time off terms API; the MCP tools are ticket #1434. A real gap, not a decision: an agent acting for an admin
     // SHOULD set a person's holiday calendar, allowance, working weekdays and carry-over, and name a leave type. The tool-description budget
     // (tool-description-budget.test.ts) is exactly full, so #1434 frees the headroom when it adds them. The bookings routes are already the

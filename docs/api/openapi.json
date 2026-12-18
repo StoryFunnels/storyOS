@@ -14446,6 +14446,110 @@
         "x-min-role": "admin"
       }
     },
+    "/api/v1/workspaces/{ws}/time-off/feed": {
+      "get": {
+        "operationId": "TimeOffFeedController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My private calendar feed: whether it is on and its secret URL (null while off). Only ever my own.",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      },
+      "post": {
+        "operationId": "TimeOffFeedController_enable",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Turn my calendar feed on (already on: unchanged) and get its URL to add to Google, Apple or Outlook by URL",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      },
+      "delete": {
+        "operationId": "TimeOffFeedController_revoke",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Turn my calendar feed off: its URL stops working. Turning it on again gives a new URL.",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/time-off/feed/rotate": {
+      "post": {
+        "operationId": "TimeOffFeedController_rotate",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Give my calendar feed a new URL: the old one stops working at once",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/public/time-off-feed/{token}": {
+      "get": {
+        "operationId": "TimeOffPublicFeedController_get",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "A person's private Time off calendar feed (iCal). The URL is the credential; 404 for anything else.",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/v1/admin/overview": {
       "get": {
         "operationId": "AdminController_getOverview",
@@ -15134,6 +15238,15 @@
           },
           "time_off_sick_exempt": {
             "type": "boolean"
+          },
+          "time_off_whos_out": {
+            "type": "boolean"
+          },
+          "time_off_timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "nullable": true
           },
           "approve_pending_count": {
             "type": "integer",

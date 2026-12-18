@@ -425,3 +425,27 @@ export const timeOffRequestsSchema = z.object({
   ),
 });
 export type TimeOffRequests = z.infer<typeof timeOffRequestsSchema>;
+
+/**
+ * Ticket #1435 - a person's private calendar feed (an iCal URL they add to Google, Apple or Outlook by URL). Read: GET …/time-off/feed.
+ * Turn on: POST …/time-off/feed. New address (the old one stops): POST …/time-off/feed/rotate. Off: DELETE …/time-off/feed.
+ * `url` is a capability URL - whoever holds it reads the feed - so it is only ever answered to its own person, and is null while the feed is off.
+ */
+export const timeOffFeedSchema = z.object({
+  enabled: z.boolean(),
+  url: z.string().nullable(),
+});
+export type TimeOffFeed = z.infer<typeof timeOffFeedSchema>;
+
+/** Ticket #1435 - an IANA zone name ("Europe/Berlin"): what `time_off_timezone` accepts. Checked by the runtime's own zone database. */
+export const timeOffTimezoneSchema = z.string().trim().min(1).max(64).refine(
+  (v) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: v });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { message: 'not a time zone name (use one like "Europe/Berlin")' },
+);
