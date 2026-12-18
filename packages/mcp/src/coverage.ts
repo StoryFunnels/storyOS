@@ -36,7 +36,22 @@ export const EXCLUDED: CoverageRule[] = [
   {
     match: '/api/v1/public/sign/',
     reason:
-      "ticket #1439 - the signer's own surface. A person signs in their own browser with a link and a six-digit code mailed to them, and that is the whole point of the product: an electronic signature with an audit trail is only worth anything because a person did it. No tool may ever read the terms as the signer, confirm the code, sign or decline for them, so none is offered, and the routes sit under the anonymous public prefix that no workspace credential can reach in any case (the link and the mailed code are the credential, and a workspace agent never holds either). A sender's agent starts and reads a request through the sender routes (ticket #1441), never through these.",
+      "ticket #1439 - the signer's own surface. A person signs in their own browser with a link and a six-digit code mailed to them, and that is the whole point of the product: an electronic signature with an audit trail is only worth anything because a person did it. No tool may ever read the terms as the signer, confirm the code, sign or decline for them, so none is offered, and the routes sit under the anonymous public prefix that no workspace credential can reach in any case (the link and the mailed code are the credential, and a workspace agent never holds either). A sender's agent starts and reads a request with request_signature and list_sign_requests (ticket #1441), which call the sender routes and never these.",
+  },
+  {
+    match: /\/workspaces\/\{ws\}\/sign-requests\/signer-data$/,
+    reason:
+      "ticket #1441 (a decision, for Otto to overrule) - an admin's data-subject export and erasure of ONE signer's data by email. The export returns another person's signature image, IP address and device, and a tool answer is transcript that lands in a model's context and the logs of whatever client runs it; the erasure is irreversible (open requests are revoked first, the data is gone) and is a legal act that belongs to a named person at a keyboard, not to a model. Both stay in the app/API for an admin. The sender's own tools (list_sign_requests, request_signature) are not affected.",
+  },
+  {
+    match: 'GET /api/v1/workspaces/{ws}/sign-requests/{id}/sealed',
+    reason:
+      "ticket #1441 - a binary PDF stream, and a tool answer is text. list_sign_requests with `id` carries the sealed copy's hash, size, filename and download_path, and the PDF is also attached to the record as an ordinary attachment, so an agent can tell a person it exists and where; a person downloads it signed in.",
+  },
+  {
+    match: 'GET /api/v1/workspaces/{ws}/databases/{db}/records/{rec}/sign-requests',
+    reason:
+      "ticket #1441 - the same rows list_sign_requests returns for `database` + `record` (it calls the workspace list with record_id, which also takes the status and signer_email filters this route lacks). A second tool for one list would cost description budget and add nothing.",
   },
   {
     match: 'GET /api/v1/records/{recordId}/locate',
@@ -350,16 +365,6 @@ export const DEFERRED: CoverageRule[] = [
     match: /\/workspaces\/\{ws\}\/time-off\/(terms|workspace-terms|extra-days|holiday-presets|leave-types)/,
     reason:
       "ticket #1434 (a real gap: the Time off terms API of ticket #1432 - a person's holiday country and single days, allowance, working weekdays and carry-over, the workspace default terms, one-off extra days, the holiday presets, and the admin-named leave types - has no MCP tool yet). The tools ship in #1434 with their descriptions; none is added here because the listed-description budget is exactly full.",
-  },
-  {
-    // Ticket #1439 shipped the sender half of the sign requests API; the full MCP sign flow is ticket #1441. A real gap, not a decision: an
-    // agent acting for a member SHOULD be able to ask for a signature, remind, revoke and read the state. The tool-description budget
-    // (tool-description-budget.test.ts) has ~45 characters of headroom, so ticket #1441 frees room when it adds them. The line #1441 must
-    // hold, and the API is built so it can: NO tool ever signs, verifies a code or declines on a person's behalf (see the public/sign rule
-    // in EXCLUDED), and the signer's own link is only shown to a signed-in person at a keyboard (`own_sign_url`), never to a token.
-    match: /\/workspaces\/\{ws\}\/(databases\/\{db\}\/records\/\{rec\}\/sign-requests|sign-requests)/,
-    reason:
-      "ticket #1441 (a real gap: the sender half of the sign requests API of ticket #1439 - create a request on a record, send a draft, remind, revoke, retry the seal, list and read them, download the sealed PDF, and the admin export and erase of a signer's data by email). Held back only by the tool-description budget. When #1441 adds the tools, the signer's link must stay out of every tool answer, and no tool may sign, confirm a code or decline for a person.",
   },
   /*
    * Every entry below this one cites #406, and that is deliberate rather than lazy.

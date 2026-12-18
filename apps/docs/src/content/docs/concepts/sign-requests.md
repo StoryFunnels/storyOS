@@ -80,9 +80,8 @@ mailed code opens. A forwarded email cannot sign.
 
 ## The API
 
-All routes are under `/api/v1/workspaces/:ws` and need a member session or token. There is no MCP tool
-for any of this yet; the full MCP flow is ticket #1441, and **no tool will ever sign, confirm a code or
-decline on a person's behalf**.
+All routes are under `/api/v1/workspaces/:ws` and need a member session or token. The sender's side is
+also available to a connected AI: see [Asking for a signature from an AI](#asking-for-a-signature-from-an-ai).
 
 - `POST /databases/:db/records/:rec/sign-requests` — create (and send unless `send: false`).
 - `GET /databases/:db/records/:rec/sign-requests` — the requests on one record.
@@ -90,6 +89,41 @@ decline on a person's behalf**.
 - `GET /sign-requests/:id`, `POST /sign-requests/:id/send`, `/remind`, `/revoke`, `/seal`.
 - `GET /sign-requests/:id/sealed` — the sealed PDF.
 - `GET` and `DELETE /sign-requests/signer-data?email=` — admin only, see below.
+
+## Asking for a signature from an AI
+
+A connected AI does everything the sender does, with two tools:
+
+- `request_signature` with `action`:
+  - `create` (the default) asks people to sign a record: its own text, or a PDF attached to it
+    (`attachment_id`). It takes the signers (name and email, each with the fields they fill in), `in_order`,
+    `due_date`, `message` and `on_signed`. It **emails each signer at once**, unless you pass `send: false`,
+    which saves a draft and emails nobody.
+  - `send` emails a draft. `remind` emails the signers who have not signed (or one, with `signer_id`). `seal`
+    makes the sealed PDF again after it failed.
+  - `revoke` kills every link for good and cannot be undone, so it needs `confirm: true`; without it nothing
+    is revoked.
+- `list_sign_requests` answers "who has not signed the NDA yet": filter by record (with its database), `status`
+  or `signer_email`, or pass an `id` for one request with each signer's progress (sent, opened, verified, signed,
+  declined with their note, and when), the timeline and, once everyone has signed, the sealed copy's hash,
+  filename and attachment id.
+
+Sending, reminding and revoking go to people outside the workspace, so the tool is marked as reaching outside
+StoryOS and as changing existing data, and a client asks before it runs. They need the same access as in the
+app: edit access to the record, a member and not a guest, and the same rate limits. A token that can only read
+is offered `list_sign_requests` and not `request_signature`. What the AI does is recorded against the member
+who connected it, with the source "mcp".
+
+**No tool can sign.** Signing, confirming the emailed code and declining happen only on the signer's own page, in
+their own browser, and no tool reaches any of that. A signer's link is never in a tool's answer: the API withholds
+it from every token, and the tool strips it again. To get an agent moving when everyone has signed, pass
+`on_signed` (a status option and, optionally, a date field to set) and give the agent a trigger on that status
+option: it wakes when the record moves there.
+
+**What is not a tool, on purpose.** The admin export and erasure of one signer's data by email stay in the app and
+the API: a tool answer is transcript, and the export carries another person's signature, IP address and browser,
+and erasing is an act for a named person. Downloading the sealed PDF is a signed-in person's click (the tool shows
+where it is, and it is attached to the record).
 
 ## Personal data and the legal hold
 
