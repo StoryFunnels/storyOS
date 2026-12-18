@@ -60,7 +60,7 @@ export function confirmDeleteTeam(team: string, people: number, shared: number):
       : people === 0
         ? `${team} has nobody in it, so no one loses access. Its sharing of ${sharedWord} is removed.`
         : shared === 0
-          ? `${peopleWord} in ${team} stay in the workspace. ${team} is not shared with anything, so no one's access changes.`
+          ? `${peopleWord} in ${team} ${people === 1 ? 'stays' : 'stay'} in the workspace. ${team} is not shared with anything, so no one's access changes.`
           : `${peopleWord} in ${team} ${people === 1 ? 'loses' : 'lose'} the access it gives them to ${sharedWord}. They stay in the workspace.`;
   return {
     title: `Delete ${team}?`,

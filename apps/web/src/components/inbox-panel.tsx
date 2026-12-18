@@ -57,7 +57,8 @@ export type NotificationType =
   // Ticket #1436: Time off approvals, bare (no record); the snippet says who and which days, `ref_id` is the booking.
   | 'time_off_requested'
   | 'time_off_decided'
-  | 'time_off_reminder';
+  | 'time_off_reminder'
+  | 'time_off_whos_out';
 export interface NotificationRow {
   id: string;
   type: NotificationType;

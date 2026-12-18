@@ -57,12 +57,19 @@ yours as "Name · Vacation".
 
 ### What your teammates see
 
+<<<<<<< HEAD
 Everyone on the calendar sees **who is away, when, and what kind of leave it is**: a vacation, a sick day,
 unpaid leave, a named type or a swap, exactly as you see your own. Your balance is different:
 
 - **You and admins** see the balance.
 - **A teammate** sees the days and the kind, so a sick day reads as sick. They see a booking that is waiting
   for approval as waiting, but not who approves it or the note you wrote.
+=======
+Everyone on the calendar sees **who is away, when and what kind of leave it is** (vacation, sick, unpaid, a named
+type, a swap). What stays yours is the **balance**:
+
+- **You and admins** see everything, including the balance.
+>>>>>>> origin/main
 - **A teammate never sees your balance**: not your days left, carried over, taken or booked. They do see
   your public holidays, so they can see when you are off for a national day.
 - An approver sees the days left of the person asking, on the request (see [Approvals](#approvals)).
@@ -249,6 +256,33 @@ The database holds the days of current admins and members only, the same people 
 When someone leaves the workspace, their days leave the calendar and the database. Turning Time off
 off removes the database and the **Time off** field on **Members**. Turning it on again rebuilds both
 from the calendar.
+
+## The who's-out message
+
+An admin can have StoryOS post who is away, once each working morning. It is **off** until an admin turns it on.
+At **08:00** in the workspace's time zone (UTC unless an admin sets another), on Monday to Friday and only when
+someone is away, it sends one line, such as *Out today: Priya (vacation, back 21 Jun), Omar (sick, back 10 Jan)*.
+It goes to Slack when Slack is connected, and otherwise, or when Slack does not take it, to every member's Inbox,
+once. It shows the real kind of leave, the same as the calendar does, and never balances, notes or approvers.
+
+There is no switch for it on a screen yet. An admin turns it on with `time_off_whos_out: true` (and, for the
+time zone, `time_off_timezone` as an IANA name such as `Europe/Kyiv`) through `update_workspace` in a connected AI,
+or `PATCH /api/v1/workspaces/{ws}`.
+
+## The calendar feed
+
+A person can have a **private calendar address** (an `.ics` link) to subscribe to in Google Calendar, Apple
+Calendar or Outlook. It lists the same people and days as the Time off calendar: names, dates and the real kind
+of leave, approved days only, with your own holidays. It never carries notes, balances or approvers.
+
+**The address is a key.** Anyone who has it sees who is away, when and what kind of leave, for everyone on the
+calendar, until you rotate it. **Rotating** gives a new address and kills the old one; **turning it off** kills
+it too. A person who leaves the workspace loses theirs. Guests have no feed.
+
+There is no screen for the feed yet, so nobody can turn it on from the web app today. It is managed with
+`POST`, `GET`, `DELETE` `/api/v1/workspaces/{ws}/time-off/feed` and `POST .../feed/rotate`, which answer only a
+signed-in browser session, not an API token or a connected AI, because the answer is a secret. On a self-hosted
+instance, see [the feed and your proxy logs](/self-hosting/configuration/#the-time-off-calendar-feed-and-your-proxy-logs).
 
 ## Personal data
 

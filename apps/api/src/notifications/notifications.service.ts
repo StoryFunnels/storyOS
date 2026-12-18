@@ -18,6 +18,8 @@ export type NotificationType =
   | 'time_off_requested'
   | 'time_off_decided'
   | 'time_off_reminder'
+  /** Ticket #1435 - the who's-out message when Slack is not connected (or did not take it). Bare; the snippet is the message. Not opt-out-able. */
+  | 'time_off_whos_out'
   | 'assigned'
   | 'mentioned'
   | 'commented'
