@@ -119,13 +119,21 @@ describe('the terms as a signer reads them', () => {
   });
 });
 
-describe('the Signatures card refreshes only while someone can still sign (ticket #1469)', () => {
+describe('the Signatures card refreshes only while it can still change (ticket #1469)', () => {
   it('polls for sent and partly signed', () => {
-    expect(awaitsSigners([{ status: 'sent' }])).toBe(true);
-    expect(awaitsSigners([{ status: 'signed' }, { status: 'partly_signed' }])).toBe(true);
+    expect(awaitsSigners([{ status: 'sent', seal_status: null }])).toBe(true);
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'sealed' }, { status: 'partly_signed', seal_status: null }])).toBe(true);
   });
-  it('stops for a draft and for every finished state, and when nothing is loaded', () => {
-    for (const status of ['draft', 'signed', 'declined', 'revoked', 'voided', 'expired'] as const) expect(awaitsSigners([{ status }]), status).toBe(false);
+  it('keeps polling after the last signature while the sealed copy is built (pending, sealing)', () => {
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'pending' }])).toBe(true);
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'sealing' }])).toBe(true);
+  });
+  it('stops once the sealed copy exists or the seal failed', () => {
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'sealed' }])).toBe(false);
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'failed' }])).toBe(false);
+  });
+  it('stops for a draft and every other finished state, and when nothing is loaded', () => {
+    for (const status of ['draft', 'declined', 'revoked', 'voided', 'expired'] as const) expect(awaitsSigners([{ status, seal_status: null }]), status).toBe(false);
     expect(awaitsSigners([])).toBe(false);
     expect(awaitsSigners(undefined)).toBe(false);
   });
