@@ -63,6 +63,7 @@ import type { RecordPanelTab } from '@/components/entity/record-layout';
 import { useMediaQuery } from '@/lib/use-media-query';
 import type { PeekTab } from '@/components/entity/peek-tabs';
 import { AboutPanel, ActivityPanel, AttachmentsStrip, CommentsPanel, useWatchers } from '@/components/entity/panels';
+import { SignaturesPanel } from '@/components/sign/signatures-panel';
 import { Segmented } from '@/components/ui/segmented';
 import {
   AUDIT_TYPES,
@@ -1232,6 +1233,9 @@ export function RecordDetail({
             readOnly={readOnly}
             hasAttachmentField={allFields.some((f) => f.type === 'attachment')}
           />
+
+          {/* Ticket #1440 - the record's signature requests (mock 5). Renders nothing for a record never sent for signature. */}
+          <SignaturesPanel ws={ws} db={db} rec={recordId} canEdit={!readOnly} />
 
           {/* Ticket #1277 (Otto, 2026-11-15) — below 900px the side column cannot fit, so the SAME panel stacks under the fields after a
               hairline and scrolls with the page (no inner scroll). Fields first, then the tabs; one mounted layout at a time. */}

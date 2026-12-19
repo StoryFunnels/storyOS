@@ -179,3 +179,18 @@ export function confirmTurnOffFeed(): SettingsConfirm {
     danger: true,
   };
 }
+
+/**
+ * Ticket #1440 — revoking a signature request. Every signer's link stops working at once, and a signer who is halfway through the page
+ * loses it. Signatures already given stay on record (the timeline keeps them), but nothing is sealed, so the sender would have to
+ * start again. Said plainly, with who it reaches.
+ */
+export function confirmRevokeSignRequest(title: string, waiting: number): SettingsConfirm {
+  const who = waiting === 0 ? 'Nobody has been sent a link yet.' : waiting === 1 ? '1 person who has not signed yet loses their link.' : `${waiting} people who have not signed yet lose their links.`;
+  return {
+    title: `Revoke “${title}”?`,
+    message: `${who} Their links stop working right away and cannot be brought back. To ask again you send a new request.`,
+    confirmLabel: 'Revoke request',
+    danger: true,
+  };
+}

@@ -881,13 +881,29 @@ export function AboutPanel({
   );
 }
 
-interface Attachment {
+export interface Attachment {
   id: string;
   filename: string;
   size: number;
   mime: string;
   has_thumbnail: boolean;
   created_at: string;
+}
+
+/** A record's attachments. One query, shared by the strip below and by anything that needs to pick one (ticket #1440: the PDF to sign). */
+export function useRecordAttachments(ws: string, db: string, rec: string, enabled = true) {
+  return useQuery({
+    queryKey: ['attachments', ws, db, rec],
+    enabled,
+    queryFn: async () => {
+      const { data, error } = await api.GET(
+        '/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/attachments',
+        { params: { path: { ws, db, rec } } },
+      );
+      if (error) throw error;
+      return (data as unknown as { data: Attachment[] }).data;
+    },
+  });
 }
 
 export function AttachmentsStrip({
@@ -918,17 +934,7 @@ export function AttachmentsStrip({
   const [dragOver, setDragOver] = useState(false);
   const base = `${API_URL}/api/v1/workspaces/${ws}/databases/${db}/records/${rec}/attachments`;
 
-  const attachments = useQuery({
-    queryKey: key,
-    queryFn: async () => {
-      const { data, error } = await api.GET(
-        '/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/attachments',
-        { params: { path: { ws, db, rec } } },
-      );
-      if (error) throw error;
-      return (data as unknown as { data: Attachment[] }).data;
-    },
-  });
+  const attachments = useRecordAttachments(ws, db, rec);
 
   const upload = useMutation({
     mutationFn: async (file: File) => {
