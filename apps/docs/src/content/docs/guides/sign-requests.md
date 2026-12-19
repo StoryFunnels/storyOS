@@ -50,8 +50,10 @@ or **Declined**.
 
 ![The Signatures card on a record: an ordered request, Maria with her link sent and Jonas waiting for his turn, with Remind and Revoke buttons](/images/sign-status-panel.png)
 
-- **Remind** emails every signer who has not signed. It gives them a **new link** and the old one stops working. A
-  person is reminded at most once every ten minutes.
+- **Remind** emails every signer whose turn it is and who has not signed, with their link again. The link stays the
+  same and keeps working. The one exception is a **locked** signer (five wrong codes): for them Remind gives a **new
+  link**, the old one stays dead, and the count of wrong codes starts again. A person is reminded at most once every ten
+  minutes.
 - **Revoke** ends the request. It asks first and tells you how many people lose their link. Their links stop
   working at once and cannot be brought back; signatures already given stay in the request's history, but nothing is
   sealed, so to ask again you send a new request.
@@ -69,7 +71,7 @@ The signer gets an email, *"Ada Reyes asks you to sign …"*, with their persona
 
 **1. Confirm it's you.** The page mails a **six-digit code** to the same address and asks for it. A code works for ten
 minutes. A wrong code says how many tries are left; after **five wrong codes** that link is **locked** until you press
-**Remind**, which gives the signer a fresh link. They can ask for a new code with **Send it again** after a short wait.
+**Remind**, which gives that signer a fresh link. They can ask for a new code with **Send it again** after a short wait.
 Opening the link is not enough on its own: a forwarded email cannot sign, because only the person who can read that
 inbox gets the code.
 
@@ -93,7 +95,7 @@ sealed PDF will be emailed when they have.
 
 ![The signer's page after signing, saying the request is waiting for Jonas Weber to sign](/images/sign-signer-waiting.png)
 
-A link that is revoked, expired, voided, declined, replaced by a reminder or simply wrong all answer the same way,
+A link that is revoked, expired, voided, declined, replaced after a lock or simply wrong all answer the same way,
 with the same "not found" page. Nobody holding a link can tell which of those it is. The one exception is
 a locked link, which says so.
 
