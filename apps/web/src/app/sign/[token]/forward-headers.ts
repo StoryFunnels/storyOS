@@ -11,12 +11,12 @@ export const FORWARD_UA_HEADER = 'x-signer-user-agent';
 export const FORWARD_SECRET_HEADER = 'x-web-forward-secret';
 const MIN_SECRET = 16;
 
-/** The LAST hop of x-forwarded-for: the one our own edge proxy appended, the address it actually saw. Earlier entries are whatever the
- *  client typed, so the first hop (the "client" by convention) is exactly the one NOT to trust. x-real-ip is the fallback. Absent in,
- *  absent out: never an empty header. */
+/** x-real-ip first: the value our own edge proxy sets. Else the LAST hop of x-forwarded-for: the one our proxy appended, the address it
+ *  actually saw. Never the first hop: that, and anything before the last, is whatever the client typed. Absent in, absent out: never an
+ *  empty header. */
 export function signerForwardHeaders(incoming: { get(name: string): string | null }, secret: string | undefined = process.env['WEB_FORWARD_SECRET']): Record<string, string> {
   if (!secret || secret.length < MIN_SECRET) return {};
-  const ip = incoming.get('x-forwarded-for')?.split(',').at(-1)?.trim() || incoming.get('x-real-ip')?.trim() || '';
+  const ip = incoming.get('x-real-ip')?.trim() || incoming.get('x-forwarded-for')?.split(',').at(-1)?.trim() || '';
   const ua = incoming.get('user-agent')?.trim() || '';
   return { [FORWARD_SECRET_HEADER]: secret, ...(ip ? { [FORWARD_IP_HEADER]: ip } : {}), ...(ua ? { [FORWARD_UA_HEADER]: ua.slice(0, 400) } : {}) };
 }

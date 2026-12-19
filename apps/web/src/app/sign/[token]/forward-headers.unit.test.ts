@@ -8,7 +8,8 @@ describe('the signer page forwards the browser, not itself (ticket #1467)', () =
   it('takes the LAST hop of x-forwarded-for (the proxy-seen one) and the user agent', () => {
     expect(signerForwardHeaders(h({ 'x-forwarded-for': '10.0.0.2, 203.0.113.9', 'user-agent': 'Mobile Safari' }), SECRET)).toEqual({ 'x-web-forward-secret': SECRET, 'x-signer-ip': '203.0.113.9', 'x-signer-user-agent': 'Mobile Safari' });
   });
-  it('falls back to x-real-ip', () => {
+  it('x-real-ip, the value our own edge sets, wins over any x-forwarded-for', () => {
+    expect(signerForwardHeaders(h({ 'x-real-ip': '198.51.100.4', 'x-forwarded-for': '6.6.6.6, 203.0.113.9' }), SECRET)['x-signer-ip']).toBe('198.51.100.4');
     expect(signerForwardHeaders(h({ 'x-real-ip': '198.51.100.4' }), SECRET)).toEqual({ 'x-web-forward-secret': SECRET, 'x-signer-ip': '198.51.100.4' });
   });
   it('sends nothing it does not have, and caps a hostile user agent', () => {
