@@ -181,7 +181,9 @@ describe('the shared Button is the single source of the size (#1282)', () => {
  * may be asked for. The allowance is a set of path prefixes (the auth route group, the invite route, the Join components), and a use
  * anywhere else fails: that is the difference between a scoped exception and a second button size.
  */
-const AUTH_SCOPE = ['app/(auth)/', 'app/invite/', 'components/invite/'];
+// 'app/sign/' (ticket #1440): the public signer page is a phone-first, signed-out screen like Join; its Continue / Sign / Download are
+// the same 44px tap target. Added by the builder of #1440 and flagged on that ticket: widening Otto's scope is his call to confirm.
+const AUTH_SCOPE = ['app/(auth)/', 'app/invite/', 'components/invite/', 'app/sign/'];
 const inAuthScope = (file: string) => AUTH_SCOPE.some((p) => file.startsWith(p));
 const ASKS_AUTH = /\bsize=\{?["']auth["']|\bsize:\s*["']auth["']/;
 

@@ -37,8 +37,8 @@ const routeOf = (f: string) => relative(APP, f).replace(/\/page\.tsx$/, '');
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the public route table (derived)', () => {
-  it('finds the four public routes', () => {
-    expect(publicPages.map(routeOf).sort()).toEqual(['f/[token]', 'packs/[slug]', 's/[token]', 'v/[token]']);
+  it('finds the five public routes', () => {
+    expect(publicPages.map(routeOf).sort()).toEqual(['f/[token]', 'packs/[slug]', 's/[token]', 'sign/[token]', 'v/[token]']);
   });
 
   for (const page of publicPages) {
@@ -66,6 +66,7 @@ describe('the public route table (derived)', () => {
 const PARAMS: Record<string, unknown> = {
   'f/[token]': { token: 'tok' },
   's/[token]': { token: 'tok' },
+  'sign/[token]': { token: 'tok' },
   'v/[token]': { token: 'tok' },
   'packs/[slug]': { slug: 'pack' },
 };
