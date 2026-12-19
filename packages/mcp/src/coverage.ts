@@ -34,6 +34,26 @@ export interface CoverageRule {
  */
 export const EXCLUDED: CoverageRule[] = [
   {
+    match: '/api/v1/public/sign/',
+    reason:
+      "ticket #1439 - the signer's own surface. A person signs in their own browser with a link and a six-digit code mailed to them, and that is the whole point of the product: an electronic signature with an audit trail is only worth anything because a person did it. No tool may ever read the terms as the signer, confirm the code, sign or decline for them, so none is offered, and the routes sit under the anonymous public prefix that no workspace credential can reach in any case (the link and the mailed code are the credential, and a workspace agent never holds either). A sender's agent starts and reads a request with request_signature and list_sign_requests (ticket #1441), which call the sender routes and never these.",
+  },
+  {
+    match: /\/workspaces\/\{ws\}\/sign-requests\/signer-data$/,
+    reason:
+      "ticket #1441 (a decision, for Otto to overrule) - an admin's data-subject export and erasure of ONE signer's data by email. The export returns another person's signature image, IP address and device, and a tool answer is transcript that lands in a model's context and the logs of whatever client runs it; the erasure is irreversible (open requests are revoked first, the data is gone) and is a legal act that belongs to a named person at a keyboard, not to a model. Both stay in the app/API for an admin. The sender's own tools (list_sign_requests, request_signature) are not affected.",
+  },
+  {
+    match: 'GET /api/v1/workspaces/{ws}/sign-requests/{id}/sealed',
+    reason:
+      "ticket #1441 - a binary PDF stream, and a tool answer is text. list_sign_requests with `id` carries the sealed copy's hash, size, filename and download_path, and the PDF is also attached to the record as an ordinary attachment, so an agent can tell a person it exists and where; a person downloads it signed in.",
+  },
+  {
+    match: 'GET /api/v1/workspaces/{ws}/databases/{db}/records/{rec}/sign-requests',
+    reason:
+      "ticket #1441 - the same rows list_sign_requests returns for `database` + `record` (it calls the workspace list with record_id, which also takes the status and signer_email filters this route lacks). A second tool for one list would cost description budget and add nothing.",
+  },
+  {
     match: 'GET /api/v1/records/{recordId}/locate',
     reason:
       "ticket #1394 - turns the bare record id in an emailed or Slack link into the workspace and database the web app opens. It answers a signed-in person's browser only: the route refuses every token (personal, agent, connected AI, Runner run credential) with the same 404 as an unknown id, so a tool for it could only ever be refused. An agent already addresses a record by workspace and database, and reads one by identifier with get_record.",

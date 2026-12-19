@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { useTheme } from '@/lib/theme';
 import { CalendarView, SHOWN_DAYS } from './calendar-view';
 import { SOFT_ICON } from './month-grid';
+import { FeedDialog } from './feed-dialog';
 import { YEAR, fromBookings } from './model';
 import { useLeaveTypes, usePersonTermsYears } from '@/lib/time-off-terms-api';
 import { useWorkspace } from '@/lib/queries';
@@ -92,6 +93,7 @@ function ApprovalLinks({ ws }: { ws: string }) {
   const open = (requests.data?.mine.length ?? 0) + waiting;
   return (
     <>
+      <FeedDialog ws={ws} />
       {open > 0 && (
         <Button variant="ghost" className="gap-1.5" onClick={() => router.push(`/w/${ws}/time-off/requests`)}>
           Requests{waiting > 0 && <span data-testid="waiting-count" className="ml-1 rounded-full bg-primary px-1.5 text-label font-semibold text-[var(--text-on-dark)]">{waiting}</span>}

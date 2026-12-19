@@ -46,7 +46,7 @@ The limits are from the submission page; the copy below fits them (checked by co
   >
   > Ask Claude to find and summarize records, create and update them, add comments, move work between statuses, read and edit documents, review pending approvals, and check what your agents have done. Claude can also build structure: propose a schema from a plain-language goal, create databases and fields, and apply a starter template such as a content calendar.
   >
-  > Sign in with your StoryOS account and choose one workspace or all of them. Claude can only see and change what you can. Tools that only read are marked read-only, and tools that delete or overwrite are marked destructive, so Claude asks before it changes or removes anything. Rules set by your workspace admin, such as approvals for outward actions like email or posting, still apply to anything Claude triggers.
+  > Sign in with your StoryOS account and choose one workspace or all of them. Claude can only see and change what you can. Tools that only read are marked read-only, and tools that delete or overwrite are marked destructive, so Claude asks before it changes or removes anything. Rules set by your workspace admin, such as approvals for outward actions like email or posting, still apply to anything Claude triggers. The one tool that emails people outside your workspace, `request_signature` (asking someone to sign a record), is marked as reaching outside StoryOS; Claude can never sign, enter a code or decline for anyone.
   >
   > Works on the cloud instance (storyos.dev) and on self-hosted StoryOS. You need a StoryOS account; there is a free plan.
 

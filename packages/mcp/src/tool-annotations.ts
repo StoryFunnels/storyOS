@@ -110,6 +110,8 @@ export const ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   run_button: overwrite(), // sets values, comments, notifies, updates linked records
   time_off: overwrite(), // list | mark | change | remove the caller's own days
   time_off_requests: overwrite(), // list | approve | decline: a decision changes the request (a declined one leaves the calendar)
+  list_sign_requests: read(),
+  request_signature: overwrite({ open: true }), // create | send | remind EMAIL outside people; revoke kills every link for good
 
   // --- comments ---
   add_comment: add(),

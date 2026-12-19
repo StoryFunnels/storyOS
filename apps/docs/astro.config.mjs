@@ -181,6 +181,7 @@ export default defineConfig({
             { label: 'Skills', slug: 'concepts/skills' },
             { label: 'Split-screen panels', slug: 'concepts/split-screen' },
             { label: 'Portal recipients', slug: 'concepts/portal-recipients' },
+            { label: 'Sign requests', slug: 'concepts/sign-requests' },
           ],
         },
         {

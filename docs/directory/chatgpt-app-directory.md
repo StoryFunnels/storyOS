@@ -53,7 +53,7 @@ Descriptions must not compare to others, disparage, make unverifiable claims, or
 >
 > Ask it to find and summarize records, create and update them, add comments, move work between statuses, read and edit documents, review pending approvals, and see what your agents did. It can also set up structure: propose a schema from a plain-language goal, create databases and fields, or apply a starter template such as a content calendar.
 >
-> You sign in with your StoryOS account and choose one workspace or all of them. ChatGPT can only see and change what you can. Tools that only read are marked read-only; tools that delete or overwrite are marked destructive, so you are asked before anything is changed or removed. Approval rules set by your workspace admin for outward actions such as email or posting still apply.
+> You sign in with your StoryOS account and choose one workspace or all of them. ChatGPT can only see and change what you can. Tools that only read are marked read-only; tools that delete or overwrite are marked destructive, so you are asked before anything is changed or removed. Approval rules set by your workspace admin for outward actions such as email or posting still apply. The one tool that emails people outside your workspace, `request_signature` (asking someone to sign a record), is marked as reaching outside StoryOS; ChatGPT can never sign, enter a code or decline for anyone.
 >
 > Limits: it works on one workspace at a time per request, does not move money, does not generate images, audio or video, and cannot change who has access to your workspace; people management stays in the StoryOS app.
 

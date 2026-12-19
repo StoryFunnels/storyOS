@@ -128,6 +128,30 @@ const PHRASES: Record<string, PhraseFn> = {
   'portal_recipient.created': (p) => sentence('Created a portal link for', { name: str(asRecord(p.object).name) }),
   'portal_recipient.rotated': (p) => sentence('Replaced the portal link for', { name: str(asRecord(p.object).name) }),
   'portal_recipient.revoked': (p) => sentence('Revoked the portal link for', { name: str(asRecord(p.object).name) }),
+  // Ticket #1439 - sign requests. The payload names the request (object.title) and, for signer steps, the signer; never a link, a code, an IP or a device.
+  'sign_request.created': (p) => sentence('Asked for signatures on', { name: str(asRecord(p.object).name) }),
+  'sign_request.sent': (p) => sentence('Sent for signature', { name: str(asRecord(p.object).name) }),
+  'sign_request.opened': (p) => sentence('A signer opened the request for signature', { name: str(asRecord(p.object).name) }),
+  'sign_request.verified': (p) => sentence('A signer confirmed their emailed code on', { name: str(asRecord(p.object).name) }),
+  'sign_request.signed': (p) => sentence('A signer signed', { name: str(asRecord(p.object).name) }),
+  'sign_request.declined': (p) => sentence('A signer declined to sign', { name: str(asRecord(p.object).name) }),
+  // Ticket #1439: the record update after completion is written as the sender, so this entry is where a reader learns who signed and when.
+  'sign_request.completed': (p) => {
+    const names = Array.isArray(p.signers) ? p.signers.map((x) => str(asRecord(x).name)).filter((n): n is string => !!n) : [];
+    const at = str(p.completed_at);
+    const when = at ? `${at.slice(0, 16).replace('T', ' ')} UTC` : null;
+    const detail = [names.length ? `signed by ${names.join(', ')}` : null, when ? `completed ${when}` : null].filter(Boolean).join(' · ');
+    return sentence('Everyone signed', { name: str(asRecord(p.object).name), detail: detail || null });
+  },
+  'sign_request.sealed': (p) => sentence('Sealed the signed copy of', { name: str(asRecord(p.object).name) }),
+  'sign_request.seal_failed': (p) => sentence('Could not build the signed copy of', { name: str(asRecord(p.object).name) }),
+  'sign_request.reminded': (p) => sentence('Reminded the signers of', { name: str(asRecord(p.object).name) }),
+  'sign_request.link_reissued': (p) => sentence('Issued a new signing link for', { name: str(asRecord(p.object).name) }),
+  'sign_request.locked': (p) => sentence('A signing link was locked after five wrong codes on', { name: str(asRecord(p.object).name) }),
+  'sign_request.revoked': (p) => sentence('Withdrew the signature request', { name: str(asRecord(p.object).name) }),
+  'sign_request.voided': (p) => sentence('Voided the signature request (its terms changed)', { name: str(asRecord(p.object).name) }),
+  'sign_request.expired': (p) => sentence('The signature request expired', { name: str(asRecord(p.object).name) }),
+  'sign_request.erased': (p) => sentence("Erased a signer's personal data from", { name: str(asRecord(p.object).name) }),
   // Ticket #1370 - the cutover switch: which way, and for which Linear team (the object's id is the team key).
   'linear_ownership.changed': (p) =>
     sentence(p.to === 'storyos' ? 'Handed ownership to StoryOS for the Linear team' : 'Gave ownership back to Linear for the Linear team', { name: str(asRecord(p.object).id) }),

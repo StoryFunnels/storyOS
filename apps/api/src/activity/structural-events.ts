@@ -259,3 +259,51 @@ export const recordTeamGrantSet = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'
 export const recordTeamGrantRemoved = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'team.grant_removed' });
 export const recordExceptionSet = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'access.exception_set' });
 export const recordExceptionRemoved = (db: Db | Tx, e: Omit<AccessAuditEvent, 'type'>) => writeAccessEvent(db, { ...e, type: 'access.exception_removed' });
+
+/**
+ * Ticket #1439 - a sign request changed state. Same table and query as the events above (actor = the member and `source` as the call
+ * came, for what a member did; null actor and null source for what a signer or the clock did, recorded as absence, never as a person),
+ * typed `sign_request.<action>`, deliberately NOT record-scoped (`record_id` null): the record id is in the payload, so the record's
+ * own activity timeline keeps the vocabulary it has and the web has nothing new to render there.
+ *
+ * The payload names the request, the record, the signer by id and name and the move (`from` -> `to`). It NEVER carries a link, a
+ * code, a signature, an IP address or a user agent: those live on the sign request's own rows and in the sealed PDF.
+ */
+export const SIGN_REQUEST_ACTIONS = ['created', 'sent', 'opened', 'verified', 'signed', 'declined', 'completed', 'sealed', 'seal_failed', 'reminded', 'link_reissued', 'locked', 'revoked', 'voided', 'expired', 'erased'] as const;
+export type SignRequestAction = (typeof SIGN_REQUEST_ACTIONS)[number];
+export const SIGN_REQUEST_EVENT_TYPES: string[] = SIGN_REQUEST_ACTIONS.map((a) => `sign_request.${a}`);
+
+export async function recordSignRequestEvent(
+  db: Db | Tx,
+  event: {
+    workspaceId: string;
+    action: SignRequestAction;
+    id: string;
+    title: string;
+    recordId: string;
+    signer?: { id: string; name: string } | null;
+    from?: string | null;
+    to?: string | null;
+    /** A signer's or the system's own step: never attribute it to whoever's request context is ambient. */
+    system?: boolean;
+    extra?: Record<string, unknown>;
+  },
+): Promise<void> {
+  const actor = event.system ? null : currentActor();
+  await db.insert(activityEvents).values({
+    workspaceId: event.workspaceId,
+    recordId: null,
+    actorId: actor?.userId ?? null,
+    type: `sign_request.${event.action}`,
+    payload: {
+      object: { kind: 'sign_request', id: event.id, name: event.title },
+      record_id: event.recordId,
+      ...(event.signer ? { signer: event.signer } : {}),
+      ...(event.from !== undefined || event.to !== undefined ? { from: event.from ?? null, to: event.to ?? null } : {}),
+      ...(event.extra ?? {}),
+    },
+    source: actor?.source ?? null,
+    agentId: actor?.agentId ?? null,
+    agentName: actor?.agentName ?? null,
+  });
+}
