@@ -4,6 +4,8 @@ import { Throttle } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createZodDto } from 'nestjs-zod';
 import { signDeclineSchema, signSubmitSchema, signVerifyCodeSchema } from '@storyos/schemas';
+import { env } from '../config/env';
+import { signerOrigin } from './signer-origin';
 import { SignSignerService } from './sign-signer.service';
 import type { SignCaller } from './sign-signer.service';
 
@@ -11,7 +13,8 @@ class VerifyDto extends createZodDto(signVerifyCodeSchema) {}
 class SignSubmitDto extends createZodDto(signSubmitSchema) {}
 class DeclineDto extends createZodDto(signDeclineSchema) {}
 
-const caller = (req: FastifyRequest): SignCaller => ({ ip: req.ip ?? null, userAgent: (req.headers['user-agent'] as string | undefined) ?? null });
+/** Ticket #1467: the signer's own address and device when the web server vouches for them (see signer-origin.ts), else the connection's. */
+const caller = (req: FastifyRequest): SignCaller => signerOrigin(req, env().WEB_FORWARD_SECRET);
 
 /**
  * Ticket #1439 - the signer's side: NO AuthGuard, no account. The `:token` (the personal link) is the only credential and by itself
