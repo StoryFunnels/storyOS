@@ -47,6 +47,13 @@ export const REQUEST_STATUS_COLOR: Record<SignRequestStatus, string> = {
 
 /** A request nobody can act on any more. Matches the API's final states. */
 export const FINAL_REQUEST_STATUSES: readonly SignRequestStatus[] = ['signed', 'declined', 'revoked', 'voided', 'expired'];
+/** How often an open record re-reads its signature requests while someone else may still sign. */
+export const SIGN_REFRESH_MS = 5000;
+/** Poll only while a request is out for signature: a draft changes only by its sender's own action (which already invalidates), and a
+ *  finished one (signed, declined, revoked, voided, expired) never changes again. */
+export const awaitsSigners = (requests: readonly Pick<SignRequestView, 'status'>[] | undefined): boolean =>
+  !!requests?.some((r) => r.status === 'sent' || r.status === 'partly_signed');
+
 export const isLive = (r: Pick<SignRequestView, 'status'>) => !FINAL_REQUEST_STATUSES.includes(r.status);
 
 /** What the person can do with a request, decided from its state in one place (the buttons never re-derive this). */
