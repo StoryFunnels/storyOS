@@ -20,4 +20,8 @@ describe('the signer page forwards the browser, not itself (ticket #1467)', () =
     expect(signerForwardHeaders(inc, undefined)).toEqual({});
     expect(signerForwardHeaders(inc, 'short')).toEqual({});
   });
+  it('never forwards a client-supplied X-Signer-* or secret header: only x-forwarded-for / x-real-ip / user-agent are read', () => {
+    const out = signerForwardHeaders(h({ 'x-signer-ip': '6.6.6.6', 'x-signer-user-agent': 'forged', 'x-web-forward-secret': 'forged-secret-123456' }), SECRET);
+    expect(out).toEqual({ 'x-web-forward-secret': SECRET });
+  });
 });
