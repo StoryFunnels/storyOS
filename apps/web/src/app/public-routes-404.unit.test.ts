@@ -14,8 +14,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  */
 
 const NOT_FOUND = new Error('NEXT_NOT_FOUND');
-// The signer page reads the request's headers (ticket #1467); outside a request there are none.
-vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw NOT_FOUND;
