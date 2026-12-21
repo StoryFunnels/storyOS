@@ -12,7 +12,6 @@ const AFTER_CONNECT: Record<string, string> = {
   email: 'Choose this connection in a Send email button or automation action.',
   'custom-api': 'Choose this connection in an HTTP request button or automation action.',
   apify: 'Open the destination database, choose Sources, then add an Apify source.',
-  stripe: 'Set up the Stripe databases from the integrations page, or add a Stripe source to a database. StoryOS only reads from Stripe.',
   openai: 'Tyron uses this key for its answers once it is connected.',
 };
 

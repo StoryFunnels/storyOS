@@ -301,6 +301,7 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/integrations/page.tsx": { link: 4 }, // ticket #1285: the Add-row Connect is the link itself (was a Button inside a Link)
   "app/w/[ws]/settings/integrations/shopify/page.tsx": { button: 6, field: 1, choice: 1 }, // ticket #1348: the Space picker is a MenuSelect
   "app/w/[ws]/settings/integrations/slack/page.tsx": { button: 1, link: 1, field: 3, choice: 1 },
+  "app/w/[ws]/settings/integrations/stripe/page.tsx": { choice: 5, field: 3, button: 3, link: 1 }, // ticket #1470: the guided setup (objects, customer mode, database/field/space pickers, schedule)
   "app/w/[ws]/settings/integrations/youtube/page.tsx": { button: 4, field: 1, choice: 1 }, // ticket #1348: the Space picker is a MenuSelect
   "app/w/[ws]/settings/members/page.tsx": { link: 1, button: 13, field: 4, choice: 2, disclosure: 1, menuitem: 3, confirm: 3 },
   "app/w/[ws]/settings/notifications/page.tsx": { link: 3, switch: 1 },
@@ -320,6 +321,7 @@ const PINS: Record<string, Counts> = {
   "components/governance/agent-actions.tsx": { button: 2 },
   "components/governance/default-agent-model.tsx": { choice: 1 },
   "components/quill/not-found-view.tsx": { link: 2 },
+  "components/recurrence-picker.tsx": { choice: 4 }, // ticket #1470: the schedule picker the Stripe setup draws, all MenuSelect (no native select or time input in Settings, ticket #1191)
   "components/runners/pairing-blocks.tsx": { button: 1, link: 1 },
   "components/runners/pairing-card.tsx": { button: 3, choice: 1 },
   "components/runners/runner-row.tsx": { button: 1, disclosure: 1 },
