@@ -83,18 +83,27 @@ describe('stripeProvider.healthCheck / resolveScopes', () => {
   });
 
   it('a live key is labelled live; the dashboard display name is the fallback for the account name', async () => {
-    const { fetcher } = fakeFetcher(() => ({ json: { settings: { dashboard: { display_name: 'Pinewood Live' } } } }));
+    const { fetcher } = fakeFetcher(() => ({ json: { id: 'acct_9', settings: { dashboard: { display_name: 'Pinewood Live' } } } }));
     const auth = { api_key: 'rk_li' + 've_51Nabcdefgh123456' };
     await stripeProvider.healthCheck(auth, fetcher);
-    expect(await stripeProvider.resolveScopes!(auth, fetcher)).toEqual(['mode:live', 'account:Pinewood Live']);
+    expect(await stripeProvider.resolveScopes!(auth, fetcher)).toEqual(['mode:live', 'account:Pinewood Live', 'account_id:acct_9']);
   });
 
-  it('a key that may not read the account object is still valid: one customers read proves it; no account name', async () => {
-    const { fetcher, calls } = fakeFetcher((url) => (url.includes('/account') ? { status: 403, json: { error: { message: 'no' } } } : { json: { data: [], has_more: false } }));
+  it('a key that may not read the account object is REFUSED with the plain sentence, with no fallback read (ticket #1475)', async () => {
+    const { fetcher, calls } = fakeFetcher((url) => (url.includes('/account') ? { status: 403, json: { error: { message: `no ${KEY}` } } } : { json: { data: [], has_more: false } }));
     const auth = { api_key: KEY };
-    await stripeProvider.healthCheck(auth, fetcher);
-    expect(calls.map((c) => c.url)).toEqual(['https://api.stripe.com/v1/account', 'https://api.stripe.com/v1/customers?limit=1']);
-    expect(await stripeProvider.resolveScopes!(auth, fetcher)).toEqual(['mode:test']);
+    for (const check of [() => stripeProvider.healthCheck(auth, fetcher), () => stripeProvider.resolveScopes!(auth, fetcher)]) {
+      const e = await check().catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(UnprocessableEntityException);
+      expect((e as Error).message).toBe('Give this key Read access to Account in Stripe, so StoryOS can confirm which account it belongs to.');
+    }
+    // the account was asked for and nothing else: a key that works for customers is not enough any more
+    expect(calls.map((c) => c.url)).toEqual(['https://api.stripe.com/v1/account', 'https://api.stripe.com/v1/account']);
+  });
+
+  it('an account answer with no usable id is refused too: "could not tell" is never accepted', async () => {
+    const { fetcher } = fakeFetcher(() => ({ json: { business_profile: { name: 'No Id Ltd' } } }));
+    await expect(stripeProvider.healthCheck({ api_key: KEY }, fetcher)).rejects.toThrow(/cannot confirm it/);
   });
 
   it('a rejected key is a 422 that says what to do — and the key Stripe echoed back is not in it', async () => {
