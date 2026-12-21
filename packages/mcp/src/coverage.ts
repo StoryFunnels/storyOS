@@ -289,6 +289,13 @@ export const EXCLUDED: CoverageRule[] = [
       'HUMAN-ONLY BY DESIGN (ticket #1390). This switch makes StoryOS write status changes to the issues of a team on the admin\'s own Linear account, under the stored Linear key. An agent able to turn it on could start changing a live Linear workspace on its own initiative, and could retry dead letters by toggling it. `get_linear_ownership` reads whether it is on and the outbox counts.',
   },
   {
+    // Ticket #1470. Must sit BEFORE the generic /integrations rule below: that rule's reason is about storing credentials, and this route
+    // stores none (the Stripe key lives on a connection, created through the connections surface, which is its own decision).
+    match: /^POST \/api\/v1\/workspaces\/\{ws\}\/integrations\/stripe\/setup$/,
+    reason:
+      'A COMPOSITE CONVENIENCE over primitives that already have tools (ticket #1470). The guided setup creates seven databases, their fields, seven relations and seven sources in one call, for the web UI\'s one-click flow. An agent reaches the same result with create_database, add_field, create_relation and create_source (provider_source `stripe.<object>`), then sync_source. It is not credential handling: the restricted Stripe key is entered on the connections surface, which stays a human decision. The tool description budget has no room for a seven-database composite, and a second, hand-written route to the same schema would drift from the real tools.',
+  },
+  {
     // #1377 narrowed it (the shape #491 gave /connections): the Slack channel SUBSCRIPTIONS list is not a credential, it says which space or
     // database posts to which channel, and it is the tool list_slack_subscriptions. Its writes have their own rule above.
     match: /\/api\/v1\/workspaces\/\{ws\}\/integrations(\/(?!slack\/subscriptions(\/|$))|$)/,

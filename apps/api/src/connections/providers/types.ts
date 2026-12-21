@@ -8,7 +8,13 @@ import type { ConnectionAuthKind, ProviderTier } from '@storyos/schemas';
 export type ConnectionFetcher = (
   url: string,
   init: { method?: string; headers?: Record<string, string>; body?: string },
-) => Promise<{ status: number; json: () => Promise<unknown>; text: () => Promise<string> }>;
+) => Promise<{
+  status: number;
+  json: () => Promise<unknown>;
+  text: () => Promise<string>;
+  /** Ticket #1470 — present on a real `fetch` Response (and a test double that cares); lets a caller honour `Retry-After`. Optional so every existing fake stays valid. */
+  headers?: { get(name: string): string | null };
+}>;
 
 export const defaultConnectionFetcher: ConnectionFetcher = (url, init) =>
   fetch(url, { method: init.method ?? 'GET', headers: init.headers, body: init.body }) as unknown as ReturnType<ConnectionFetcher>;

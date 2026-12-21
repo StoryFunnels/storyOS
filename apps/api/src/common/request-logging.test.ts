@@ -127,3 +127,43 @@ describe('request log header redaction (ticket #1467)', () => {
     expect(line).toContain('KEEPTRACE');
   });
 });
+
+describe('request log scrubs Stripe keys from log MESSAGES (ticket #1470)', () => {
+  const KEY = 'rk_li' + 've_51NabcdEFGH1234567890zzzz';
+
+  async function linesFrom(options: Paths, log: (logger: ReturnType<typeof pinoHttp>['logger']) => void): Promise<string> {
+    const lines: string[] = [];
+    const sink = new Writable({
+      write(chunk, _enc, cb) {
+        lines.push(String(chunk));
+        cb();
+      },
+    });
+    const middleware = pinoHttp({ ...options, level: 'info' }, sink);
+    log(middleware.logger);
+    await new Promise((resolve) => setImmediate(resolve));
+    return lines.join('');
+  }
+
+  it('a key quoted in a plain message, an Error, a nested object and a template string never reaches the output', async () => {
+    const out = await linesFrom(requestLogRedaction, (logger) => {
+      logger.warn(`source s1 tick failed: Error: Invalid API Key provided: ${KEY}`);
+      logger.error(new Error(`Stripe said no to ${KEY}`));
+      logger.info({ provider_response: { error: { message: `The key '${KEY}' lacks permission` } }, list: [KEY] }, 'stripe call');
+      logger.warn('whsec_AbCdEf123456 and sk_test_ABCDEFGH12345678 too');
+    });
+    expect(out).not.toContain(KEY);
+    expect(out).not.toContain('51NabcdEFGH1234567890zzzz');
+    expect(out).not.toContain('whsec_AbCdEf123456');
+    expect(out).not.toContain('sk_test_ABCDEFGH12345678');
+    expect(out).toContain('[redacted stripe key]'); // and it is still a log line about the same event
+    expect(out).toContain('source s1 tick failed');
+  });
+
+  it('MUTATION: without the hook the same call leaks, so the test above is not vacuous', async () => {
+    const out = await linesFrom({ ...requestLogRedaction, hooks: {} } as Paths, (logger) => {
+      logger.warn(`source s1 tick failed: Invalid API Key provided: ${KEY}`);
+    });
+    expect(out).toContain(KEY);
+  });
+});

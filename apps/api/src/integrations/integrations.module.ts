@@ -35,6 +35,9 @@ import { SlackEventsController } from './slack-events.controller';
 import { SlackEventsService } from './slack-events.service';
 import { SlackApiClient, SLACK_INSTALLATION_PROVIDER, WorkspaceSettingsInstallationProvider } from './slack-installations';
 import { SlackUnfurlService } from './slack-unfurl.service';
+import { StripeIntegrationsController } from './stripe-integrations.controller';
+import { StripeLinksService } from './stripe-links.service';
+import { StripeSetupService } from './stripe-setup.service';
 import { ShopifyCatalogueService } from './shopify-catalogue.service';
 import { ShopifyCatalogueSubscriber } from './shopify-catalogue.subscriber';
 import { LinearDuplicateStateSubscriber } from './linear-duplicate-state';
@@ -67,6 +70,7 @@ import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.s
     SlackIntegrationsController,
     SlackEventsController,
     ShopifyIntegrationsController,
+    StripeIntegrationsController,
     ShopifyWebhookController,
   ],
   providers: [
@@ -87,6 +91,8 @@ import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.s
     SettingsSecretsBackfillSubscriber,
     ShopifyCatalogueService,
     ShopifyCatalogueSubscriber,
+    StripeSetupService,
+    StripeLinksService,
     LinearDuplicateStateSubscriber,
   ],
   exports: [

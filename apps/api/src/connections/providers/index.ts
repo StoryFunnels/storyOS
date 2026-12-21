@@ -8,6 +8,7 @@ import { openaiProvider } from './openai';
 import { resendProvider } from './resend';
 import { shopifyProvider } from './shopify';
 import { smtpProvider } from './smtp';
+import { stripeProvider } from './stripe';
 import { xProvider } from './x';
 import { youtubeProvider } from './youtube';
 import type { ProviderDescriptor } from './types';
@@ -28,6 +29,8 @@ export { httpProvider, httpBaseUrlProblem, urlWithinBase } from './http';
 export type { HttpConnectionAuth } from './http';
 export { shopifyProvider, normalizeShopDomain, shopifyGraphql, shopifyGraphqlUrl, shopifyAuthHeaders, SHOPIFY_API_VERSION } from './shopify';
 export type { ShopifyAuth } from './shopify';
+export { stripeProvider, parseStripeKey, stripeGet, StripeApiError, STRIPE_API_VERSION } from './stripe';
+export type { StripeAuth, StripeMode } from './stripe';
 export { openaiProvider } from './openai';
 export type { OpenAiConnectionAuth } from './openai';
 export { linkedinProvider } from './linkedin';
@@ -53,6 +56,7 @@ export const PROVIDER_REGISTRY: ReadonlyMap<string, ProviderDescriptor> = new Ma
     smtpProvider,
     httpProvider,
     shopifyProvider,
+    stripeProvider,
     openaiProvider,
     linkedinProvider,
     metaProvider,

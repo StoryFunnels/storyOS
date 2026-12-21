@@ -4,6 +4,7 @@ import { metaEngagementProvider } from './meta_engagement';
 import { xEngagementProvider } from './x_engagement';
 import { linkedinEngagementProvider } from './linkedin_engagement';
 import { shopifyCollectionsProvider, shopifyProductsProvider, shopifyVariantsProvider } from './shopify';
+import { STRIPE_PROVIDERS } from './stripe';
 import type { SourceProviderDescriptor } from './types';
 
 export * from './types';
@@ -42,5 +43,6 @@ export const SOURCE_PROVIDER_REGISTRY: ReadonlyMap<string, SourceProviderDescrip
     shopifyProductsProvider,
     shopifyVariantsProvider,
     shopifyCollectionsProvider,
+    ...STRIPE_PROVIDERS,
   ].map((p) => [p.id, p]),
 );

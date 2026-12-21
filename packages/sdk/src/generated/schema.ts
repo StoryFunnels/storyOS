@@ -3098,6 +3098,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/integrations/stripe/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set up Stripe — databases, relations and scheduled sources in one call (read-only, never writes to Stripe) */
+        post: operations["StripeIntegrationsController_setupStripe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers/shopify/webhook/{connectionId}": {
         parameters: {
             query?: never;
@@ -7853,6 +7870,37 @@ export interface components {
             /** Format: uuid */
             connection_id: string;
             name_prefix?: string;
+        };
+        StripeSetupDto: {
+            /** Format: uuid */
+            space_id: string;
+            /** Format: uuid */
+            connection_id: string;
+            objects?: ("customers" | "products" | "prices" | "subscriptions" | "invoices" | "payments" | "refunds")[];
+            name_prefix?: string;
+            recurrence?: {
+                /** @enum {string} */
+                kind: "hourly";
+                minute: number;
+            } | {
+                /** @enum {string} */
+                kind: "daily";
+                hour: number;
+                minute: number;
+            } | {
+                /** @enum {string} */
+                kind: "weekly";
+                weekday: number;
+                hour: number;
+                minute: number;
+            };
+            match_customers?: {
+                /** Format: uuid */
+                database_id: string;
+                /** Format: uuid */
+                email_field_id: string;
+            };
+            display_currency?: string;
         };
         PutDocumentDto: {
             content: unknown;
@@ -14194,6 +14242,27 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ShopifyCatalogueDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    StripeIntegrationsController_setupStripe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StripeSetupDto"];
             };
         };
         responses: {
