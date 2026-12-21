@@ -324,6 +324,13 @@ export const envSchema = z.object({
    */
   BLOCKED_CIDRS: z.string().optional().default(''),
   /**
+   * Ticket #1467 - shared secret between the web server and this API. The signer page is rendered server-side, so the web server
+   * forwards the signer's own IP and user agent (`X-Signer-IP`, `X-Signer-User-Agent`) and proves it is the web server by sending
+   * this value in `X-Web-Forward-Secret`. Only then does the signer audit trail record those values; with it unset (the default)
+   * the forwarded headers are ignored and the trail records the connection's own address. Set the SAME value on the web server.
+   */
+  WEB_FORWARD_SECRET: z.string().min(16).optional(),
+  /**
    * MN-263 — self-host escape hatch: comma-separated CIDRs allowed to bypass
    * net-guard's private-address refusal, but ONLY on the http_request
    * automation action's send path (net-guard.ts's assertPublicHost takes this

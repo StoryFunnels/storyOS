@@ -168,6 +168,7 @@ const EXEMPT: Record<string, string> = {
   's/[token]': 'public share: own not-found, no shell',
   'v/[token]': 'public view: own not-found, no shell',
   'packs/[slug]': 'public pack landing: own not-found, no shell',
+  'sign/[token]': 'ticket #1440 public signer page: own not-found, no shell; a dead, revoked, expired or wrong link is one identical 404 by design',
   'r/[rec]': 'ticket #1394 emailed/Slack record door: one "could not open this record" message for gone, hidden and malformed alike, never the 404 page (that would tell a stranger a record is absent rather than hidden); a failed load keeps the retry',
 };
 const GONE_STRING = /(Item|Document|View|Agent|Pack) not found|There is no integration called|Nothing here you can access|does not exist, or is not shared/;

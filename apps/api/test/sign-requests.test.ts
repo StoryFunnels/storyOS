@@ -22,6 +22,12 @@ import { getStorage } from '../src/attachments/storage';
 import { sha256Hex } from '../src/sign-requests/sign-terms';
 import { mintSignerSession, mintSignerToken, parseSignerToken } from '../src/sign-requests/sign-token';
 
+/** Ticket #1467: set before anything reads env() (the config is cached on first read). */
+const WEB_SECRET = vi.hoisted(() => {
+  process.env.WEB_FORWARD_SECRET = 'test-web-forward-secret-0123456789';
+  return 'test-web-forward-secret-0123456789';
+});
+
 /**
  * Ticket #1439 - sign requests, end to end against a real Postgres, a STUB of the PDF sidecar (which answers real PDFs so the sealed
  * file can be opened and counted) and a capturing mail driver (the codes and links are read out of the mail the signer would get).
@@ -1093,5 +1099,80 @@ describe('the completion entry names who signed and when', () => {
     const upd = (await db.select().from(activityEvents).where(and(eq(activityEvents.workspaceId, wsId), eq(activityEvents.recordId, f.recId)))).filter((e) => e.type === 'record.updated' && e.source === 'automation');
     expect(upd.length).toBeGreaterThan(0);
     expect(upd.every((e) => e.actorId === member.id)).toBe(true);
+  });
+});
+
+describe('the signer audit trail records the signer, not the web server (ticket #1467)', () => {
+  const SIGNER_IP = '198.51.100.23';
+  const SIGNER_UA = 'Mozilla/5.0 (Macintosh) SignerBrowser/9.1';
+  const forwarded = (over: Record<string, string> = {}): Record<string, string> => ({ 'x-signer-ip': SIGNER_IP, 'x-signer-user-agent': SIGNER_UA, 'x-web-forward-secret': WEB_SECRET, ...over });
+
+  /** The whole journey with `h` on every signer call: open, code, verify, sign. Returns the request id. */
+  async function journey(h: Record<string, string>): Promise<{ id: string; email: string }> {
+    const f = await fixture();
+    const email = uniq();
+    const res = await create(member.token, f, { signers: [{ name: 'Anna Berg', email }] });
+    const token = tokenFromMail(email);
+    expect((await api(null, 'GET', `/public/sign/${token}`, undefined, h)).statusCode).toBe(200);
+    expect((await api(null, 'POST', `/public/sign/${token}/code`, undefined, h)).statusCode).toBe(200);
+    const verify = await api(null, 'POST', `/public/sign/${token}/verify`, { code: lastCode(email) }, h);
+    expect(verify.statusCode, verify.body).toBe(200);
+    const signed = await api(null, 'POST', `/public/sign/${token}/sign`, { signature: { kind: 'typed', text: 'Anna Berg' }, agree: true }, { ...h, 'x-sign-session': verify.json().session });
+    expect(signed.statusCode, signed.body).toBe(200);
+    await svc.drain();
+    return { id: res.json().id as string, email };
+  }
+  const eventsOf = async (id: string) => (await db.select().from(signRequestEvents).where(eq(signRequestEvents.requestId, id))).filter((e) => e.signerId);
+
+  it('from the web server (right secret): opened, code_sent, verified and signed, the signer row and the sealed PDF audit page all show the signer', async () => {
+    rendered = [];
+    const { id } = await journey(forwarded());
+    const evs = await eventsOf(id);
+    for (const type of ['opened', 'code_sent', 'verified', 'signed']) {
+      const e = evs.find((x) => x.type === type);
+      expect(e, type).toBeTruthy();
+      expect({ type, ip: e!.ip, ua: e!.userAgent }).toEqual({ type, ip: SIGNER_IP, ua: SIGNER_UA });
+    }
+    const [signer] = await signersOf(id);
+    expect(signer).toMatchObject({ ip: SIGNER_IP, userAgent: SIGNER_UA });
+    expect(rendered.at(-1)).toContain(SIGNER_IP);
+    expect(rendered.at(-1)).toContain('SignerBrowser/9.1');
+    expect(JSON.stringify(evs)).not.toMatch(/203\.0\./);
+  });
+
+  it('the declined event carries the signer too', async () => {
+    const f = await fixture();
+    const email = uniq();
+    const res = await create(member.token, f, { signers: [{ name: 'Anna Berg', email }] });
+    const { token, session } = await verifyAs(email);
+    const dec = await api(null, 'POST', `/public/sign/${token}/decline`, { note: 'no' }, { ...forwarded(), 'x-sign-session': session });
+    expect(dec.statusCode, dec.body).toBe(200);
+    const e = (await eventsOf(res.json().id)).find((x) => x.type === 'declined')!;
+    expect({ ip: e.ip, ua: e.userAgent }).toEqual({ ip: SIGNER_IP, ua: SIGNER_UA });
+  });
+
+  it.each([
+    ['no secret at all', (): Record<string, string> => { const { 'x-web-forward-secret': _s, ...rest } = forwarded(); return rest; }],
+    ['a wrong secret', () => forwarded({ 'x-web-forward-secret': 'not-the-secret-not-the-secret-xx' })],
+    ['an empty secret', () => forwarded({ 'x-web-forward-secret': '' })],
+  ])('from anywhere else (%s) the forwarded headers are IGNORED: the connection is what is recorded', async (_name, make) => {
+    const { id } = await journey(make());
+    const evs = await eventsOf(id);
+    expect(evs.length).toBeGreaterThanOrEqual(4);
+    for (const e of evs.filter((x) => ['opened', 'code_sent', 'verified', 'signed'].includes(x.type))) {
+      expect(e.ip, e.type).toMatch(/^203\.0\./);
+      expect(e.userAgent ?? '', e.type).not.toContain('SignerBrowser');
+    }
+    expect(JSON.stringify(await signersOf(id))).not.toContain(SIGNER_IP);
+  });
+
+  it('garbage in a trusted request falls back to the connection and never fails the call', async () => {
+    const { id } = await journey(forwarded({ 'x-signer-ip': 'not an ip; drop table', 'x-signer-user-agent': 'bad\u0001agent' }));
+    const evs = (await eventsOf(id)).filter((x) => ['opened', 'verified', 'signed'].includes(x.type));
+    expect(evs).toHaveLength(3);
+    for (const e of evs) {
+      expect(e.ip).toMatch(/^203\.0\./);
+      expect(e.userAgent ?? '').not.toContain('bad');
+    }
   });
 });
