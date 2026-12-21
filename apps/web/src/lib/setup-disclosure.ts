@@ -39,6 +39,7 @@ export const OWN_SETUP_PAGES: ReadonlySet<string> = new Set([
   'youtube',
   'google-calendar',
   'shopify',
+  'stripe',
   'meta',
   'x',
   'linkedin',
