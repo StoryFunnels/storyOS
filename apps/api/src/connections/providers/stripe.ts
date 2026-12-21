@@ -90,7 +90,18 @@ export class StripeApiError extends Error {
     super(message);
     this.name = 'StripeApiError';
   }
+
+  /**
+   * Ticket #1470 (product ruling): a 401 or 403 means a person has to fix the key, so the source engine puts the source into its
+   * error status (read by duck type: the engine knows nothing about Stripe). Rate limits, 5xx and network errors do not: they retry.
+   */
+  get needsReconnect(): boolean {
+    return this.kind === 'auth' || this.kind === 'permission';
+  }
 }
+
+/** The plain sentence both a 401 and a 403 start with; the specific advice follows it. */
+export const STRIPE_KEY_REJECTED = 'Stripe rejected the key: it was revoked or lacks read access.';
 
 /** Mutable seam for tests: backoff must not make a unit test sleep for seconds. */
 export const stripeRuntime: { sleep(ms: number): Promise<void>; maxAttempts: number } = {
@@ -199,7 +210,7 @@ export async function stripeGet<T = Record<string, unknown>>(
     }
     if (res.status === 401) {
       throw new StripeApiError(
-        'Stripe rejected the API key: it is invalid, expired or has been revoked. Create a new restricted key in the Stripe dashboard (Developers → API keys) and reconnect Stripe.',
+        `${STRIPE_KEY_REJECTED} Create a new restricted key in the Stripe dashboard (Developers → API keys) and reconnect Stripe.`,
         'auth',
         401,
         code,
@@ -207,7 +218,7 @@ export async function stripeGet<T = Record<string, unknown>>(
     }
     if (res.status === 403) {
       throw new StripeApiError(
-        `This Stripe key is not allowed to read ${resourceOf(path)}. In the Stripe dashboard edit the restricted key and set ${resourceOf(path)} to Read.` +
+        `${STRIPE_KEY_REJECTED} This Stripe key is not allowed to read ${resourceOf(path)}. In the Stripe dashboard edit the restricted key and set ${resourceOf(path)} to Read.` +
           (message ? ` (Stripe said: ${message})` : ''),
         'permission',
         403,

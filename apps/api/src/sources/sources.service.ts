@@ -640,7 +640,7 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
     const defs = await this.recordsService.fieldDefs(source.targetDatabaseId);
     const apiNameByFieldId = new Map(defs.map((d) => [d.id, d.api_name]));
     const fieldMapping = source.fieldMapping as SourceFieldMapping;
-    const stats = { fetched: 0, created: 0, updated: 0 };
+    const stats: { fetched: number; created: number; updated: number; unchanged?: number } = { fetched: 0, created: 0, updated: 0 };
     const actorId = source.createdBy ?? 'source-sync';
     const matchExisting = parseMatchExistingLoose((source.config as Record<string, unknown>)[MATCH_EXISTING_CONFIG_KEY]);
     const matchStats = { matched: 0, ambiguous: 0, unmatched: 0 };
@@ -674,12 +674,14 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
       // Ticket #1470 — `more`: the provider stopped at its per-run page budget with work left. Keep the cursor, and clear `lastSyncAt`
       // so the NEXT 60 s scheduler pass picks the source up again instead of waiting for its next daily/hourly slot (a large first
       // backfill finishes in one sitting). The run is still 'ok': everything it fetched is stored.
+      // A successful run also clears an error status the engine set earlier (a rejected key that has since been fixed).
       await this.db
         .update(sources)
-        .set({ lastSyncAt: result.more ? null : new Date(), cursor: result.cursor })
+        .set({ lastSyncAt: result.more ? null : new Date(), cursor: result.cursor, ...(source.status === 'error' ? { status: 'active' } : {}) })
         .where(eq(sources.id, source.id));
       let providerStats: Record<string, unknown> | undefined = result.stats;
       if (matchExisting) providerStats = { ...providerStats, match_existing: matchStats };
+      if (stats.unchanged) providerStats = { ...providerStats, unchanged: stats.unchanged };
       const hook = this.postRunHooks.find((h) => source.providerSource.startsWith(h.prefix));
       if (hook) {
         try {
@@ -698,7 +700,26 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
       if (error instanceof SourceSyncError && error.cursor) {
         await this.db.update(sources).set({ cursor: error.cursor }).where(eq(sources.id, source.id));
       }
+      // Ticket #1470 — an error that only a person can fix (Stripe: 401 / 403) puts the source in its error status, like a deleted
+      // connection does, and tells its creator. A transient one (429, 5xx, network) leaves it active to retry on schedule.
+      if ((error as { needsReconnect?: boolean }).needsReconnect === true) await this.flagNeedsAttention(source, message);
       return this.finishRun(source, startedAt, 'error', message, stats);
+    }
+  }
+
+  private async flagNeedsAttention(source: SourceRow, message: string) {
+    await this.db.update(sources).set({ status: 'error' }).where(eq(sources.id, source.id));
+    if (source.createdBy) {
+      await this.notifications
+        .notify({
+          workspaceId: source.workspaceId,
+          actorId: source.createdBy,
+          type: 'connection_error',
+          recipients: [source.createdBy],
+          snippet: `Source "${source.name}" stopped: ${message.slice(0, 120)}`,
+          allowSelf: true,
+        })
+        .catch(() => undefined);
     }
   }
 
@@ -873,7 +894,7 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
     apiNameByFieldId: Map<string, string>,
     actorId: string,
     items: Array<Record<string, unknown>>,
-    stats: { created: number; updated: number },
+    stats: { created: number; updated: number; unchanged?: number },
     matchExisting?: MatchExisting,
     matchStats?: { matched: number; ambiguous: number; unmatched: number },
   ): Promise<void> {
@@ -900,7 +921,7 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
       sql`, `,
     );
     const existingRows = await this.db
-      .select({ id: records.id, extVal: sql<string | null>`(${records.values}->>${externalKeyFieldId})` })
+      .select({ id: records.id, updatedAt: records.updatedAt, extVal: sql<string | null>`(${records.values}->>${externalKeyFieldId})` })
       .from(records)
       .where(
         and(
@@ -909,6 +930,7 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
           sql`(${records.values}->>${externalKeyFieldId}) IN (${externalValuesList})`,
         ),
       );
+    const updatedAtById = new Map(existingRows.map((r) => [r.id, r.updatedAt.getTime()]));
     const existingByExtVal = new Map(existingRows.filter((r) => r.extVal !== null).map((r) => [r.extVal as string, r.id]));
 
     // Ticket #1470 — match_existing. For an item the external key does not know yet, look for an EXISTING record whose `field_id` equals
@@ -986,8 +1008,14 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
       }
       // #481 — an external-source sync run, never a person typing.
       if (existingId) {
-        await this.recordsService.update(workspaceId, targetDatabaseId, existingId, input, actorId, 1, 'automation');
-        stats.updated += 1;
+        const after = await this.recordsService.update(workspaceId, targetDatabaseId, existingId, input, actorId, 1, 'automation');
+        // Ticket #1470 follow-up — `records.update` writes nothing and keeps `updated_at` when no value differs (it compares each
+        // field with what is stored). Read that: a row the source re-sent unchanged (an overlap window re-reads rows on purpose) is
+        // UNCHANGED, not "updated", so run history does not overstate. An adopted record (match_existing) is not in the map: it was
+        // never "updated" by an earlier run, and is counted as updated.
+        const before = updatedAtById.get(existingId);
+        if (before !== undefined && new Date(after.updated_at).getTime() === before) stats.unchanged = (stats.unchanged ?? 0) + 1;
+        else stats.updated += 1;
       } else {
         const created = await this.recordsService.create(workspaceId, targetDatabaseId, input, actorId, 1, 'automation');
         existingByExtVal.set(extVal, created.id);
