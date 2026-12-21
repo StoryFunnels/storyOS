@@ -7,6 +7,10 @@ What changed in StoryOS, week by week, newest first. Each line links to the docs
 the change, and each docs change that documents a shipped change adds its line here. The date is the
 day the change reached the product.
 
+## Week of 21 December 2026
+
+- **21 Dec** — **Sign requests** in the app: from a record's ⋯ menu choose **Request signatures…**, name the signers, and they get a link and an emailed code, sign in their browser, and everyone gets a sealed PDF. [Ask someone to sign](/guides/sign-requests/)
+
 ## Week of 14 December 2026
 
 - **18 Dec** — A connected AI can ask people to sign a record, remind them, revoke the request and read who has signed, but it can never sign for anyone. [Sign requests](/concepts/sign-requests/#asking-for-a-signature-from-an-ai) · [MCP tools](/mcp/tools/)
