@@ -36,6 +36,7 @@ interface SerializedReq {
   url?: string;
   query?: unknown;
   params?: unknown;
+  headers?: unknown;
   [key: string]: unknown;
 }
 
@@ -44,8 +45,31 @@ function redactValues(obj: unknown): unknown {
   return Object.fromEntries(Object.keys(obj).map((k) => [k, REDACTED]));
 }
 
+/**
+ * A header whose NAME says it carries a credential. pino `redact.paths` cannot wildcard a key name, so the explicit paths below
+ * only cover headers somebody remembered; this catches the next one (ticket #1467: `x-web-forward-secret` and `x-sign-session`
+ * were logged verbatim because they were added after the path list was written). `signature` and `hmac` are included because the
+ * webhook receivers read `x-hub-signature-256`, `x-slack-signature`, `stripe-signature`, `x-shopify-hmac-sha256` and the like,
+ * which are replayable within their timestamp window. Names such as user-agent, x-signer-ip, x-forwarded-for stay visible.
+ */
+const SENSITIVE_HEADER_NAME = /secret|token|session|authorization|cookie|key|signature|hmac/i;
+
+function redactHeaders(headers: unknown): unknown {
+  if (!headers || typeof headers !== 'object') return headers;
+  return Object.fromEntries(
+    Object.entries(headers).map(([k, v]) => [k, SENSITIVE_HEADER_NAME.test(k) ? REDACTED : v]),
+  );
+}
+
+/** pino-http `serializers.res`: response headers (set-cookie, any token a handler echoes) go through the same name rule. */
+export function redactResponseSerializer(res: { headers?: unknown; [key: string]: unknown }): typeof res {
+  if (res.headers) res.headers = redactHeaders(res.headers);
+  return res;
+}
+
 /** pino-http `serializers.req`: receives pino's standard serialized request. */
 export function redactRequestSerializer(req: SerializedReq): SerializedReq {
+  if (req.headers) req.headers = redactHeaders(req.headers);
   if (typeof req.url === 'string') req.url = redactUrl(req.url);
   if (req.query) req.query = redactValues(req.query);
   if (req.params && typeof req.params === 'object' && 'token' in req.params) {
@@ -72,9 +96,11 @@ export const requestLogRedaction = {
       'req.headers.cookie',
       'req.headers["x-api-key"]',
       'req.headers["x-hub-signature-256"]',
+      'req.headers["x-web-forward-secret"]',
+      'req.headers["x-sign-session"]',
       'res.headers["set-cookie"]',
     ],
     censor: REDACTED,
   },
-  serializers: { req: redactRequestSerializer },
+  serializers: { req: redactRequestSerializer, res: redactResponseSerializer },
 };

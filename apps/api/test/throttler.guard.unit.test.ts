@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+
+const WEB_SECRET = 'test-web-forward-secret-0123456789';
+// Ticket #1468: only the one setting the signer keying reads; env() is memoised and parses the whole environment.
+vi.mock('../src/config/env', () => ({ env: () => ({ WEB_FORWARD_SECRET: WEB_SECRET }) }));
+
 import { Reflector } from '@nestjs/core';
 import { ApiThrottlerGuard } from '../src/common/throttler.guard';
 import type { TokensService } from '../src/tokens/tokens.service';
@@ -133,5 +138,43 @@ describe('ApiThrottlerGuard.getTracker: a person, not an address (#1043)', () =>
     lookups.length = 0;
     expect(await getTracker(guard, reqWith({ authorization: 'Bearer mn_pat_bogus' }, '9.9.9.9'))).toBe('ip:9.9.9.9');
     expect(lookups).toEqual([]);
+  });
+});
+
+describe('ApiThrottlerGuard.getTracker: /public/sign keys on the signer, not the web server (ticket #1468)', () => {
+  const WEB = '10.0.0.9'; // the web server's own address: every signer's request.ip
+  const sign = (headers: Record<string, string>, url = '/api/v1/public/sign/tok123/verify-code') => ({ headers, ip: WEB, url });
+  const trusted = (ip: string) => ({ 'x-signer-ip': ip, 'x-web-forward-secret': WEB_SECRET });
+
+  it('two signers on different forwarded addresses get different buckets, the same signer the same one', async () => {
+    const { guard } = makeGuard(async () => null);
+    const a = await getTracker(guard, sign(trusted('198.51.100.7')));
+    const b = await getTracker(guard, sign(trusted('203.0.113.9')));
+    expect(a).toBe('ip:198.51.100.7');
+    expect(b).toBe('ip:203.0.113.9');
+    expect(await getTracker(guard, sign(trusted('198.51.100.7'), '/public/sign/other/sign?x=1'))).toBe(a);
+  });
+
+  it('a forged X-Signer-IP without the secret, or with a wrong one, does not change the bucket', async () => {
+    const { guard } = makeGuard(async () => null);
+    expect(await getTracker(guard, sign({ 'x-signer-ip': '198.51.100.7' }))).toBe(`ip:${WEB}`);
+    expect(await getTracker(guard, sign({ 'x-signer-ip': '198.51.100.7', 'x-web-forward-secret': 'wrong-secret-0123456789abcdef' }))).toBe(`ip:${WEB}`);
+  });
+
+  it('a direct call (the browser, no forward headers at all) still keys on request.ip', async () => {
+    const { guard } = makeGuard(async () => null);
+    expect(await getTracker(guard, sign({}))).toBe(`ip:${WEB}`);
+    expect(await getTracker(guard, { headers: {}, ip: '203.0.113.50', url: '/api/v1/public/sign/tok123' })).toBe('ip:203.0.113.50');
+  });
+
+  it('a trusted but garbage address falls back to the connection address', async () => {
+    const { guard } = makeGuard(async () => null);
+    expect(await getTracker(guard, sign(trusted('not-an-ip')))).toBe(`ip:${WEB}`);
+  });
+
+  it('other routes ignore X-Signer-IP even with the secret: only the signer surface honours it', async () => {
+    const { guard } = makeGuard(async () => null);
+    expect(await getTracker(guard, { headers: trusted('198.51.100.7'), ip: WEB, url: '/api/v1/public/forms/abc' })).toBe(`ip:${WEB}`);
+    expect(await getTracker(guard, { headers: trusted('198.51.100.7'), ip: WEB, url: '/api/v1/public/signature-x' })).toBe(`ip:${WEB}`);
   });
 });

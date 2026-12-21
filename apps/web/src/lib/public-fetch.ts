@@ -17,8 +17,9 @@ export class PublicLoadError extends Error {
   }
 }
 
-export async function fetchPublicJson<T>(url: string | URL): Promise<T | null> {
-  const res = await fetch(url, { cache: 'no-store', credentials: 'omit' });
+/** `headers` is for a page that must pass the BROWSER's identity through (the signer page: ticket #1467); the others send none. */
+export async function fetchPublicJson<T>(url: string | URL, headers?: Record<string, string>): Promise<T | null> {
+  const res = await fetch(url, { cache: 'no-store', credentials: 'omit', ...(headers ? { headers } : {}) });
   if (NOT_FOUND_STATUSES.has(res.status)) return null;
   if (!res.ok) throw new PublicLoadError(res.status);
   return (await res.json()) as T;

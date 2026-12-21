@@ -15,6 +15,11 @@ import { oauthAccessToken, session } from '../db/schema';
 import { TokensService } from '../tokens/tokens.service';
 import { RunnersService } from '../runners/runners.service';
 import { RUNNER_TOKEN_PREFIX } from '../runners/runner.constants';
+import { env } from '../config/env';
+import { signerOrigin } from '../sign-requests/signer-origin';
+
+/** The anonymous signer surface: `/public/sign/...`, with or without the global API prefix. */
+const PUBLIC_SIGN_PATH = /^(?:\/api\/v1)?\/public\/sign(?:\/|$)/;
 
 const PAT_BEARER_PREFIX = 'Bearer mn_pat_';
 /** better-auth's session cookie, with or without the `__Secure-` prefix it gets over https. */
@@ -104,6 +109,13 @@ export class ApiThrottlerGuard extends ThrottlerGuard {
     // request.ip is Fastify's trustProxy-aware client address. trustProxy is
     // pinned to the single front proxy (Caddy) in main.ts, so a client-supplied
     // X-Forwarded-For can't be spoofed to scatter buckets one layer up.
+    // Ticket #1468 - the signer page's first load is server-side, so on /public/sign request.ip is the web server for EVERY signer
+    // and they would all share one bucket. Key those routes on the signer's forwarded address, through the same trust check the audit
+    // trail uses (ticket #1467): X-Signer-IP counts only with a matching X-Web-Forward-Secret, otherwise it is ignored and the
+    // connection's own address is used, so a forged header cannot pick a bucket.
+    if (PUBLIC_SIGN_PATH.test((request.url ?? '').split('?')[0] ?? '')) {
+      return `ip:${signerOrigin(request, env().WEB_FORWARD_SECRET).ip ?? 'anonymous'}`;
+    }
     return `ip:${request.ip ?? 'anonymous'}`;
   }
 

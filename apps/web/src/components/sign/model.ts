@@ -47,6 +47,16 @@ export const REQUEST_STATUS_COLOR: Record<SignRequestStatus, string> = {
 
 /** A request nobody can act on any more. Matches the API's final states. */
 export const FINAL_REQUEST_STATUSES: readonly SignRequestStatus[] = ['signed', 'declined', 'revoked', 'voided', 'expired'];
+/** How often an open record re-reads its signature requests while someone else may still sign. */
+export const SIGN_REFRESH_MS = 5000;
+/** Poll while someone can still sign (sent, partly signed) AND while the sealed copy is still being built: a request turns `signed` first,
+ *  and `seal_status` runs pending -> sealing -> sealed after it, with the Sealed PDF link keyed on `sealed`. Stopping at `signed` left the
+ *  card stale in that window. Stop on sealed or failed, and for a draft and every other finished state, which never change on their own. */
+export const awaitsSigners = (requests: readonly Pick<SignRequestView, 'status' | 'seal_status'>[] | undefined): boolean =>
+  !!requests?.some(
+    (r) => r.status === 'sent' || r.status === 'partly_signed' || (r.status === 'signed' && (r.seal_status === 'pending' || r.seal_status === 'sealing')),
+  );
+
 export const isLive = (r: Pick<SignRequestView, 'status'>) => !FINAL_REQUEST_STATUSES.includes(r.status);
 
 /** What the person can do with a request, decided from its state in one place (the buttons never re-derive this). */

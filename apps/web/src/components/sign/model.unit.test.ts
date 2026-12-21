@@ -3,7 +3,7 @@ import type { SignSignerView } from '@storyos/schemas';
 import { classify } from '@/app/sign/[token]/sign-api';
 import { confirmRevokeSignRequest } from '@/lib/settings-confirmations';
 import { requestProblems, rowFields } from './request-dialog';
-import { fieldChipLabel, hasInk, orderSentence, requestActions, signErrorMessage, signerTrail, termsParagraphs } from './model';
+import { awaitsSigners, fieldChipLabel, hasInk, orderSentence, requestActions, signErrorMessage, signerTrail, termsParagraphs } from './model';
 
 const signer = (over: Partial<SignSignerView>): SignSignerView => ({
   id: 'a', position: 0, name: 'Tomás Reyes', email: 'tomas@harborbakery.example', status: 'sent', fields: [], invited_at: null, opened_at: null,
@@ -116,5 +116,25 @@ describe('the terms as a signer reads them', () => {
   it('knows a blank signature pad from one with ink', () => {
     expect(hasInk(new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 0]))).toBe(false);
     expect(hasInk(new Uint8ClampedArray([0, 0, 0, 0, 17, 24, 39, 255]))).toBe(true);
+  });
+});
+
+describe('the Signatures card refreshes only while it can still change (ticket #1469)', () => {
+  it('polls for sent and partly signed', () => {
+    expect(awaitsSigners([{ status: 'sent', seal_status: null }])).toBe(true);
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'sealed' }, { status: 'partly_signed', seal_status: null }])).toBe(true);
+  });
+  it('keeps polling after the last signature while the sealed copy is built (pending, sealing)', () => {
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'pending' }])).toBe(true);
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'sealing' }])).toBe(true);
+  });
+  it('stops once the sealed copy exists or the seal failed', () => {
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'sealed' }])).toBe(false);
+    expect(awaitsSigners([{ status: 'signed', seal_status: 'failed' }])).toBe(false);
+  });
+  it('stops for a draft and every other finished state, and when nothing is loaded', () => {
+    for (const status of ['draft', 'declined', 'revoked', 'voided', 'expired'] as const) expect(awaitsSigners([{ status, seal_status: null }]), status).toBe(false);
+    expect(awaitsSigners([])).toBe(false);
+    expect(awaitsSigners(undefined)).toBe(false);
   });
 });
