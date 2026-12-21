@@ -114,6 +114,7 @@ pasting one would hand StoryOS far more than it needs. Create a restricted key:
 
    | Resource | Needed for |
    |---|---|
+   | **Account** | Always. StoryOS refuses a key that cannot read its account, because it could not tell it from a key belonging to another company |
    | **Customers** | Customers |
    | **Products** | Products |
    | **Prices** | Prices |
