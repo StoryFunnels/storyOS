@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, apiErrorMessage } from '@/lib/api';
-import { replaceKeyBody, replaceKeyCopy, replaceKeySuccess } from '@/lib/replace-key';
+import { replaceKeyBody, replaceKeyCopy, replaceKeySuccess, replaceKeyUnverifiedWarning } from '@/lib/replace-key';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label';
  */
 export type ReplaceKeyView =
   | { kind: 'form'; value: string; refusal: string | null; busy: boolean }
-  | { kind: 'done'; message: string };
+  | { kind: 'done'; message: string; identityChecked: boolean };
 
 export function ReplaceKeyForm({
   provider,
@@ -39,6 +39,11 @@ export function ReplaceKeyForm({
         <p role="status" className="text-body text-ink">
           {view.message}
         </p>
+        {!view.identityChecked && (
+          <p role="alert" data-testid="replace-key-unverified" className="text-label text-error">
+            {replaceKeyUnverifiedWarning(provider)}
+          </p>
+        )}
         <div className="flex justify-end">
           <DialogClose asChild>
             <Button type="button">Done</Button>
@@ -100,7 +105,7 @@ export function ReplaceKeyDialog({ ws, connection }: { ws: string; connection: {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState('');
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ message: string; identityChecked: boolean } | null>(null);
 
   function reset() {
     setValue('');
@@ -117,13 +122,14 @@ export function ReplaceKeyDialog({ ws, connection }: { ws: string; connection: {
         body: body as never,
       } as never);
       if (error) throw error;
-      return data as unknown as { sources_reactivated: number };
+      return data as unknown as { sources_reactivated: number; identity_checked: boolean };
     },
     onSuccess: (data) => {
       // The key leaves this component's memory the moment the server has it.
       setValue('');
       setRefusal(null);
-      setDone(replaceKeySuccess(connection.name, data.sources_reactivated));
+      // Only an explicit `false` warns; the server always sends the flag.
+      setDone({ message: replaceKeySuccess(connection.name, data.sources_reactivated), identityChecked: data.identity_checked !== false });
       void qc.invalidateQueries({ queryKey: ['connections', ws] });
       void qc.invalidateQueries({ queryKey: ['sources'] });
       void qc.invalidateQueries({ queryKey: ['connection-providers', ws] });
@@ -132,7 +138,7 @@ export function ReplaceKeyDialog({ ws, connection }: { ws: string; connection: {
     onError: (error) => setRefusal(error instanceof Error && !('error' in error) ? error.message : apiErrorMessage(error, 'Could not replace the key. Nothing changed.')),
   });
 
-  const view: ReplaceKeyView = done !== null ? { kind: 'done', message: done } : { kind: 'form', value, refusal, busy: replace.isPending };
+  const view: ReplaceKeyView = done !== null ? { kind: 'done', ...done } : { kind: 'form', value, refusal, busy: replace.isPending };
   return (
     <Dialog
       open={open}

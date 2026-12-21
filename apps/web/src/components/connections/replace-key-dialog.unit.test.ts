@@ -41,7 +41,7 @@ describe('Replace key (ticket #1472)', () => {
   });
 
   it('the success state says the connection is the same one and how many sources are back, and does not contain the key', () => {
-    const out = html('stripe', { kind: 'done', message: replaceKeySuccess('Stripe (live)', 7) });
+    const out = html('stripe', { kind: 'done', message: replaceKeySuccess('Stripe (live)', 7), identityChecked: true });
     expect(out).toContain('same one');
     expect(out).toContain('7 sources are back to work');
     expect(out).toContain('Done');
@@ -66,5 +66,20 @@ describe('Replace key (ticket #1472)', () => {
     const broken = connectionCardModel({ availability: 'connectable', connection: { status: 'error' }, replaceKey: true });
     expect(broken.summary).toContain('replace it');
     expect(broken.summary).not.toContain('connect it again');
+  });
+
+  it('warns, visibly and in plain words, when the account could not be confirmed, and keeps the sources line; says nothing when it was', () => {
+    const message = replaceKeySuccess('Stripe (live)', 7);
+    const warned = html('stripe', { kind: 'done', message, identityChecked: false });
+    expect(warned).toContain("We couldn&#x27;t confirm this key belongs to the same Stripe account. If it doesn&#x27;t, your databases will mix two accounts.");
+    expect(warned).toContain('data-testid="replace-key-unverified"');
+    expect(warned).toContain('7 sources are back to work');
+    const clean = html('stripe', { kind: 'done', message, identityChecked: true });
+    expect(clean).not.toContain('replace-key-unverified');
+    expect(clean).not.toContain('confirm this key');
+    // Not Stripe: the same sentence without naming Stripe.
+    const other = html('openai', { kind: 'done', message, identityChecked: false });
+    expect(other).toContain('belongs to the same account.');
+    expect(other).not.toContain('Stripe account');
   });
 });

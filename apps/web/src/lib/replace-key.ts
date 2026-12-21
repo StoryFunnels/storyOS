@@ -44,3 +44,12 @@ export function replaceKeySuccess(name: string, sourcesReactivated: number): str
       : `${sourcesReactivated} ${sourcesReactivated === 1 ? 'source is' : 'sources are'} back to work: Sync now runs ${sourcesReactivated === 1 ? 'it' : 'them'} straight away, or they run on their schedule.`;
   return `The key for “${name}” was replaced. The connection is the same one, so nothing was disconnected. ${sources}`;
 }
+
+/**
+ * Shown on the success state when the server could not confirm the new key belongs to the same account (`identity_checked: false`).
+ * Visible, never hidden: the key was accepted, and a wrong-account key would mix two accounts' data into the same databases.
+ */
+export function replaceKeyUnverifiedWarning(provider: string): string {
+  const account = provider === 'stripe' ? 'Stripe account' : 'account';
+  return `We couldn't confirm this key belongs to the same ${account}. If it doesn't, your databases will mix two accounts.`;
+}
