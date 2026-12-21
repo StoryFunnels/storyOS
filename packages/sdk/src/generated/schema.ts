@@ -3393,6 +3393,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/connections/{id}/replace-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace the key on an existing connection, keeping its id so its sources carry on. Checks the new key like connect does, refuses a key from a different account, and puts the connection's errored sources back to active. The key is never returned. */
+        post: operations["ConnectionsController_replaceKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/connections/{id}/resume": {
         parameters: {
             query?: never;
@@ -7932,6 +7949,11 @@ export interface components {
         UpdateConnectionDto: {
             /** Format: uri */
             base_url: string;
+        };
+        ReplaceConnectionKeyDto: {
+            auth: {
+                [key: string]: unknown;
+            };
         };
         DiscoverSourceDto: {
             /** Format: uuid */
@@ -14719,6 +14741,29 @@ export interface operations {
         requestBody?: never;
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ConnectionsController_replaceKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceConnectionKeyDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

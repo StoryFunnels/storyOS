@@ -90,3 +90,57 @@ export function describeRecurrence(
       )} UTC`;
   }
 }
+
+/** A saved recurrence → the picker's flat form state, so editing starts from what the source already does. */
+export function recurrenceToForm(recurrence: SourceRecurrence): RecurrenceFormState {
+  switch (recurrence.kind) {
+    case 'hourly':
+      return { ...DEFAULT_RECURRENCE_FORM, kind: 'hourly', minute: recurrence.minute };
+    case 'daily':
+      return { ...DEFAULT_RECURRENCE_FORM, kind: 'daily', timeOfDay: `${pad2(recurrence.hour)}:${pad2(recurrence.minute)}` };
+    case 'weekly':
+      return { ...DEFAULT_RECURRENCE_FORM, kind: 'weekly', weekday: recurrence.weekday, timeOfDay: `${pad2(recurrence.hour)}:${pad2(recurrence.minute)}` };
+  }
+}
+
+/** The most recent slot at or before `now`. Mirrors `previousSlot` in apps/api/src/sources/recurrence.ts (UTC wall-clock). */
+function previousSlot(r: SourceRecurrence, now: Date): Date {
+  const slot = new Date(now);
+  if (r.kind === 'hourly') {
+    slot.setUTCMinutes(r.minute, 0, 0);
+    if (slot.getTime() > now.getTime()) slot.setUTCHours(slot.getUTCHours() - 1);
+    return slot;
+  }
+  slot.setUTCHours(r.hour, r.minute, 0, 0);
+  if (r.kind === 'weekly') {
+    slot.setUTCDate(slot.getUTCDate() - ((slot.getUTCDay() - r.weekday + 7) % 7));
+    if (slot.getTime() > now.getTime()) slot.setUTCDate(slot.getUTCDate() - 7);
+    return slot;
+  }
+  if (slot.getTime() > now.getTime()) slot.setUTCDate(slot.getUTCDate() - 1);
+  return slot;
+}
+
+/** The slot after `previousSlot(now)`: the first instant strictly after `now` that matches the recurrence. */
+function nextSlot(r: SourceRecurrence, now: Date): Date {
+  const slot = previousSlot(r, now);
+  if (r.kind === 'hourly') slot.setUTCHours(slot.getUTCHours() + 1);
+  else if (r.kind === 'daily') slot.setUTCDate(slot.getUTCDate() + 1);
+  else slot.setUTCDate(slot.getUTCDate() + 7);
+  return slot;
+}
+
+export type NextRun = { kind: 'due' } | { kind: 'at'; at: Date };
+
+/**
+ * When a recurrence source runs next. The API has no stored "next run": the scheduler (every minute) runs a source when its last
+ * sync is older than the most recent slot (`isRecurrenceDue`). So a source that has never synced, or has not synced since the last
+ * slot, is due on the next tick; otherwise it waits for the next slot. This is that same rule, so the answer shown is the one the
+ * scheduler will act on, not a guess from the pattern alone. A legacy source (no recurrence) has none to report.
+ */
+export function nextRun(recurrence: SourceRecurrence | null | undefined, lastSyncAt: string | null | undefined, now: Date): NextRun | null {
+  if (!recurrence) return null;
+  const last = lastSyncAt ? new Date(lastSyncAt) : null;
+  if (!last || last.getTime() < previousSlot(recurrence, now).getTime()) return { kind: 'due' };
+  return { kind: 'at', at: nextSlot(recurrence, now) };
+}

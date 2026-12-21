@@ -90,7 +90,21 @@ export class StripeApiError extends Error {
     super(message);
     this.name = 'StripeApiError';
   }
+
+  /**
+   * Ticket #1470 (product ruling): a 401 or 403 means a person has to fix the key, so the source engine puts the source into its
+   * error status (read by duck type: the engine knows nothing about Stripe). Rate limits, 5xx and network errors do not: they retry.
+   */
+  get needsReconnect(): boolean {
+    return this.kind === 'auth' || this.kind === 'permission';
+  }
 }
+
+/** The plain sentence both a 401 and a 403 start with; the specific advice follows it. */
+export const STRIPE_KEY_REJECTED = 'Stripe rejected the key: it was revoked or lacks read access.';
+
+/** Ticket #1472 — the one line a rejected key ends with: where the person goes to fix it without breaking the sources. */
+export const STRIPE_REPLACE_KEY_HINT = 'Replace the key in Settings → Integrations.';
 
 /** Mutable seam for tests: backoff must not make a unit test sleep for seconds. */
 export const stripeRuntime: { sleep(ms: number): Promise<void>; maxAttempts: number } = {
@@ -199,7 +213,7 @@ export async function stripeGet<T = Record<string, unknown>>(
     }
     if (res.status === 401) {
       throw new StripeApiError(
-        'Stripe rejected the API key: it is invalid, expired or has been revoked. Create a new restricted key in the Stripe dashboard (Developers → API keys) and reconnect Stripe.',
+        `${STRIPE_KEY_REJECTED} Create a new restricted key in the Stripe dashboard (Developers → API keys). ${STRIPE_REPLACE_KEY_HINT}`,
         'auth',
         401,
         code,
@@ -207,8 +221,9 @@ export async function stripeGet<T = Record<string, unknown>>(
     }
     if (res.status === 403) {
       throw new StripeApiError(
-        `This Stripe key is not allowed to read ${resourceOf(path)}. In the Stripe dashboard edit the restricted key and set ${resourceOf(path)} to Read.` +
-          (message ? ` (Stripe said: ${message})` : ''),
+        `${STRIPE_KEY_REJECTED} This Stripe key is not allowed to read ${resourceOf(path)}. In the Stripe dashboard edit the restricted key and set ${resourceOf(path)} to Read.` +
+          (message ? ` (Stripe said: ${message})` : '') +
+          ` If you made a new key instead: ${STRIPE_REPLACE_KEY_HINT}`,
         'permission',
         403,
         code,
@@ -226,6 +241,8 @@ export async function stripeGet<T = Record<string, unknown>>(
 
 interface StripeAccountInfo {
   mode: StripeMode;
+  /** The account's id (`acct_…`), when the key may read it. An id, not a secret; kept on the connection to tell one account from another. */
+  id: string | null;
   /** The account's display name, when the key may read it. */
   name: string | null;
 }
@@ -251,13 +268,14 @@ async function inspectKey(auth: unknown, fetcher: ConnectionFetcher): Promise<St
   const { key, mode } = parseStripeKey((auth as Partial<StripeAuth> | null | undefined)?.api_key);
   try {
     const account = await stripeGet(fetcher, key, '/account');
-    return { mode, name: accountDisplayName(account) };
+    const id = typeof account['id'] === 'string' && /^acct_[A-Za-z0-9]+$/.test(account['id']) ? account['id'] : null;
+    return { mode, id, name: accountDisplayName(account) };
   } catch (error) {
     // A restricted key does not always carry the right to read the account object. That is not a bad key: prove the key works with
     // the cheapest list read instead, and just do without the account name. (Only this ONE failure takes the second path.)
     if (error instanceof StripeApiError && error.kind === 'permission') {
       await stripeGet(fetcher, key, '/customers', { limit: 1 });
-      return { mode, name: null };
+      return { mode, id: null, name: null };
     }
     throw error;
   }
@@ -266,6 +284,68 @@ async function inspectKey(auth: unknown, fetcher: ConnectionFetcher): Promise<St
 function asUnprocessable(error: unknown): never {
   if (error instanceof StripeApiError) throw new UnprocessableEntityException(error.message);
   throw error;
+}
+
+interface StripeIdentity {
+  mode: string | null;
+  id: string | null;
+  name: string | null;
+}
+
+function identityOf(scopes: string[]): StripeIdentity {
+  const pick = (prefix: string) => scopes.find((s) => s.startsWith(prefix))?.slice(prefix.length) ?? null;
+  return { mode: pick('mode:'), id: pick('account_id:'), name: pick('account:') };
+}
+
+/**
+ * Ticket #1472 — may THIS key replace the one the connection holds? The connection's sources have already written one Stripe account's
+ * customers, invoices and payments into the workspace: a key from a different account would carry on filling the same databases with
+ * somebody else's money, with nothing failing. So a replacement must be the same account AND the same mode (test and live are two
+ * different Stripe worlds under one account id).
+ *
+ * Compared on the non-secret scopes: the account id when both sides have one (the strong check); otherwise the account name, for a
+ * connection made before the id was recorded (the id is adopted from the new key on success). A connection that knows who it is but
+ * is handed a key that cannot say who it is (a restricted key without Read on the account) is REFUSED rather than trusted, because
+ * "could not tell" must never read as "same account". Only when neither side can say is it accepted, reported as unchecked.
+ */
+export function compareStripeIdentity(existing: string[], next: string[]): { ok: true; checked: boolean } | { ok: false; message: string } {
+  const a = identityOf(existing);
+  const b = identityOf(next);
+  if (a.mode && b.mode && a.mode !== b.mode) {
+    return {
+      ok: false,
+      message: `That is a ${b.mode}-mode key, but this connection reads ${a.mode}-mode data. Test and live mode are separate Stripe worlds: connect the other one as its own connection and keep this one for ${a.mode} mode.`,
+    };
+  }
+  const known = Boolean(a.id || a.name);
+  if (!b.id && !b.name) {
+    if (!known) return { ok: true, checked: false };
+    return {
+      ok: false,
+      message:
+        'StoryOS cannot tell which Stripe account that key belongs to, because it is not allowed to read the account. Edit the restricted key and set Account (or Connect) to Read, or make a new key with it, so StoryOS can confirm it is the same account as this connection.',
+    };
+  }
+  if (a.id && b.id) {
+    if (a.id === b.id) return { ok: true, checked: true };
+  } else if (a.name && b.name) {
+    // A legacy connection has only the account name. Names are not unique, so say honestly in the result that this was a name match.
+    if (a.name === b.name) return { ok: true, checked: true };
+  } else if (!known) {
+    return { ok: true, checked: false };
+  } else {
+    return {
+      ok: false,
+      message:
+        'StoryOS cannot confirm that key is for the same Stripe account as this connection. Use a key that is allowed to read the account, or connect the account as a new connection.',
+    };
+  }
+  const from = a.name ? ` (“${a.name}”)` : '';
+  const to = b.name ? ` (“${b.name}”)` : '';
+  return {
+    ok: false,
+    message: `That key belongs to a different Stripe account${to} than this connection${from}. Replace it with a key from the same account, or connect the other account as a new connection.`,
+  };
 }
 
 export const stripeProvider: ProviderDescriptor = {
@@ -295,6 +375,9 @@ export const stripeProvider: ProviderDescriptor = {
         asUnprocessable(error);
       }
     }
-    return [`mode:${info!.mode}`, ...(info!.name ? [`account:${info!.name}`] : [])];
+    return [`mode:${info!.mode}`, ...(info!.name ? [`account:${info!.name}`] : []), ...(info!.id ? [`account_id:${info!.id}`] : [])];
   },
+  // Ticket #1472 — Replace key. Only the key itself is replaceable; the mode and account are READ from the new key and compared.
+  keyFields: ['api_key'],
+  compareIdentity: compareStripeIdentity,
 };

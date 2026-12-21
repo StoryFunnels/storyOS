@@ -134,7 +134,8 @@ describe('the connection', () => {
     expect(res.statusCode, res.body).toBe(201);
     const body = res.json();
     connectionId = body.id;
-    expect(body.scopes).toEqual(['mode:test', 'account:Pinewood Coffee Roasters']);
+    // Ticket #1472: the account id is a non-secret scope too, so a replacement key can be checked against it.
+    expect(body.scopes).toEqual(['mode:test', 'account:Pinewood Coffee Roasters', 'account_id:acct_1Pinewood']);
     expect(res.body).not.toContain(fake.key);
     const [row] = await db.select().from(connections).where(eq(connections.id, connectionId));
     expect(JSON.stringify(row)).not.toContain(fake.key);
@@ -263,6 +264,25 @@ describe('a second run updates, it does not duplicate', () => {
     expect((await rows(setup.databases.customers!)).length).toBe(before.length);
   });
 
+  it('rows the overlap window re-reads unchanged are counted UNCHANGED, not updated (ticket #1470 follow-up)', async () => {
+    fake.clock += 3600;
+    fake.change('customers', 'cus_0001', { name: 'Customer 1 Bakehouse' });
+    fake.change('customers', 'cus_0002', { name: 'Customer 2 Bakehouse' });
+    const first = await syncNow(setup.databases.customers!, sourceOf('customers'));
+    expect(first).toMatchObject({ status: 'ok', created: 0, updated: 2 });
+    // a minute later: the run re-reads both rows (the 5-minute overlap on Stripe's events), neither has changed
+    fake.clock += 60;
+    const again = await syncNow(setup.databases.customers!, sourceOf('customers'));
+    expect(again).toMatchObject({ status: 'ok', created: 0, updated: 0 });
+    expect(again.fetched).toBeGreaterThanOrEqual(2);
+    expect(again.stats).toMatchObject({ unchanged: 2 });
+    // and a row that DID change in the same window is still counted as updated
+    fake.change('customers', 'cus_0002', { name: 'Customer 2 Roastery' });
+    const third = await syncNow(setup.databases.customers!, sourceOf('customers'));
+    expect(third).toMatchObject({ created: 0, updated: 1 });
+    expect(third.stats).toMatchObject({ unchanged: 1 });
+  });
+
   it('a human\'s edit to a column the source does not map survives every later sync', async () => {
     const cf = await fieldIds(setup.databases.customers!);
     const note = (await inject('POST', `/workspaces/${wsId}/databases/${setup.databases.customers!}/fields`, { display_name: 'Account manager notes', type: 'text', config: {} })).json();
@@ -286,34 +306,63 @@ describe('a second run updates, it does not duplicate', () => {
   });
 });
 
-describe('a bad or revoked key fails the run, visibly, without leaking the key', () => {
-  it('the run is marked error with a message that says what to do; run history shows the same; the key is nowhere', async () => {
+describe('a bad or revoked key fails the run AND puts the source in error, visibly, without leaking the key (ticket #1470)', () => {
+  const PLAIN = 'Stripe rejected the key: it was revoked or lacks read access';
+  const statusOf = async (id: string) => (await db.select().from(sources).where(eq(sources.id, id)))[0]!.status;
+
+  it('401: the run is failed with the plain message, the source is in error, the key is nowhere; a following good run clears it', async () => {
     const warns: string[] = [];
     const spies = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map((m) => vi.spyOn(Logger.prototype, m).mockImplementation((...a: unknown[]) => void warns.push(a.map(String).join(' '))));
+    const sid = sourceOf('invoices');
+    expect(await statusOf(sid)).toBe('active');
     fake.revoked = true;
-    const run = await syncNow(setup.databases.invoices!, sourceOf('invoices'));
+    const run = await syncNow(setup.databases.invoices!, sid);
     expect(run.status).toBe('error');
-    expect(run.error).toContain('rejected the API key');
+    expect(run.error).toContain(PLAIN);
     expect(run.error).toContain('Create a new restricted key');
-    const history = await inject('GET', `/workspaces/${wsId}/databases/${setup.databases.invoices!}/sources/${sourceOf('invoices')}/runs`);
+    expect(await statusOf(sid)).toBe('error');
+    const listed = (await inject('GET', `/workspaces/${wsId}/databases/${setup.databases.invoices!}/sources`)).json().data as Array<{ id: string; status: string }>;
+    expect(listed.find((x) => x.id === sid)!.status).toBe('error'); // what a person sees
+    const history = await inject('GET', `/workspaces/${wsId}/databases/${setup.databases.invoices!}/sources/${sid}/runs`);
     expect(history.json().data[0]).toMatchObject({ status: 'error' });
     expect(history.body).not.toContain(fake.key);
     expect(JSON.stringify(run)).not.toContain(fake.key);
-    // the stored cursor is untouched by a failed run: the next good run resumes where the last good one was
+    // an error source is not retried by the scheduler on its own (a person has to fix the key first)
+    await sourcesService.tick();
+    expect((await db.select().from(sourceRuns).where(eq(sourceRuns.sourceId, sid))).filter((r) => r.status === 'error').length).toBe(1);
+
+    // the key is fixed: the next successful run clears the error status and the stored cursor is where the last good run left it
     fake.revoked = false;
-    expect((await syncNow(setup.databases.invoices!, sourceOf('invoices'))).status).toBe('ok');
+    expect((await syncNow(setup.databases.invoices!, sid)).status).toBe('ok');
+    expect(await statusOf(sid)).toBe('active');
     for (const s of spies) s.mockRestore();
     expect(warns.join('\n')).not.toContain('PinewoodFAKE');
   });
 
-  it('a key whose Read permission on Invoices was removed (403) says which resource', async () => {
+  it('403 (no Read on Invoices): same status error + plain message, and it names the resource; cleared by the next good run', async () => {
+    const sid = sourceOf('invoices');
     fake.forbid.add('invoices');
     fake.clock += 7 * 24 * 3600 + 10; // force the weekly re-walk so the list is read
-    const run = await syncNow(setup.databases.invoices!, sourceOf('invoices'));
+    const run = await syncNow(setup.databases.invoices!, sid);
     expect(run.status).toBe('error');
+    expect(run.error).toContain(PLAIN);
     expect(run.error).toContain('Invoices to Read');
     expect(run.error).not.toContain('PinewoodFAKE');
+    expect(await statusOf(sid)).toBe('error');
     fake.forbid.clear();
+    expect((await syncNow(setup.databases.invoices!, sid)).status).toBe('ok');
+    expect(await statusOf(sid)).toBe('active');
+  });
+
+  it('a rate limit or a Stripe outage is NOT a rejected key: the run fails but the source stays active and retries on schedule', async () => {
+    const sid = sourceOf('prices');
+    fake.clock += 7 * 24 * 3600 + 10;
+    fake.rateLimitNext = 99;
+    const run = await syncNow(setup.databases.prices!, sid);
+    expect(run.status).toBe('error');
+    expect(run.error).not.toContain(PLAIN);
+    expect(await statusOf(sid)).toBe('active');
+    fake.rateLimitNext = 0;
   });
 });
 

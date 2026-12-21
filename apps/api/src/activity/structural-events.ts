@@ -307,3 +307,33 @@ export async function recordSignRequestEvent(
     agentName: actor?.agentName ?? null,
   });
 }
+
+/**
+ * Ticket #1472 - a connection's key was replaced in place. Same table, same query and same actor attribution as the events above
+ * (actor = the admin, `source` as the call came), typed `connection.key_replaced` with the connection in `payload.object`. Not in
+ * STRUCTURAL_KINDS (that vocabulary is crossed with its actions). The payload is the connection's id, name and provider, how many
+ * sources were put back to work and whether the account could be compared. NEVER the key, never any part or fingerprint of it, and
+ * never the account's id: a log row that carried the credential would make the audit log a second place to steal it from.
+ */
+export async function recordConnectionKeyReplaced(
+  db: Db | Tx,
+  event: { workspaceId: string; id: string; name: string; provider: string; sourcesReactivated: number; identityChecked: boolean },
+): Promise<void> {
+  const actor = currentActor();
+  await db.insert(activityEvents).values({
+    workspaceId: event.workspaceId,
+    recordId: null,
+    actorId: actor?.userId ?? null,
+    // A literal, not a template: apps/web's audit-events test derives every emitted code from `type: '...'` literals and wants a sentence for each.
+    type: 'connection.key_replaced',
+    payload: {
+      object: { kind: 'connection', id: event.id, name: event.name },
+      provider: event.provider,
+      sources_reactivated: event.sourcesReactivated,
+      identity_checked: event.identityChecked,
+    },
+    source: actor?.source ?? null,
+    agentId: actor?.agentId ?? null,
+    agentName: actor?.agentName ?? null,
+  });
+}

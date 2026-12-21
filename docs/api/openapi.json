@@ -8794,6 +8794,46 @@
         "x-min-role": "admin"
       }
     },
+    "/api/v1/workspaces/{ws}/connections/{id}/replace-key": {
+      "post": {
+        "operationId": "ConnectionsController_replaceKey",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceConnectionKeyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the key on an existing connection, keeping its id so its sources carry on. Checks the new key like connect does, refuses a key from a different account, and puts the connection's errored sources back to active. The key is never returned.",
+        "tags": [
+          "connections"
+        ],
+        "x-min-role": "admin"
+      }
+    },
     "/api/v1/workspaces/{ws}/connections/{id}/resume": {
       "post": {
         "operationId": "ConnectionsController_resume",
@@ -21631,6 +21671,18 @@
         },
         "required": [
           "base_url"
+        ]
+      },
+      "ReplaceConnectionKeyDto": {
+        "type": "object",
+        "properties": {
+          "auth": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "auth"
         ]
       },
       "DiscoverSourceDto": {

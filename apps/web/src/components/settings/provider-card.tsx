@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { useDateFormat } from '@/lib/preferences';
 import { BaseUrlDialog } from '@/components/connections/base-url-dialog';
 import { ApiKeyConnectDialog, HttpConnectDialog } from '@/components/connections/connect-dialogs';
+import { ReplaceKeyDialog } from '@/components/connections/replace-key-dialog';
 import { useConnections, useIntegrationFacts, useProviders } from '@/components/connections/use-connections';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -336,6 +337,7 @@ function ConnectionRowView({
             Reconnect
           </Button>
         )}
+        {has('replace_key') && row.connection && <ReplaceKeyDialog ws={ws} connection={row.connection} />}
         {has('disconnect') && (
           <Button size="sm" variant="destructive" onClick={onDisconnect} disabled={busy}>
             Disconnect
