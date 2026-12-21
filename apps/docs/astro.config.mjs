@@ -137,6 +137,7 @@ export default defineConfig({
             { label: 'The Lead Follow-up pack', slug: 'guides/lead-follow-up-pack' },
             { label: 'Connecting GitHub', slug: 'guides/github' },
             { label: 'Sources', slug: 'guides/sources' },
+            { label: 'Stripe', slug: 'guides/stripe' },
             { label: 'Copying a record into another database', slug: 'guides/copy-record' },
             { label: 'Sync with Google Calendar', slug: 'guides/google-calendar-sync' },
             { label: 'Time off', slug: 'guides/time-off' },
