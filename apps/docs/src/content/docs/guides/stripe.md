@@ -234,6 +234,9 @@ A replacement is refused, and nothing changes, when:
   data, so connect the other mode as its own connection,
 - StoryOS **cannot tell which account the key belongs to**, because it cannot read the account: set **Account**
   to **Read** on the key, or make a new key with it, or
+- the **connection itself** does not know its account yet, because its current key could not read it (only a
+  connection made before this check can be in that state). Set **Account** to **Read** on the current key
+  and press **Test**, or wait for the next successful sync to record the account, then replace the key, or
 - Stripe rejects the key.
 
 ## What is not synced
