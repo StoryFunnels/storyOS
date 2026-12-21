@@ -29,6 +29,7 @@ written back to Stripe, and a key that could move money is refused.
 
    | Set to Read | Needed for |
    |---|---|
+   | **Account** (required) | Letting StoryOS confirm which Stripe account the key belongs to |
    | **Customers** | Customers |
    | **Products** | Products |
    | **Prices** | Prices |
@@ -37,6 +38,10 @@ written back to Stripe, and a key that could move money is refused.
    | **Charges** | Payments |
    | **Refunds** | Refunds |
    | **Events** (recommended) | Finding what changed since the last run |
+
+   **Account must be on Read.** StoryOS refuses a key that cannot name its account, so that a key from a
+   different Stripe account can never be mixed into the same databases. Stripe may list it as **Account** or
+   **Connect**; set whichever entry covers reading the account.
 
    If Stripe shows Charges and Refunds as one entry, set that entry to **Read**. Without **Events**
    everything still syncs, but every run re-reads every row, which is slower and uses more of Stripe's rate
@@ -56,6 +61,9 @@ Two kinds of key are refused, with a message that says why:
 1. Open **Settings → Integrations → Stripe** and choose **Connect Stripe**.
 2. Give the connection a name and paste the key.
 3. StoryOS checks the key with one read of your Stripe account, saves it encrypted, and never shows it again.
+   If the key has no Read access to **Account**, it is refused with **Give this key Read access to Account
+   in Stripe, so StoryOS can confirm which account it belongs to.** and nothing is saved. Edit the key in
+   Stripe, or make a new one, and paste it again.
 
 The card then shows **Working** and **Test** or **Live**. **Test** re-checks the key whenever you like.
 **Disconnect** stops the syncs and asks first; the databases and records already created stay.
@@ -80,8 +88,8 @@ to each other and attaches a source to each.
    currency. Leave it empty if you bill in more than one: amounts stay plain numbers next to a **Currency**
    column on each row.
 
-Choose **Set up Stripe**. **Nothing has synced yet.** Each source runs when its schedule comes round, or you
-can press **Sync now** on the result screen to run them straight away. Sync now runs the sources one after
+Choose **Set up Stripe**. Setup does not sync by itself. The scheduler starts the first sync within about a minute, or you
+can press **Sync now** on the result screen to run the sources straight away. Sync now runs the sources one after
 another, because they share one Stripe key and its rate limit, and shows what each one did.
 
 ![The result screen after Sync now: seven databases, each with its created and updated counts](/images/stripe-setup-done.png)
@@ -186,26 +194,47 @@ A run re-reads everything instead, and says why in its details (`list_source_run
 - the key cannot read Events, or
 - too much changed to re-read one by one.
 
-The Sources dialog shows each source's schedule but does not change it. To change a schedule later, or to
-pause a source, ask a connected AI to run `update_source` (`recurrence`, or `status: "paused"`), or use the
-API. Deleting a source stops its sync; the records it created stay.
+To change a source's schedule, open **Sync from…**, choose **Schedule** on its row, pick every hour,
+every day or every week at a UTC time, and choose **Save schedule**. The row shows when it runs next. To pause a source, ask a connected AI
+to run `update_source` with `status: "paused"`, or use the API. Deleting a source stops its sync; the records it
+created stay.
 
 ## When something goes wrong
 
 | What happened | What you see | What happens next |
 |---|---|---|
-| Stripe rejected the key: it was revoked, replaced, or lacks Read on a resource | The run fails with **Stripe rejected the key: it was revoked or lacks read access.** and the advice. For a permission it names the resource, for example **set Invoices to Read**. | The source goes to **Error** and the person who set it up gets a notification in their Inbox. The scheduler skips a source in **Error**, so it **stays stopped until someone fixes the key and presses Sync now**. The next successful run puts it back to **Active**. |
+| Stripe rejected the key: it was revoked, replaced, or lacks Read on a resource | The run fails with **Stripe rejected the key: it was revoked or lacks read access.** and the advice. For a permission it names the resource, for example **set Invoices to Read**. | The source goes to **Error** and the person who set it up gets a notification in their Inbox. The scheduler skips a source in **Error**, so it **stays stopped until someone fixes or replaces the key and presses Sync now**. The next successful run puts it back to **Active**. |
 | Stripe is busy, is rate limiting, or cannot be reached (rate limit, outage, timeout) | The run fails with a message such as **Stripe is rate limiting requests for this account. The sync stopped and will pick up again on its next run.** | StoryOS already retried up to five times, waiting as long as Stripe asked. The source stays **Active** and tries again at its next scheduled time. Nothing is skipped: a failed run does not move where the next one starts. You do nothing. |
 
 ### Fixing a rejected key
 
 - **The key is fine but missing a permission.** In the Stripe dashboard edit the restricted key, set the
   named resource to **Read**, then press **Sync now** on the source.
-- **The key was revoked or replaced in Stripe.** The key on a connection cannot be swapped in place.
-  Disconnect Stripe, connect it again with the new key, then point each source at the new connection: ask a
-  connected AI to run `update_source` with the new `connection_id` for each of the sources (the Sources
-  dialog has no connection picker). Then press **Sync now**. Until you do, the sources report
-  **Connection was deleted**.
+- **The key was revoked or replaced in Stripe.** Use **Replace key**, below. Do not disconnect: that deletes
+  the connection and leaves its sources with nothing to read.
+
+## Replace the key
+
+When you roll a key in Stripe, or it is revoked, give StoryOS the new one without starting over.
+
+1. Create the new restricted key in Stripe, with the same permissions as before (including **Account: Read**).
+2. Open **Settings → Integrations → Stripe** and choose **Replace key** on the connection card. Admins only.
+3. Paste the new key and confirm.
+
+StoryOS checks the new key, saves it, and keeps the same connection, so its sources, schedules, databases and
+history carry on. Every source that stopped with **Error** goes back to **Active**, and a source you paused stays
+paused. Press **Sync now** to run them straight away, or leave them to their schedule. They carry on from where
+they stopped.
+
+A replacement is refused, and nothing changes, when:
+
+- the key belongs to a **different Stripe account**: use a key from the same account, or connect the other
+  account as its own connection,
+- it is a **test-mode key for a live connection**, or the other way round: test and live are separate Stripe
+  data, so connect the other mode as its own connection,
+- StoryOS **cannot tell which account the key belongs to**, because it cannot read the account: set **Account**
+  to **Read** on the key, or make a new key with it, or
+- Stripe rejects the key.
 
 ## What is not synced
 
