@@ -13,7 +13,8 @@ import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import type { ProviderDescriptorSummary } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { automationJobs, automations, connections, databases, oauthStateUses } from '../db/schema';
+import { automationJobs, automations, connections, databases, oauthStateUses, sources } from '../db/schema';
+import { recordConnectionKeyReplaced } from '../activity/structural-events';
 import { env } from '../config/env';
 import { open, seal } from '../common/secretbox';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -293,6 +294,79 @@ export class ConnectionsService implements OnModuleInit, OnModuleDestroy {
       .where(and(eq(connections.id, id), eq(connections.workspaceId, workspaceId)))
       .returning();
     return this.present(row!);
+  }
+
+  /**
+   * Ticket #1472 — Replace key: swap the credential on an EXISTING connection, keeping its id, so every source and rule that uses it
+   * carries on (disconnect + connect makes a new id and orphans them all). Admin only (the controller).
+   *
+   *  1. only the provider's `keyFields` are taken from the request and merged over the stored auth, so nothing else the connection
+   *     holds can be changed through here (an HTTP connection's `base_url` is the one that matters: it decides where the credential
+   *     may be sent). A field it does not list is refused BY NAME, never echoing a value.
+   *  2. the merged credential is checked exactly as connect checks it (`healthCheck`, then `resolveScopes`): a key that never worked
+   *     is never stored.
+   *  3. a provider with an account to compare (`compareIdentity`) must find the SAME one, or the key is refused and NOTHING changes.
+   *  4. sealed with the same `seal` as connect; the connection goes back to `active` with its error streak and circuit breaker reset.
+   *  5. every source on this connection that is in the `error` status goes back to `active`. The engine sets `error` in exactly two
+   *     places, both caused by the credential (a Stripe 401/403 and a missing connection), so none is errored "for another reason";
+   *     `paused` sources stay paused (a person chose that). Their cursors are kept, so the next run carries on where it stopped.
+   *  6. one `connection.key_replaced` audit event, with no key in it.
+   *
+   * The key is never returned, logged or put in an error: the response is the ordinary client-safe connection plus two counters.
+   */
+  async replaceKey(workspaceId: string, id: string, input: { auth: Record<string, unknown> }) {
+    const row = await this.requireRow(workspaceId, id);
+    const descriptor = this.requireProvider(row.provider);
+    if (!descriptor.keyFields?.length) {
+      throw new UnprocessableEntityException(
+        descriptor.authKind === 'oauth2'
+          ? `${descriptor.label} connects through a sign-in, not a pasted key. Reconnect it from Settings → Integrations instead.`
+          : `${descriptor.label} connections have no single key to replace. Disconnect it and connect it again.`,
+      );
+    }
+    const allowed = new Set<string>(descriptor.keyFields);
+    const offered = Object.keys(input.auth ?? {});
+    const unknown = offered.filter((k) => !allowed.has(k));
+    if (unknown.length || offered.length === 0) {
+      throw new UnprocessableEntityException(
+        offered.length === 0
+          ? `Send the new key as auth: { ${descriptor.keyFields.map((f) => `"${f}"`).join(', ')} }`
+          : `Only ${descriptor.keyFields.join(', ')} can be replaced on a ${descriptor.label} connection (not: ${unknown.join(', ')})`,
+      );
+    }
+    const current = JSON.parse(open(row.authSealed)) as Record<string, unknown>;
+    // An http connection's credential fields are alternatives (bearer vs basic vs headers): a replacement is the WHOLE credential.
+    const next: Record<string, unknown> =
+      row.provider === 'http'
+        ? { base_url: current['base_url'], ...input.auth }
+        : { ...current, ...input.auth };
+    await descriptor.healthCheck(next, this.fetcher);
+    const scopes = descriptor.resolveScopes ? await descriptor.resolveScopes(next, this.fetcher) : ((row.scopes ?? []) as string[]);
+    const verdict = descriptor.compareIdentity?.((row.scopes ?? []) as string[], scopes) ?? { ok: true as const, checked: false };
+    if (!verdict.ok) throw new UnprocessableEntityException(verdict.message);
+
+    const reactivated = await this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(connections)
+        .set({ authSealed: seal(JSON.stringify(next)), scopes, status: 'active', lastOkAt: new Date(), errorStreak: 0, breakerOpenUntil: null })
+        .where(and(eq(connections.id, id), eq(connections.workspaceId, workspaceId)))
+        .returning();
+      const back = await tx
+        .update(sources)
+        .set({ status: 'active' })
+        .where(and(eq(sources.connectionId, id), eq(sources.workspaceId, workspaceId), eq(sources.status, 'error')))
+        .returning({ id: sources.id });
+      await recordConnectionKeyReplaced(tx, {
+        workspaceId,
+        id,
+        name: row.name,
+        provider: row.provider,
+        sourcesReactivated: back.length,
+        identityChecked: verdict.checked,
+      });
+      return { connection: updated!, count: back.length };
+    });
+    return { ...this.present(reactivated.connection), sources_reactivated: reactivated.count, identity_checked: verdict.checked };
   }
 
   /** Hard-delete (MN-252 AC) — no soft-delete/tombstone for credentials. */

@@ -232,7 +232,7 @@ describe('self-managed: the availability states render, with no dead Connect but
 
   it('the page verdict equals connectionCardModel for a single row (the card and the hub cannot disagree)', () => {
     const snap = providerPageSnapshot(shopify, { ...NONE, providers: [info({ id: 'shopify' })], connections: [row({ provider: 'shopify', status: 'expired' })] });
-    expect(snap.overall).toEqual(connectionCardModel({ availability: 'connectable', connection: { status: 'expired', errorCount24h: 0, breakerOpenUntil: null, needsBaseUrl: false } }));
+    expect(snap.overall).toEqual(connectionCardModel({ availability: 'connectable', connection: { status: 'expired', errorCount24h: 0, breakerOpenUntil: null, needsBaseUrl: false }, replaceKey: true }));
   });
 });
 

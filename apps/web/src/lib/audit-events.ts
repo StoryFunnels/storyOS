@@ -186,6 +186,9 @@ const PHRASES: Record<string, PhraseFn> = {
     ),
   'time_off.extra_days_removed': (p) => sentence('Removed extra Time off days from', { name: str(asRecord(p.object).name), detail: extraDaysDetail(p) }),
   'automation.taken_over': (p) => sentence('Took over the automation rule', { name: str(asRecord(p.object).name) }),
+  // Ticket #1472 - a connection's key was replaced in place. The payload says how many errored sources went back to work; never the key.
+  'connection.key_replaced': (p) =>
+    sentence('Replaced the key on the connection', { name: str(asRecord(p.object).name), detail: typeof p.sources_reactivated === 'number' && p.sources_reactivated > 0 ? `${p.sources_reactivated} ${p.sources_reactivated === 1 ? 'source' : 'sources'} put back to work` : undefined }),
   'runner.paired': (p) => sentence('Paired the Runner', { name: str(asRecord(p.object).name) }),
   'runner.activated': (p) => sentence('Activated the Runner', { name: str(asRecord(p.object).name) }),
   'runner.assigned': (p) => sentence('Assigned an agent to the Runner', { name: str(asRecord(p.object).name) }),

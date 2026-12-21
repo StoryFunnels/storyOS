@@ -314,6 +314,7 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/webhooks/page.tsx": { button: 8, link: 1, field: 2, choice: 1, disclosure: 1, confirm: 2 }, // ticket #1348: the Database picker is a MenuSelect
   "components/account-menu.tsx": { button: 2, field: 1, menuitem: 6 },
   "components/connections/base-url-dialog.tsx": { button: 3, field: 1 },
+  "components/connections/replace-key-dialog.tsx": { button: 4, field: 1 },
   "components/connections/connect-dialogs.tsx": { button: 6, link: 1, field: 18, choice: 2, disclosure: 3 },
   "components/entity/trash-list.tsx": { button: 2 },
   "components/settings/my-work-email-box.tsx": { choice: 3, link: 1, switch: 1 },

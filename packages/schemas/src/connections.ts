@@ -63,6 +63,15 @@ export const createConnectionSchema = z.object({
 });
 export type CreateConnectionInput = z.infer<typeof createConnectionSchema>;
 
+/**
+ * Ticket #1472 — POST .../connections/:id/replace-key. The new credential, in the same shape connect takes it (`{ api_key: "..." }`),
+ * limited to the provider's replaceable fields (a field it does not list is refused by name, never by value). Never echoed back.
+ */
+export const replaceConnectionKeySchema = z.object({
+  auth: z.record(z.string(), z.unknown()),
+});
+export type ReplaceConnectionKeyInput = z.infer<typeof replaceConnectionKeySchema>;
+
 /** PATCH body: set (or change) the one URL prefix an HTTP connection's credential may be sent to (#1035). */
 export const updateConnectionSchema = z.object({
   base_url: z.string().url().max(500),

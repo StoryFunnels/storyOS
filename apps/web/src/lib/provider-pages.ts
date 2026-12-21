@@ -5,6 +5,7 @@ import {
   type CardModel,
   type ConnectionStatus,
 } from '@/lib/connection-card';
+import { replaceKeyField } from '@/lib/replace-key';
 import { presetForConnection, type CustomApiPreset, type CustomApiPresetId } from '@/lib/custom-api-presets';
 
 /**
@@ -338,7 +339,7 @@ function rowFromConnection(c: ConnectionRow, info: ProviderInfo | undefined, fmt
     connectionId: c.id,
     name: connectionDisplayName(c),
     subtitle: c.last_ok_at ? `Last checked ${fmt(c.last_ok_at)}` : null,
-    model: connectionCardModel({ availability: info?.availability ?? 'connectable', connection: card, oauth: info?.auth_kind === 'oauth2' }),
+    model: connectionCardModel({ availability: info?.availability ?? 'connectable', connection: card, oauth: info?.auth_kind === 'oauth2', replaceKey: replaceKeyField(c.provider) !== null }),
     preset: presetForConnection(c),
     connection: c,
     advanced: {

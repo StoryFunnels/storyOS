@@ -102,6 +102,21 @@ export interface ProviderDescriptor {
    */
   resolveScopes?(auth: unknown, fetcher?: ConnectionFetcher): Promise<string[]>;
   /**
+   * Ticket #1472 — "Replace key": the fields of the sealed `auth` that ARE the rotating credential. A provider that lists them can
+   * have its key replaced in place (same connection id, so every source and rule that uses it carries on); only these fields are
+   * taken from the request and merged over the stored auth, so everything else the connection holds (an HTTP connection's
+   * `base_url`, Resend's `from_address`, an OpenAI default model) is kept and cannot be changed through this door. Absent means the
+   * provider has no pasted key to replace (OAuth providers reconnect; SMTP is a whole mail configuration, not a key).
+   */
+  keyFields?: readonly string[];
+  /**
+   * Ticket #1472 — decides whether a replacement key belongs to the SAME account/world the connection was made for, from the
+   * connection's stored `scopes` and the scopes the new key resolved to (both non-secret). `ok: false` carries the plain sentence the
+   * admin is shown; `checked` says whether anything could actually be compared. Absent means the provider has no notion of an
+   * account to compare (an Apify key is just a key), so the replacement is accepted and reported as unchecked.
+   */
+  compareIdentity?(existing: string[], next: string[]): { ok: true; checked: boolean } | { ok: false; message: string };
+  /**
    * Ticket #51 — an OAuth2 provider whose code exchange is not the whole story (Meta: swap the short-lived user token for a
    * long-lived one, then list the pages that were granted and keep each page's own token). Runs right after the generic code
    * exchange; whatever it returns is what gets sealed as the connection's auth, and `scopes` is what is mirrored into the

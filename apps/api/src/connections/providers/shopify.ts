@@ -128,6 +128,8 @@ export const shopifyProvider: ProviderDescriptor = {
   label: 'Shopify',
   authKind: 'api_key',
   tier: 'api_key',
+  // Ticket #1472 — Replace key: only the credential is replaceable; everything else the connection holds is kept.
+  keyFields: ['access_token'],
   async healthCheck(auth: unknown, fetcher: ConnectionFetcher = defaultConnectionFetcher): Promise<void> {
     const { shop_domain, access_token } = (auth ?? {}) as Partial<ShopifyAuth>;
     // Validate + normalize the domain first (throws its own 422), before any

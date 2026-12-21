@@ -78,7 +78,8 @@ describe('stripeProvider.healthCheck / resolveScopes', () => {
     expect(calls[0]!.headers?.['authorization']).toBe(`Bearer ${KEY}`);
     expect(calls[0]!.headers?.['stripe-version']).toBe(STRIPE_API_VERSION);
     expect(calls[0]!.url).not.toContain(KEY);
-    expect(scopes).toEqual(['mode:test', 'account:Pinewood Coffee Roasters']);
+    // Ticket #1472: the account id is recorded too (a non-secret scope), so a replacement key can be checked against it.
+    expect(scopes).toEqual(['mode:test', 'account:Pinewood Coffee Roasters', 'account_id:acct_1']);
   });
 
   it('a live key is labelled live; the dashboard display name is the fallback for the account name', async () => {
