@@ -205,9 +205,19 @@ export function lowerFirst(text: string): string {
   return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
-/** Notes from the API that name an API parameter (display_currency): the form has the control, so the note would point at nothing. */
+/**
+ * Notes from the API that the page words itself. One names an API parameter (display_currency): the form has the control, so the
+ * note would point at nothing. The other says "Nothing has synced yet", which is false the moment Sync now has run, and reads as
+ * "nothing happens until the schedule" when the scheduler in fact backfills a fresh source within about a minute; `syncNote` says
+ * the right thing in each state instead.
+ */
 export function visibleNotes(notes: readonly string[]): string[] {
-  return notes.filter((n) => !n.includes('display_currency'));
+  return notes.filter((n) => !n.includes('display_currency') && !n.startsWith('Nothing has synced yet'));
+}
+
+/** The line about whether data has arrived: before any Sync now, the truth about the scheduler; after one, nothing (the rows say it). */
+export function syncNote(synced: boolean): string | null {
+  return synced ? null : 'The first sync starts within about a minute, and copies everything. After that each source runs on its schedule and copies only what changed. Sync now runs it straight away.';
 }
 
 export function syncSummary(outcomes: readonly SyncOutcome[]): string {

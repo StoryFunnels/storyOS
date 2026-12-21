@@ -25,8 +25,8 @@ function minuteOptions(current: number): MenuOption[] {
 /**
  * Ticket #1470 — the schedule picker (every hour / day / week, at a UTC wall-clock slot) as its own component, for a surface that is
  * not the Sources dialog. Settings draws no native select and no native time input (ruling on ticket #1191), so every choice is the
- * shared MenuSelect, with the half-hour list "Email me my work" already uses. The Sources dialog keeps its own copy of these controls,
- * to be folded into this one when that file is next opened for another reason.
+ * shared MenuSelect, with the half-hour list "Email me my work" already uses. The Sources dialog draws the same choice with native controls
+ * (ScheduleFields in sources-dialog.tsx), to match the rest of that dialog.
  */
 export function RecurrencePicker({ onChange }: { onChange: (recurrence: SourceRecurrence) => void }) {
   const [form, setForm] = useState<RecurrenceFormState>(DEFAULT_RECURRENCE_FORM);

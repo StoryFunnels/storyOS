@@ -13,6 +13,7 @@ import {
   sourceFailures,
   syncSummary,
   syncableSources,
+  syncNote,
   visibleNotes,
   type SetupResult,
   type StripeSetupForm,
@@ -174,5 +175,12 @@ describe('customer match tally and wording helpers', () => {
   });
   it('drops the note that names an API parameter, keeps the rest', () => {
     expect(visibleNotes(['a', 'Set display_currency to format them', 'b'])).toEqual(['a', 'b']);
+  });
+  it('drops the API note that says nothing has synced, which the page words itself', () => {
+    expect(visibleNotes(['Nothing has synced yet: each source runs on its schedule.', 'keep me'])).toEqual(['keep me']);
+  });
+  it('says the scheduler backfills before a sync, and nothing after one', () => {
+    expect(syncNote(false)).toMatch(/first sync starts within about a minute/);
+    expect(syncNote(true)).toBeNull();
   });
 });
