@@ -10,10 +10,10 @@ day the change reached the product.
 ## Week of 21 December 2026
 
 - **21 Dec** — **Sign requests** in the app: from a record's ⋯ menu choose **Request signatures…**, name the signers, and they get a link and an emailed code, sign in their browser, and everyone gets a sealed PDF. [Ask someone to sign](/guides/sign-requests/)
+- **21 Dec** — A connected AI can ask people to sign a record, remind them, revoke the request and read who has signed, but it can never sign for anyone. [Sign requests](/concepts/sign-requests/#asking-for-a-signature-from-an-ai) · [MCP tools](/mcp/tools/)
 
 ## Week of 14 December 2026
 
-- **18 Dec** — A connected AI can ask people to sign a record, remind them, revoke the request and read who has signed, but it can never sign for anyone. [Sign requests](/concepts/sign-requests/#asking-for-a-signature-from-an-ai) · [MCP tools](/mcp/tools/)
 - **17 Dec** — **Teams**: an admin shares a restricted space or database with a team at a level, instead of person by person. A person gets the highest of what they have, their teams' levels and their own; an exception can lower it or remove it, a space made by a team member goes to that member's teams at Can edit, and there is an access matrix, a page per person, invites with teams and MCP tools. [Teams](/guides/teams/)
 - **17 Dec** — Time off is set person by person: an admin opens **Settings → Members**, a person's **Time off** tab, and sets their holidays (Ukraine, United States or Philippines presets, plus single days), allowance, working days, carry-over and extra days, or sets a workspace default; the calendar card gains a leave **Type** and **Full day / Morning / Afternoon**, and holidays are drawn hatched and not counted. [Terms](/guides/time-off/#terms-set-by-an-admin-person-by-person)
 
