@@ -134,7 +134,8 @@ describe('the connection', () => {
     expect(res.statusCode, res.body).toBe(201);
     const body = res.json();
     connectionId = body.id;
-    expect(body.scopes).toEqual(['mode:test', 'account:Pinewood Coffee Roasters']);
+    // Ticket #1472: the account id is a non-secret scope too, so a replacement key can be checked against it.
+    expect(body.scopes).toEqual(['mode:test', 'account:Pinewood Coffee Roasters', 'account_id:acct_1Pinewood']);
     expect(res.body).not.toContain(fake.key);
     const [row] = await db.select().from(connections).where(eq(connections.id, connectionId));
     expect(JSON.stringify(row)).not.toContain(fake.key);

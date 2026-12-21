@@ -336,6 +336,7 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'POST /api/v1/workspaces/:ws/billing/trial': adminOnly(),
   'POST /api/v1/workspaces/:ws/connections': adminOnly(),
   'POST /api/v1/workspaces/:ws/connections/:id/resume': adminOnly(),
+  'POST /api/v1/workspaces/:ws/connections/:id/replace-key': adminOnly(),
   'POST /api/v1/workspaces/:ws/connections/:id/test': adminOnly(),
   'POST /api/v1/workspaces/:ws/databases': scoped('assertAccess + visibleRecordIds + effectiveForDatabase', 'databases/databases.controller.ts'),
   'POST /api/v1/workspaces/:ws/databases/:db/automations': scoped('assertAccess + visibleDatabaseIds + effectiveForDatabase', 'automations/automations.controller.ts'),

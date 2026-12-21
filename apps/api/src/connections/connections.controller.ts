@@ -1,10 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 import { createZodDto } from 'nestjs-zod';
-import { createConnectionSchema, updateConnectionSchema } from '@storyos/schemas';
+import { createConnectionSchema, replaceConnectionKeySchema, updateConnectionSchema } from '@storyos/schemas';
 import { AuthGuard } from '../auth/auth.guard';
 import { NoRunCredential, RequiresScope } from '../auth/token-scope.guard';
 import { MinRole, WorkspaceAccessGuard } from '../workspaces/workspace-access.guard';
@@ -15,6 +15,7 @@ import { nonceCookie } from './oauth-nonce-cookie';
 
 class CreateConnectionDto extends createZodDto(createConnectionSchema) {}
 class UpdateConnectionDto extends createZodDto(updateConnectionSchema) {}
+class ReplaceConnectionKeyDto extends createZodDto(replaceConnectionKeySchema) {}
 /** `refresh=true` skips the few-minute cache of the page list. */
 class SocialAccountsQueryDto extends createZodDto(z.object({ refresh: z.enum(['true', 'false']).optional().transform((v) => v === 'true') })) {}
 
@@ -97,6 +98,24 @@ export class ConnectionsController {
   @ApiOperation({ summary: 'Re-run the provider health check against the stored credential' })
   test(@Req() req: WorkspaceRequest, @Param('id') id: string) {
     return this.connections.test(req.membership.workspaceId, id);
+  }
+
+  /**
+   * Ticket #1472 — Replace key. Admin scope, which an agent run's credential (capped at write) never has, so a run cannot swap a stored
+   * credential; and MCP has no tool for this on purpose (packages/mcp/src/coverage.ts): a key travels only from a person's browser to
+   * this route.
+   */
+  @Post(':id/replace-key')
+  @HttpCode(200)
+  @MinRole('admin')
+  @RequiresScope('admin')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Replace the key on an existing connection, keeping its id so its sources carry on. Checks the new key like connect does, refuses a key from a different account, and puts the connection\'s errored sources back to active. The key is never returned.',
+  })
+  replaceKey(@Req() req: WorkspaceRequest, @Param('id') id: string, @Body() body: ReplaceConnectionKeyDto) {
+    return this.connections.replaceKey(req.membership.workspaceId, id, body);
   }
 
   @Post(':id/resume')

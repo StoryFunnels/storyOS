@@ -19,6 +19,8 @@ export const apifyProvider: ProviderDescriptor = {
   label: 'Apify',
   authKind: 'api_key',
   tier: 'api_key',
+  // Ticket #1472 — Replace key: only the credential is replaceable; everything else the connection holds is kept.
+  keyFields: ['api_key'],
   async healthCheck(auth: unknown, fetcher: ConnectionFetcher = defaultConnectionFetcher): Promise<void> {
     const { api_key } = (auth ?? {}) as Partial<ApifyAuth>;
     if (!api_key || !api_key.trim()) {

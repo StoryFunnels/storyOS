@@ -13,7 +13,7 @@ import { presentAvailability, type ProviderAvailability } from '@/lib/provider-a
  *    can still be tested and disconnected, so Disconnect is present whenever there is something to disconnect.
  */
 export type ConnectionCardState = 'connected' | 'needs_attention' | 'not_connected' | 'operator_config' | 'cloud_only';
-export type CardActionId = 'connect' | 'test' | 'reconnect' | 'disconnect';
+export type CardActionId = 'connect' | 'test' | 'reconnect' | 'replace_key' | 'disconnect';
 export type PillTone = 'ok' | 'warn' | 'bad' | 'quiet';
 
 export type ConnectionStatus = 'active' | 'expired' | 'revoked' | 'error';
@@ -36,6 +36,8 @@ export interface CardInput {
   connection: CardConnection | null;
   /** OAuth providers can be reconnected; an API key is replaced by connecting again, not "reconnected". */
   oauth?: boolean;
+  /** Ticket #1472: the provider's pasted key can be replaced in place (`lib/replace-key.ts`), which keeps the connection and its sources. */
+  replaceKey?: boolean;
 }
 
 export interface CardModel {
@@ -83,6 +85,7 @@ export function connectionCardModel(input: CardInput): CardModel {
   const actions: CardActionId[] = ['test'];
   // Reconnect is an OAuth redirect: where the operator has not configured the OAuth app it can only fail, so it is not offered.
   if (input.oauth && connection.status !== 'active' && input.availability === 'connectable') actions.push('reconnect');
+  if (input.replaceKey) actions.push('replace_key');
   actions.push('disconnect');
 
   if (!attention) {
@@ -98,7 +101,10 @@ export function connectionCardModel(input: CardInput): CardModel {
           ? `${connection.errorCount24h} ${connection.errorCount24h === 1 ? 'job' : 'jobs'} failed in the last 24 hours.`
           : input.oauth
             ? `${STATUS_WORD[connection.status]}: reconnect it to keep it working.`
-            : `${STATUS_WORD[connection.status]}: check the key, or connect it again.`);
+            : input.replaceKey
+              ? // Disconnecting and connecting again makes a NEW connection and strands every source on the old one: say the way that keeps them.
+                `${STATUS_WORD[connection.status]}: check the key, or replace it. Replacing keeps everything that uses this connection.`
+              : `${STATUS_WORD[connection.status]}: check the key, or connect it again.`);
   // `bad` is for a credential that has stopped working; `warn` is for one that works but wants a look.
   const tone: PillTone = connection.status === 'active' ? 'warn' : 'bad';
   return {
