@@ -369,6 +369,31 @@ export class ConnectionsService implements OnModuleInit, OnModuleDestroy {
     return { ...this.present(reactivated.connection), sources_reactivated: reactivated.count, identity_checked: verdict.checked };
   }
 
+  /**
+   * Ticket #1475 — a connection made before its provider recorded who it belongs to (`descriptor.needsIdentity`) learns it the first
+   * time a source run succeeds: the provider's own `resolveScopes` is run once more on the STORED credential and, if it can now name
+   * the account, the scopes are replaced. Never throws and never changes status: a key that still cannot say simply stays as it is
+   * (Replace key keeps refusing and says why). One DB read per run for the one provider that asks; nothing for any other.
+   */
+  async adoptIdentity(workspaceId: string, id: string): Promise<boolean> {
+    const row = await this.db.query.connections.findFirst({ where: and(eq(connections.id, id), eq(connections.workspaceId, workspaceId)) });
+    if (!row) return false;
+    const descriptor = PROVIDER_REGISTRY.get(row.provider);
+    const have = (row.scopes ?? []) as string[];
+    if (!descriptor?.needsIdentity?.(have) || !descriptor.resolveScopes) return false;
+    try {
+      const scopes = await descriptor.resolveScopes(JSON.parse(open(row.authSealed)), this.fetcher);
+      if (descriptor.needsIdentity(scopes)) return false;
+      // The same key, so the same account: only a mode that differs from what was recorded would be odd, and then nothing is changed.
+      const mode = (s: string[]) => s.find((x) => x.startsWith('mode:'));
+      if (mode(have) && mode(have) !== mode(scopes)) return false;
+      await this.db.update(connections).set({ scopes }).where(and(eq(connections.id, id), eq(connections.workspaceId, workspaceId)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Hard-delete (MN-252 AC) — no soft-delete/tombstone for credentials. */
   async remove(workspaceId: string, id: string) {
     const deleted = await this.db

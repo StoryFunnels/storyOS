@@ -693,6 +693,8 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
           providerStats = { ...providerStats, post_run_error: hookMessage };
         }
       }
+      // Ticket #1475: an old connection without an account identity records it now that its key has just proven it works.
+      await this.connectionsService.adoptIdentity?.(source.workspaceId, source.connectionId).catch(() => false);
       return this.finishRun(source, startedAt, 'ok', null, stats, providerStats);
     } catch (error) {
       // Scrubbed here as well as where a provider builds its message: a run's error text is shown to every member who can see the source.

@@ -38,6 +38,12 @@ export const STRIPE_KEY_RESOURCES: Record<StripeRole, string[]> = {
   refunds: ['Refunds'],
 };
 
+/**
+ * Ticket #1475: Read on the Account itself, whichever objects are chosen. StoryOS refuses a key that cannot read its account (it
+ * could not tell the key from one belonging to another company), so every key needs it.
+ */
+export const STRIPE_KEY_ALWAYS_READ: readonly string[] = ['Account'];
+
 /** The Stripe resources to set to Read, for the chosen objects, in the order Stripe's own key form lists them (alphabetical). */
 export function keyResourcesFor(roles: readonly StripeRole[]): string[] {
   const names = new Set<string>();

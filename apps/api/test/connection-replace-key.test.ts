@@ -288,10 +288,10 @@ describe('a connection made before the account id was recorded', () => {
     // new key cannot read the account while the connection knows who it is: refused
     expect(compareStripeIdentity(known, ['mode:test']).ok).toBe(false);
     expect(compareStripeIdentity(['mode:test', 'account:A'], ['mode:test']).ok).toBe(false);
-    // neither side can say: accepted, but reported as unchecked
-    expect(compareStripeIdentity(['mode:test'], ['mode:test'])).toEqual({ ok: true, checked: false });
-    // the connection never knew: accepted, unchecked, and the id will be adopted
-    expect(compareStripeIdentity(['mode:test'], known)).toEqual({ ok: true, checked: false });
+    // ticket #1475: neither side can say: REFUSED now (it used to be accepted as "unchecked")
+    expect(compareStripeIdentity(['mode:test'], ['mode:test']).ok).toBe(false);
+    // the connection never knew who it was: refused until a sync run records the id (ticket #1475), even for a key that can say
+    expect(compareStripeIdentity(['mode:test'], known).ok).toBe(false);
     // same id wins even when the display name changed
     expect(compareStripeIdentity(known, ['mode:test', 'account:A renamed', 'account_id:acct_1'])).toEqual({ ok: true, checked: true });
     // a different id is refused even when the name is identical

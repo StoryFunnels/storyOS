@@ -172,6 +172,11 @@ essentials lives in `CLAUDE.md` so it applies by default.
       implement `compareIdentity` over the connection's `scopes`, so a key from
       a different account is refused (Stripe is the worked example), and extend
       `apps/web/src/lib/replace-key.ts` if its key is a single pasted value.
+      A provider that implements `compareIdentity` must not fail open: if a key
+      cannot name its account, connect and Replace key refuse it (ticket #1475;
+      `identity_checked: false` is only for a provider with no account notion,
+      such as Apify), and a connection without a stored identity learns it from
+      its first successful source run (`needsIdentity`).
       Replace key is app-only: there is deliberately no MCP tool that accepts a
       key (`packages/mcp/src/coverage.ts`).
 

@@ -4,6 +4,7 @@ import {
   buildSetupBody,
   classifyStripeKey,
   keyResourcesFor,
+  STRIPE_KEY_ALWAYS_READ,
   lowerFirst,
   matchLine,
   matchStatsOf,
@@ -42,6 +43,13 @@ describe('classifyStripeKey', () => {
     expect(classifyStripeKey('whsec_abc')).toEqual({ ok: false, reason: 'unrecognised' });
     expect(classifyStripeKey('rk_test_short')).toEqual({ ok: false, reason: 'unrecognised' });
     expect(classifyStripeKey('   ')).toEqual({ ok: false, reason: 'empty' });
+  });
+});
+
+describe('STRIPE_KEY_ALWAYS_READ (ticket #1475)', () => {
+  it('names Account: a key that cannot read its account is refused by the server whatever objects were chosen', () => {
+    expect(STRIPE_KEY_ALWAYS_READ).toEqual(['Account']);
+    expect(keyResourcesFor(ALL_STRIPE_ROLES)).not.toContain('Account');
   });
 });
 
