@@ -15,6 +15,8 @@
  * last person who remembered it (see redact-secrets.ts), while the names alone
  * still answer "which call was this?".
  */
+import { scrubStripeKeysDeep } from './stripe-key-scrub';
+
 const REDACTED = '[redacted]';
 
 /** Path segments that are themselves a credential: the segment right after each prefix. */
@@ -78,8 +80,18 @@ export function redactRequestSerializer(req: SerializedReq): SerializedReq {
   return req;
 }
 
+/**
+ * Ticket #1470 — pino `hooks.logMethod`: every argument of every log call (a Nest `Logger.warn(...)`, a request line, an error) is
+ * scrubbed of Stripe key-shaped tokens before it is serialized. Stripe's own error text quotes the key it rejected, and a failed sync
+ * is logged with `String(error)`; the message is also scrubbed where it is built, so this is the second net, not the only one.
+ */
+function scrubLogArgs(this: unknown, args: unknown[], method: (...a: unknown[]) => void): void {
+  method.apply(this, args.map((a) => scrubStripeKeysDeep(a)));
+}
+
 /** The pino-http options app.module.ts spreads into LoggerModule — exported so a test drives the real config. */
 export const requestLogRedaction = {
+  hooks: { logMethod: scrubLogArgs },
   /**
    * pino's default `req` serializer logs `headers` verbatim, so every single
    * request was writing its `authorization: Bearer mn_pat_…` and its session

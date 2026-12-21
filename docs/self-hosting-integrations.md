@@ -30,6 +30,7 @@ or self-managed.
 | SMTP | `smtp` | Host / port / from-address (optional user + pass) |
 | HTTP | `http` | Bearer token, basic auth, or a custom header for the `http_request` action, **plus a `base_url`**: the one URL prefix (scheme, host, port and path) the credential may be sent to. A rule on this connection can only call URLs inside it; anything else is refused before a request is made, and a redirect to another origin drops the credential. A connection made before `base_url` existed sends nothing until an admin sets one (`PATCH /workspaces/{ws}/connections/{id}` with `{ "base_url": "https://api.example.com/v1" }`). |
 | Shopify | `shopify` | Store `*.myshopify.com` domain + a custom app's Admin API access token (used by the product-catalogue sources) |
+| Stripe | `stripe` | A **restricted, read-only** API key (`rk_test_…` or `rk_live_…`) (used by the seven Stripe sources) |
 
 ### Shopify: creating the Admin API access token
 
@@ -97,6 +98,79 @@ webhook is purely an accelerator.
 
    Auto-registration of these webhooks from the connection is **not** wired yet
    (a noted follow-up); register them manually as above for now.
+
+### Stripe: creating a restricted read-only key
+
+Stripe is Tier A: you bring your own key, there is no StoryOS-owned OAuth app,
+and **no environment variable is needed** on a self-managed instance. StoryOS
+only ever *reads* from Stripe (it issues `GET` requests and nothing else), and it
+refuses a full secret key (`sk_…`) on purpose: a secret key can move money, so
+pasting one would hand StoryOS far more than it needs. Create a restricted key:
+
+1. In the Stripe Dashboard go to **Developers → API keys → Create restricted
+   key**.
+2. Give it a name (for example "StoryOS read-only") and set **Read** on the
+   resources you want to copy, leaving everything else at **None**:
+
+   | Resource | Needed for |
+   |---|---|
+   | **Customers** | Customers |
+   | **Products** | Products |
+   | **Prices** | Prices |
+   | **Subscriptions** | Subscriptions |
+   | **Invoices** | Invoices |
+   | **Charges** (shown as *Charges and Refunds* in some dashboards) | Payments, Refunds |
+   | **Events** (optional, recommended) | Spotting changed rows without re-reading everything |
+
+   A source whose resource has no Read permission fails its run with an error
+   naming the resource ("set Invoices to Read"); the other
+   sources keep working.
+3. Create the key and copy it — Stripe shows it once. Test-mode and live-mode
+   keys are both accepted, and the connection is labelled **test** or **live**
+   with the account name so you can tell them apart.
+4. In StoryOS, **Settings → Integrations → Stripe**, paste the key. StoryOS
+   checks it with one read of your account, then stores it encrypted at rest.
+   The key is never shown again, and it is removed from every log line, error
+   and API response.
+
+**What syncs.** Customers, Products, Prices, Subscriptions (including cancelled
+ones), Invoices, Payments (Stripe *charges*) and Refunds, each into its own
+database, with relations: Subscription → Customer, Price → Product, Invoice →
+Customer and Subscription, Payment → Customer and Invoice, Refund → Payment.
+Amounts are converted from Stripe's smallest currency unit into real money
+(a ¥5,000 invoice stays 5000, a 12,500-fils BHD charge becomes 12.500) and each
+row carries its currency in a Currency column. Payment intents that never
+produced a charge are not copied.
+
+**How it runs.** The first run copies everything and may take several scheduler
+passes on a large account; later runs read only what changed (new objects by
+creation time, edits and deletions through Stripe's events, which Stripe keeps
+for 30 days). Stripe has no "changed since" filter on its list endpoints, so a
+source that has not run for 25 days, or has not done a full pass in a week, does
+a complete re-read to be safe, and says so in its run history. Rate limits (429)
+are retried with backoff. A revoked key fails the run with a message to create a
+new key; the source keeps its schedule and recovers on the next run after you
+update the connection.
+
+**Guided setup.** `POST /api/v1/workspaces/{ws}/integrations/stripe/setup` (or
+the one-click flow in the app) creates the databases, relations and sources in
+one go. The schedule is chosen at setup (daily by default, or hourly) and can be
+changed afterwards on each source like any other source.
+
+**Matching customers onto an existing Clients or Companies database.** Instead
+of creating a Customers database you can point setup at one you already have,
+by its email field. The rules:
+
+- Emails are compared ignoring case and surrounding spaces.
+- Exactly one record with that email and no Stripe customer ID yet is adopted:
+  the Stripe customer ID and the Stripe-only columns are filled in, and your
+  own columns (name, email, phone, anything you added) are never changed.
+- Two or more records with that email: the customer is skipped and counted as
+  *ambiguous* in the run. Nothing is guessed.
+- No record with that email: the customer is skipped and counted as
+  *unmatched*. No record is created; invoices and payments still sync and link
+  up once the customer is matched.
+- A record that already holds a Stripe customer ID is never taken over.
 
 The **core** app — records, databases, views, automations, MCP — likewise needs
 none of these; they are optional add-ons a user turns on per workspace.
