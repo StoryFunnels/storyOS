@@ -26,6 +26,7 @@ import {
   STRIPE_OBJECTS,
   buildSetupBody,
   keyResourcesFor,
+  STRIPE_KEY_ALWAYS_READ,
   lowerFirst,
   matchLine,
   matchStatsOf,
@@ -177,7 +178,7 @@ export default function StripeIntegrationPage() {
               In the Stripe dashboard open <strong>Developers → API keys</strong> and choose <strong>Create restricted key</strong>.
             </li>
             <li>
-              Set these resources to <strong>Read</strong>: {keyResourcesFor(objects).join(', ') || 'none chosen yet'}. Leave everything else on <strong>None</strong>.
+              Set these resources to <strong>Read</strong>: {[...STRIPE_KEY_ALWAYS_READ, ...keyResourcesFor(objects)].join(', ')}. Leave everything else on <strong>None</strong>.
             </li>
             <li>
               Create the key and copy the value that starts with <code className="font-mono">rk_live_</code> (or <code className="font-mono">rk_test_</code> for test mode).

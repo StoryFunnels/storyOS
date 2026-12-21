@@ -117,6 +117,12 @@ export interface ProviderDescriptor {
    */
   compareIdentity?(existing: string[], next: string[]): { ok: true; checked: boolean } | { ok: false; message: string };
   /**
+   * Ticket #1475 — true when the connection's stored `scopes` lack the account identity this provider compares on Replace key (a
+   * Stripe connection made before the account id was recorded). A source run on such a connection asks the provider to read it once
+   * more and keeps it (`ConnectionsService.adoptIdentity`). Absent means the provider never needs this.
+   */
+  needsIdentity?(scopes: string[]): boolean;
+  /**
    * Ticket #51 — an OAuth2 provider whose code exchange is not the whole story (Meta: swap the short-lived user token for a
    * long-lived one, then list the pages that were granted and keep each page's own token). Runs right after the generic code
    * exchange; whatever it returns is what gets sealed as the connection's auth, and `scopes` is what is mirrored into the
