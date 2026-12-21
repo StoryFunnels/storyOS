@@ -24,6 +24,8 @@ import {
   buildRecurrence,
   describeRecurrence,
   DEFAULT_RECURRENCE_FORM,
+  nextRun,
+  recurrenceToForm,
   REPEAT_LABELS,
   WEEKDAY_LABELS,
   type RecurrenceFormState,
@@ -255,6 +257,85 @@ function useYoutubeChannels(ws: string, db: string, connectionId: string, enable
 
 /** "Sync from…" (#239): configure a source — provider → connection → config →
  * field mapping → schedule — then list/sync-now/delete existing ones. */
+/**
+ * The schedule controls (every hour / day / week at a UTC slot), shared by the new-source form and the per-source Schedule step so
+ * the two cannot drift (ticket #1473). Native controls, like the rest of this dialog; the Settings pages draw the same choice with
+ * MenuSelect in components/recurrence-picker.tsx.
+ */
+function ScheduleFields({ form, onChange }: { form: RecurrenceFormState; onChange: (next: RecurrenceFormState) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Select
+        aria-label="How often"
+        size="sm"
+        className="w-40"
+        value={form.kind}
+        onChange={(e) =>
+          onChange({ ...form, kind: e.target.value as RecurrenceKind })
+        }
+      >
+        {(Object.keys(REPEAT_LABELS) as RecurrenceKind[]).map((k) => (
+          <option key={k} value={k}>
+            {REPEAT_LABELS[k]}
+          </option>
+        ))}
+      </Select>
+
+      {form.kind === 'weekly' && (
+        <Select
+          aria-label="Day of week"
+          size="sm"
+          className="w-36"
+          value={form.weekday}
+          onChange={(e) =>
+            onChange({ ...form, weekday: Number(e.target.value) })
+          }
+        >
+          {WEEKDAY_LABELS.map((label, i) => (
+            <option key={label} value={i}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      )}
+
+      {(form.kind === 'daily' || form.kind === 'weekly') && (
+        <label className="flex items-center gap-1.5 text-label text-muted">
+          at
+          <Input
+            type="time"
+            size="sm"
+            aria-label="Time of day"
+            value={form.timeOfDay}
+            onChange={(e) =>
+              onChange({ ...form, timeOfDay: e.target.value })
+            }
+          />
+          UTC
+        </label>
+      )}
+
+      {form.kind === 'hourly' && (
+        <label className="flex items-center gap-1.5 text-label text-muted">
+          at minute
+          <Input
+            type="number"
+            min={0}
+            max={59}
+            size="sm"
+            aria-label="Minute past the hour"
+            className="w-20"
+            value={form.minute}
+            onChange={(e) =>
+              onChange({ ...form, minute: Number(e.target.value) })
+            }
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
 export function SourcesDialog({ ws, db, onDone }: { ws: string; db: string; onDone: () => void }) {
   const qc = useQueryClient();
   const fmt = useDateFormat();
@@ -281,7 +362,7 @@ export function SourcesDialog({ ws, db, onDone }: { ws: string; db: string; onDo
     calendarConnProvider?.availability_note,
   );
 
-  const [step, setStep] = useState<'list' | 'new' | 'runs' | 'edit'>('list');
+  const [step, setStep] = useState<'list' | 'new' | 'runs' | 'edit' | 'schedule'>('list');
   const [runsFor, setRunsFor] = useState<SourceSummary | null>(null);
 
   // --- #280: edit-mapping state (direction per field + conflict policy) ---
@@ -321,6 +402,39 @@ export function SourcesDialog({ ws, db, onDone }: { ws: string; db: string; onDo
       void qc.invalidateQueries({ queryKey: ['sources', ws, db] });
     },
     onError: (error) => toast.error(apiErrorMessage(error, 'Could not update the mapping')),
+  });
+
+  // --- per-source schedule (ticket #1473) ---
+  const [scheduleFor, setScheduleFor] = useState<SourceSummary | null>(null);
+  const [scheduleForm, setScheduleForm] = useState<RecurrenceFormState>(DEFAULT_RECURRENCE_FORM);
+  function openSchedule(s: SourceSummary) {
+    setScheduleFor(s);
+    setScheduleForm(s.recurrence ? recurrenceToForm(s.recurrence) : DEFAULT_RECURRENCE_FORM);
+    setStep('schedule');
+  }
+  const saveSchedule = useMutation({
+    mutationFn: async () => {
+      if (!scheduleFor) return null;
+      const recurrence = buildRecurrence(scheduleForm);
+      const { error } = await api.PATCH('/api/v1/workspaces/{ws}/databases/{db}/sources/{id}', {
+        params: { path: { ws, db, id: scheduleFor.id } },
+        body: { recurrence } as never,
+      } as never);
+      if (error) throw error;
+      return { recurrence, lastSyncAt: scheduleFor.last_sync_at };
+    },
+    onSuccess: (saved) => {
+      const next = saved ? nextRun(saved.recurrence, saved.lastSyncAt, new Date()) : null;
+      toast.success(
+        next?.kind === 'at'
+          ? `Schedule saved. Next run ${fmt.dateTime(next.at.toISOString())}`
+          : 'Schedule saved. It runs on the next tick',
+      );
+      setStep('list');
+      setScheduleFor(null);
+      void qc.invalidateQueries({ queryKey: ['sources', ws, db] });
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Could not save the schedule')),
   });
 
   // --- new-source wizard state ---
@@ -553,6 +667,14 @@ export function SourcesDialog({ ws, db, onDone }: { ws: string; db: string; onDo
     return `new:${dest.type}`;
   };
 
+  /** "Next run 22 Dec, 10:15" for a source that is running on a schedule; nothing while it is paused or in error (it will not run). */
+  function rowNextRun(s: SourceSummary): string | null {
+    if (s.status !== 'active') return null;
+    const next = nextRun(s.recurrence, s.last_sync_at, new Date());
+    if (!next) return null;
+    return next.kind === 'at' ? `Next run ${fmt.dateTime(next.at.toISOString())}` : 'Next run: on the next scheduler tick';
+  }
+
   if (step === 'runs' && runsFor) {
     return (
       <DialogContent title={`Runs — "${runsFor.name}"`} className="max-w-xl">
@@ -664,6 +786,37 @@ export function SourcesDialog({ ws, db, onDone }: { ws: string; db: string; onDo
           </Button>
           <Button disabled={updateMapping.isPending} onClick={() => updateMapping.mutate()}>
             {updateMapping.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      </DialogContent>
+    );
+  }
+
+  if (step === 'schedule' && scheduleFor) {
+    const preview = nextRun(buildRecurrence(scheduleForm), scheduleFor.last_sync_at, new Date());
+    return (
+      <DialogContent title={`Schedule — ${scheduleFor.name}`} className="max-w-2xl">
+        <div className="flex flex-col gap-3">
+          <p className="text-body text-muted">
+            Now: {describeRecurrence(scheduleFor.recurrence, scheduleFor.schedule)}. Runs once per slot at the chosen wall-clock time (UTC).
+          </p>
+          <ScheduleFields form={scheduleForm} onChange={setScheduleForm} />
+          <p className="text-meta text-muted" data-testid="source-schedule-next-run">
+            {preview?.kind === 'at' ? `Next run ${fmt.dateTime(preview.at.toISOString())}` : 'Runs on the next scheduler tick (within a minute)'}
+          </p>
+        </div>
+        <div className="mt-4 flex justify-between gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setStep('list');
+              setScheduleFor(null);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button onClick={() => saveSchedule.mutate()} disabled={saveSchedule.isPending}>
+            {saveSchedule.isPending ? 'Saving…' : 'Save schedule'}
           </Button>
         </div>
       </DialogContent>
@@ -939,74 +1092,7 @@ export function SourcesDialog({ ws, db, onDone }: { ws: string; db: string; onDo
           {provider && (
             <div className="flex flex-col gap-1.5">
               <Label>Schedule</Label>
-              <div className="flex flex-wrap items-center gap-2">
-                <Select
-                  size="sm"
-                  className="w-40"
-                  value={recurrenceForm.kind}
-                  onChange={(e) =>
-                    setRecurrenceForm((prev) => ({ ...prev, kind: e.target.value as RecurrenceKind }))
-                  }
-                >
-                  {(Object.keys(REPEAT_LABELS) as RecurrenceKind[]).map((k) => (
-                    <option key={k} value={k}>
-                      {REPEAT_LABELS[k]}
-                    </option>
-                  ))}
-                </Select>
-
-                {recurrenceForm.kind === 'weekly' && (
-                  <Select
-                    aria-label="Day of week"
-                    size="sm"
-                    className="w-36"
-                    value={recurrenceForm.weekday}
-                    onChange={(e) =>
-                      setRecurrenceForm((prev) => ({ ...prev, weekday: Number(e.target.value) }))
-                    }
-                  >
-                    {WEEKDAY_LABELS.map((label, i) => (
-                      <option key={label} value={i}>
-                        {label}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-
-                {(recurrenceForm.kind === 'daily' || recurrenceForm.kind === 'weekly') && (
-                  <label className="flex items-center gap-1.5 text-label text-muted">
-                    at
-                    <Input
-                      type="time"
-                      size="sm"
-                      aria-label="Time of day"
-                      value={recurrenceForm.timeOfDay}
-                      onChange={(e) =>
-                        setRecurrenceForm((prev) => ({ ...prev, timeOfDay: e.target.value }))
-                      }
-                    />
-                    UTC
-                  </label>
-                )}
-
-                {recurrenceForm.kind === 'hourly' && (
-                  <label className="flex items-center gap-1.5 text-label text-muted">
-                    at minute
-                    <Input
-                      type="number"
-                      min={0}
-                      max={59}
-                      size="sm"
-                      aria-label="Minute past the hour"
-                      className="w-20"
-                      value={recurrenceForm.minute}
-                      onChange={(e) =>
-                        setRecurrenceForm((prev) => ({ ...prev, minute: Number(e.target.value) }))
-                      }
-                    />
-                  </label>
-                )}
-              </div>
+              <ScheduleFields form={recurrenceForm} onChange={setRecurrenceForm} />
               <p className="text-meta text-muted">
                 Runs once per slot at the chosen wall-clock time — daily keeps well under API quotas.
               </p>
@@ -1111,15 +1197,23 @@ export function SourcesDialog({ ws, db, onDone }: { ws: string; db: string; onDo
             <div key={s.id} className="flex items-center justify-between gap-3 border-b border-border-default px-3 py-2 last:border-b-0">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-body font-medium text-ink">{s.name}</p>
-                <p className="mt-0.5 truncate text-meta text-muted">
+                <p className="mt-0.5 text-meta text-muted">
                   {s.provider_source} · {describeRecurrence(s.recurrence, s.schedule)} ·{' '}
                   <span className={s.status === 'error' ? 'text-error' : undefined}>{STATUS_LABEL[s.status]}</span>
                   {s.last_sync_at ? ` · last synced ${fmt.dateTime(s.last_sync_at)}` : ' · never synced'}
                 </p>
+                {rowNextRun(s) && (
+                  <p className="truncate text-meta text-muted" data-testid="source-next-run">
+                    {rowNextRun(s)}
+                  </p>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <Button variant="ghost" size="sm" onClick={() => syncNow.mutate(s.id)} disabled={syncNow.isPending}>
                   Sync now
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => openSchedule(s)}>
+                  Schedule
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => openEditMapping(s)}>
                   Edit mapping

@@ -36,6 +36,7 @@ import {
   sourceFailures,
   syncSummary,
   syncableSources,
+  syncNote,
   visibleNotes,
   type CustomerMode,
   type SetupResult,
@@ -79,6 +80,8 @@ export default function StripeIntegrationPage() {
 
   const form = { spaceId, connectionId, objects, customerMode, matchDatabaseId, matchEmailFieldId, namePrefix, displayCurrency, recurrence };
   const blocker = setupBlocker(form);
+  const synced = Boolean(outcomes && outcomes.length > 0);
+  const note = syncNote(synced);
 
   const setup = useMutation({
     mutationFn: async () => {
@@ -105,6 +108,7 @@ export default function StripeIntegrationPage() {
   const syncAll = useMutation({
     mutationFn: async (data: SetupResult) => {
       const done: SyncOutcome[] = [];
+      setOutcomes([]);
       // One at a time: the sources share one Stripe key and its rate limit.
       for (const source of syncableSources(data)) {
         const db = data.databases[source.role];
@@ -122,6 +126,8 @@ export default function StripeIntegrationPage() {
         } catch (error) {
           done.push({ role: source.role, status: 'error', error: apiErrorMessage(error, 'Sync failed') });
         }
+        // Each source's outcome lands as its run finishes, so the screen fills in rather than waiting for the last one.
+        setOutcomes([...done]);
       }
       return done;
     },
@@ -187,7 +193,7 @@ export default function StripeIntegrationPage() {
         <section className="mt-5 flex flex-col gap-5 rounded-[var(--radius-card)] border border-border-default bg-card p-5" data-testid="stripe-setup-form">
           <div>
             <h2 className="text-sm font-semibold text-ink">Set up Stripe</h2>
-            <p className="mt-1 text-body text-muted">Creates the databases, links them to each other, and attaches a source to each. Nothing syncs until the schedule runs or you press Sync now.</p>
+            <p className="mt-1 text-body text-muted">Creates the databases, links them to each other, and attaches a source to each. The first sync starts within about a minute; Sync now runs it straight away.</p>
           </div>
 
           {stripeConnections.length > 1 && (
@@ -365,10 +371,11 @@ export default function StripeIntegrationPage() {
                 ))}
               </ul>
             )}
-            {outcomes && <p className="text-body text-ink">{syncSummary(outcomes)}</p>}
+            {note && <p className="text-label text-muted">{note}</p>}
+            {synced && !syncAll.isPending && <p className="text-body text-ink">{syncSummary(outcomes!)}</p>}
             <div className="flex flex-wrap gap-2">
               <Button disabled={syncAll.isPending || syncableSources(result).length === 0} onClick={() => syncAll.mutate(result)}>
-                {syncAll.isPending ? 'Syncing…' : outcomes ? 'Sync again' : 'Sync now'}
+                {syncAll.isPending ? 'Syncing…' : synced ? 'Sync again' : 'Sync now'}
               </Button>
               <Button variant="ghost" onClick={() => setResult(null)}>
                 Set up more
