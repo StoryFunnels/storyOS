@@ -21,7 +21,7 @@ import { presetForConnection, type CustomApiPreset, type CustomApiPresetId } fro
  */
 export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
-  | 'youtube' | 'google-calendar' | 'shopify'
+  | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
   | 'apify' | 'openai'
   | 'delegate-agent';
@@ -159,6 +159,13 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'Orders and products into a database',
     backing: { kind: 'connections', providers: ['shopify'], connect: [{ providerId: 'shopify', label: 'Connect Shopify' }] },
     disconnectEffect: 'Syncs from Shopify stop, so the product catalogue stops updating. Databases and records already created stay.',
+  },
+  {
+    id: 'stripe',
+    label: 'Stripe',
+    blurb: 'Customers, subscriptions, invoices and payments into databases (read-only)',
+    backing: { kind: 'connections', providers: ['stripe'], connect: [{ providerId: 'stripe', label: 'Connect Stripe' }] },
+    disconnectEffect: 'Syncs from Stripe stop. Databases and records already created stay.',
   },
   {
     id: 'email',
