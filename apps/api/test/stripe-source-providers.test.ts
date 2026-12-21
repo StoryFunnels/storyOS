@@ -281,7 +281,9 @@ describe('stripe sync — failures (ticket #1470)', () => {
     const err = (await run(stripeCustomersProvider).catch((e: unknown) => e)) as StripeApiError;
     expect(err).toBeInstanceOf(StripeApiError);
     expect(err.kind).toBe('auth');
+    expect(err.message).toContain('Stripe rejected the key: it was revoked or lacks read access');
     expect(err.message).toContain('Create a new restricted key');
+    expect(err.needsReconnect).toBe(true);
     expect(err.message).not.toContain(fake.key);
     expect(err.message).not.toContain('PinewoodFAKE');
   });
@@ -290,6 +292,7 @@ describe('stripe sync — failures (ticket #1470)', () => {
     fake.forbid.add('invoices');
     const err = (await run(stripeInvoicesProvider).catch((e: unknown) => e)) as StripeApiError;
     expect(err.kind).toBe('permission');
+    expect(err.needsReconnect).toBe(true);
     expect(err.message).toContain('Invoices to Read');
     expect(err.message).not.toContain(fake.key);
   });
@@ -307,6 +310,7 @@ describe('stripe sync — failures (ticket #1470)', () => {
     fake.rateLimitNext = 99;
     const err = (await run(stripeCustomersProvider).catch((e: unknown) => e)) as StripeApiError;
     expect(err.kind).toBe('rate_limited');
+    expect(err.needsReconnect).toBe(false);
   });
 
   it('every spec has event types and an object name for change detection', () => {

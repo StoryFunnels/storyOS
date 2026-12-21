@@ -277,7 +277,7 @@ export const stripeInvoicesProvider = provider(
 export const stripePaymentsProvider = provider(
   'payments',
   'Stripe payments',
-  'Read-only copy of your Stripe payments, meaning charges: amount and amount refunded in real money, status, payment method type and the receipt link, keyed by the Stripe charge id (ch_…). Payment attempts that never produced a charge are not included. "customer_id" and "invoice_id" hold the related objects. Map "charge_id" as the external key.',
+  'Read-only copy of your Stripe payments, meaning charges: amount and amount refunded in real money, status, payment method type and the receipt link, keyed by the Stripe charge id (ch_…). Payment intents that never produced a charge are not synced. "customer_id" and "invoice_id" hold the related objects. Map "charge_id" as the external key.',
 );
 export const stripeRefundsProvider = provider(
   'refunds',
