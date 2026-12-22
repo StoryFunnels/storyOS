@@ -437,7 +437,7 @@ describe('limits and the key', () => {
     expect(res.body).toContain('Linear API key');
     const dry = await call(app, other.token, 'POST', `/workspaces/${ws2}/integrations/linear/images/dry-run`);
     expect(dry.statusCode).toBe(200);
-    expect(dry.json()).toMatchObject({ dry_run: true, linear_key_stored: false, counts: { found: 0 } });
+    expect(dry.json()).toMatchObject({ dry_run: true, linear_connected: false, counts: { found: 0 } });
   });
 });
 

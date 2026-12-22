@@ -77,7 +77,7 @@ export interface ImageCopyReport {
    */
   next_offset?: number;
   /** Whether the workspace has a Linear key stored (a dry run needs none; a real run does). */
-  linear_key_stored: boolean;
+  linear_connected: boolean;
   counts: {
     /** Distinct Linear-hosted image addresses found in the content read. */
     found: number;
@@ -214,7 +214,7 @@ export class LinearImageCopyService {
     const report: ImageCopyReport = {
       dry_run: dryRun,
       complete: true,
-      linear_key_stored: apiKey !== null,
+      linear_connected: apiKey !== null,
       counts: { found: all.length, places: units.length, copied: 0, already_done: 0, failed: 0, not_attempted: 0, descriptions_rewritten: 0, comments_rewritten: 0, places_not_updated: 0 },
       failures: [],
     };
