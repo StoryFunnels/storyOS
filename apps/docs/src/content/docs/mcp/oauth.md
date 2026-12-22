@@ -24,6 +24,21 @@ then:
 3. Receives a token and calls `POST /mcp` with it, exactly like the PAT flow, except the credential
    is minted by the authorization step instead of pasted by hand.
 
+## New to StoryOS
+
+You do not need an account or a workspace before you connect. A person who starts from Claude or ChatGPT
+can sign up in the middle of the connection:
+
+1. The client sends them to sign in. **Sign up** is one link away, and it keeps the connection: after the
+   account is created they land back on the Allow page, not on an empty app.
+2. With no workspace yet, the Allow page asks them to **Name your workspace** before **Allow**. The workspace
+   is created when they press **Allow** (they are its admin); **Deny** creates nothing. Because it is their only
+   workspace, the connection reaches it, and any they make later.
+3. The AI can also start the workspace itself: a new account with no workspace is told to ask what to call it and
+   then calls `create_workspace`, optionally with a starter template (see [MCP tools](/mcp/tools/)).
+
+The same plan limit on workspaces applies as in the app, and a refusal says so.
+
 ## What a connection can reach
 
 A connection is always an approved one, and it always has the full set of tools: **there is no

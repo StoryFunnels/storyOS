@@ -27,12 +27,29 @@ person's tab strip or hint cards, and the icon names are in **ICONS**. An [agent
 Runner](/concepts/agent-runs/) is offered a short list built for its role, and those tools keep their
 full descriptions, so it does not need a lead plus a second call.
 
+## Tool hints
+
+Every tool carries a human title and four hints that clients use to decide what to ask about before running it:
+
+- **Read-only**: it changes nothing in the workspace.
+- **Destructive**: it may delete or overwrite existing content, access or credentials. An update that replaces a
+  value counts, because the Free plan keeps no version history. A tool that only adds, or only changes how
+  something is shown (field or view order, a default view, your own preferences), is not destructive.
+- **Idempotent**: calling again with the same arguments changes nothing more. It is stated only where that is true.
+- **Reaches outside StoryOS**: the call can send an email, make an HTTP request, post to a social account, read from
+  a provider or fetch a URL.
+
+A tool that only reads is marked read-only even when its request is a POST (a filter or aggregate). A tool that
+reads but is metered or talks to a provider (for example `propose_schema` or `discover_source_fields`) is not
+marked read-only, so a client asks first. A tool missing from the table is treated as the worst case, never as safe.
+
 ## Read
 
 | Tool | What it does |
 |---|---|
 | `get_started` | Orientation, a workspace map, and an index of reference sections. Pass `section` to read one (FILTERS, ICONS, TOOL NOTES for a tool). |
 | `list_workspaces` | Workspaces the token can access: id, name, slug, description, role and whether Time off is on. No integration state or other settings. |
+| `create_workspace` | Make a workspace you will admin. The first call for a new account that has none: `list_workspaces` says so, and the AI asks the person what to call it. Pass `template` (a slug from `list_templates`) to apply a starter template straight away; if that step fails the workspace still exists, and the result says to apply the template with `apply_template` instead of calling this again. The same plan limit as the app. |
 | `list_databases` | Databases in a workspace. |
 | `describe_database` | A database's schema — exact `api_name`s, types, options, relation targets: what a write is keyed by. |
 | `search` | Full-text record search — turn a name into a real id. |
