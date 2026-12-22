@@ -10,6 +10,9 @@ sign them. It produces an **electronic signature with an audit trail**: who was 
 opened the link, when the code was mailed and confirmed, what they typed or drew, and the exact text
 they signed, all sealed into one PDF.
 
+For the step-by-step walkthrough in the app, see [Ask someone to sign](/guides/sign-requests/). Sign requests are
+on every plan.
+
 This is a record-keeping tool. It is not a "qualified" signature scheme, and whether a signed copy
 is enforceable depends on the document and on where you and the signer are. If a contract needs a
 particular kind of signature in your jurisdiction, check with a lawyer before relying on this.
