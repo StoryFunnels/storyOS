@@ -1,6 +1,8 @@
 'use client';
 
 import { entityGateView } from '@/components/quill/entity-gate';
+import { DocCopyLinkButton } from '@/components/doc-private-link-dialog';
+import { DOC_NOT_FOUND_HINT } from '@/lib/doc-link';
 import { entityQueryOptions, entityState } from '@/lib/entity-state';
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -52,7 +54,7 @@ export default function SpaceDocumentPage() {
 
   // #1291 — 404/403 is the one not-found page; a failed load is a Retry; only a load in flight says Loading.
   const state = entityState(query);
-  const blocked = entityGateView(state, () => void query.refetch());
+  const blocked = entityGateView(state, () => void query.refetch(), DOC_NOT_FOUND_HINT);
   if (blocked) return blocked;
   if (state.kind === 'loading' || !query.data) return <p className="p-6 text-sm text-muted">Loading…</p>;
   return <DocEditor ws={ws} doc={doc} initial={query.data} onRenamed={() => qc.invalidateQueries({ queryKey: ['space-docs'] })} />;
@@ -143,6 +145,7 @@ function DocEditor({
           }}
         />
         <span className="mt-2 flex shrink-0 items-center gap-0.5">
+          <DocCopyLinkButton ws={ws} docId={doc} spaceId={initial.space_id} title={title} />
           <MarkdownActions editor={editor} filename={title || 'document'} />
           <PdfExportAction ws={ws} doc={doc} title={title} />
           <PrintAction />

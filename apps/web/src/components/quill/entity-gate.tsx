@@ -11,10 +11,12 @@ import { QuillNotFound } from './not-found-view';
  *   failed → the load-failed state with a Retry. NEVER the 404: we do not know the thing is gone.
  *
  *   const blocked = entityGateView(entityState(query), query.refetch);
+ *
+ * `notFoundHint` (ticket #1482) adds one sentence under the 404 for a page whose link gets passed around.
  *   if (blocked) return blocked;
  */
-export function entityGateView(state: EntityState, onRetry?: () => void): ReactNode | null {
-  if (state.kind === 'gone') return <QuillNotFound />;
+export function entityGateView(state: EntityState, onRetry?: () => void, notFoundHint?: string): ReactNode | null {
+  if (state.kind === 'gone') return <QuillNotFound hint={notFoundHint} />;
   if (state.kind === 'failed') return <ViewQueryError error={state.error} onRetry={onRetry} />;
   return null;
 }
