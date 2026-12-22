@@ -228,7 +228,9 @@ export class IntegrationsController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'GitHub config (token presence + repos + App connect state)' })
+  @ApiOperation({
+    summary: 'GitHub config (token presence + repos + App connect state + per-repository sync status; only sync.working may be shown as "Working")',
+  })
   getConfig(@Req() req: WorkspaceRequest) {
     return this.github.getConfig(req.membership.workspaceId);
   }

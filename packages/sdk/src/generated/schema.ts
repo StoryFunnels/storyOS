@@ -2641,7 +2641,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** GitHub config (token presence + repos + App connect state) */
+        /** GitHub config (token presence + repos + App connect state + per-repository sync status; only sync.working may be shown as "Working") */
         get: operations["IntegrationsController_getConfig"];
         put?: never;
         /** Save GitHub token, repos, webhook secret and/or state automation */

@@ -360,6 +360,9 @@ export class GithubWebhookService {
       await this.github.recordIgnoredDelivery(workspaceId, repo, event);
       return { ok: true, event, skipped: 'repo_not_selected' };
     }
+    // Ticket #1477: "the last event received" for a tracked repo, shown next to the last sync so a silent webhook is visible. Only a repo
+    // that is actually selected is recorded (the set is bounded by the selection), and it never changes the answer.
+    if ((config.repos?.length ?? 0) > 0) await this.github.recordEvent(workspaceId, repo, event);
 
     const membership = await resolveGithubActor(this.db, workspaceId, config);
     if (!membership) {
