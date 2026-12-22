@@ -78,6 +78,11 @@ const EXCEPTIONS: Array<{ file: string; frag: string; why: string }> = [
     why: 'Time off: 44px touch targets on a calendar used by touch (SOFT_BTN / SOFT_ICON in time-off/month-grid.tsx), pending the ruling',
   },
   {
+    file: 'components/time-off/team-timeline.tsx',
+    frag: 'SOFT_BTN',
+    why: 'Time off, the Team view (#1447): the same month controls as the Month view beside it, so the two views of one page do not disagree on size; pending the same ruling',
+  },
+  {
     file: 'components/entity/mentions.tsx',
     frag: 'text-meta font-medium text-muted hover:text-ink',
     why: 'an inline "+N more" chip inside a field, not a button row',
