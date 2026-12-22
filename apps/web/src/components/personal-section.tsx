@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { PrivateDocLinkDialog } from '@/components/doc-private-link-dialog';
 import { GlyphSlot, SidebarRow } from '@/components/sidebar-row';
 import { SidebarRowMenu } from '@/components/sidebar-row-menu';
 import { markNewDocument } from '@/lib/new-doc-focus';
@@ -275,6 +276,7 @@ export function PersonalSection({ ws }: { ws: string }) {
   const qc = useQueryClient();
   const router = useRouter();
   const confirm = useConfirm();
+  const [linkDoc, setLinkDoc] = useState<PersonalDoc | null>(null);
   // #293 — destination list for "Move to shared space": every space that
   // ISN'T personal. Filters client-side off the same `useSpaces` response the
   // rest of the sidebar already fetches — the field was always on the wire
@@ -532,6 +534,8 @@ export function PersonalSection({ ws }: { ws: string }) {
             <SidebarRowMenu
               label={doc.title || 'Untitled'}
               actions={[
+                // #1482 — this document's link opens only for you: say so, and offer to move it.
+                { label: 'Copy link', onSelect: () => setLinkDoc(doc) },
                 ...sharedSpaces.map((s, i) => ({
                   label: s.name,
                   ...(i === 0 ? { sectionLabel: 'Move to shared space', separatorBefore: true } : {}),
@@ -610,6 +614,7 @@ export function PersonalSection({ ws }: { ws: string }) {
       </div>
       )}
       {newViewDialog}
+      {linkDoc && <PrivateDocLinkDialog ws={ws} docId={linkDoc.id} title={linkDoc.title} onClose={() => setLinkDoc(null)} />}
     </div>
   );
 }
