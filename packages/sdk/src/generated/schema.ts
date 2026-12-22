@@ -2899,7 +2899,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Linear config (key presence + team keys) */
+        /** Linear config (key presence + team keys) and the sync status. `sync.images` is the report of the last import that met Linear-hosted images: how many were copied into StoryOS, and `failures` lists each one still pointing at Linear (`reason`, or `not_attempted` when the per-import cap of 300 fetched images was reached) with the records it is in; `POST .../images/copy` copies those later */
         get: operations["LinearIntegrationsController_getConfig"];
         put?: never;
         /** Save Linear API key and/or team-key filter */
