@@ -61,6 +61,7 @@ Everyone on the calendar sees **who is away, when and what kind of leave it is**
 type, a swap). What stays yours is the **balance**:
 
 - **You and admins** see everything, including the balance.
+- **A teammate sees a booking that is waiting for approval** as waiting, but not who approves it or the note you wrote.
 - **A teammate never sees your balance**: not your days left, carried over, taken or booked. They do see
   your public holidays, so they can see when you are off for a national day.
 - An approver sees the days left of the person asking, on the request (see [Approvals](#approvals)).
@@ -248,6 +249,37 @@ When someone leaves the workspace, their days leave the calendar and the databas
 off removes the database and the **Time off** field on **Members**. Turning it on again rebuilds both
 from the calendar.
 
+## The who's-out message
+
+An admin can have StoryOS post who is away, once each working morning. It is **off** until an admin turns it on.
+At **08:00** in the workspace's time zone (UTC unless an admin sets another), on Monday to Friday and only when
+someone is away, it sends one line, such as *Out today: Priya (vacation, back 21 Jun), Omar (sick, back 10 Jan)*.
+It goes to Slack when Slack is connected, and otherwise, or when Slack does not take it, to every member's Inbox,
+once. It shows the real kind of leave, the same as the calendar does, and never balances, notes or approvers.
+
+**Where to turn it on:** open **Time off**, then its settings (admins only). The **Who's out** section has a switch,
+**Say who is out each morning**, a **time zone**, and a **Where it posts** line that says Slack, with its channel,
+when Slack is connected, and the Inbox otherwise, with a link to connect Slack. Changes save with the settings'
+save bar.
+
+## The calendar feed
+
+A person can subscribe to the Time off calendar from their own calendar app. It lists the same people and days as
+the Time off calendar: names, dates and the real kind of leave, approved days only, with your own holidays. It
+never carries notes, balances or approvers.
+
+**Where to turn it on:** open **Time off** and press **Subscribe** in the header (members and admins; guests have
+no feed). The dialog is off until you press **Turn on**. Then it shows your private address with a **Copy**
+button and short steps for Google Calendar, Apple Calendar and Outlook. **Rotate** and **Turn off** are in the same
+dialog, each behind a confirmation.
+
+**The address is a key.** Anyone who has it sees who is away, when and what kind of leave, for everyone on the
+calendar, until you rotate it. Only you see it, in that dialog. **Rotating** gives a new address and the old one
+stops working right away; **turning it off** does the same. A person who leaves the workspace loses theirs. The
+address cannot be managed through the API with an API token or a connected AI, because it is a secret. On a
+self-hosted instance, see
+[the feed and your proxy logs](/self-hosting/configuration/#the-time-off-calendar-feed-and-your-proxy-logs).
+
 ## Personal data
 
 A member's Time off is part of their data in the workspace: their days, their half days and leave
@@ -283,8 +315,8 @@ those records' history. Their name is blanked in the audit-log lines about their
   `GET .../time-off/requests` returns `{ mine, waiting_for_me }`; `POST .../time-off/requests/{booking}/approve`
   and `.../decline` take `{ note? }` (your own request answers 403 `time_off_own_request`).
 - **Who sees what (REST)**: on `GET .../time-off`, balances (`carried_over`, `days_left`, `used`, `booked`,
-  `requested`) are present only on your own entry, and on every entry for an admin. A teammate's leave of any
-  kind but vacation reads `kind: "away"`.
+  `requested`) are present only on your own entry, and on every entry for an admin. A teammate's bookings carry
+  their real `kind`, as the person's own do.
 - **MCP**: setting terms and naming leave types has no MCP tool yet. The `time_off` tool lists who is away (by default the next four weeks, with everyone's days
   left where you may see them), and marks, changes or removes your own days. `time_off_requests` lists your
   requests and those waiting for you, and approves or declines (approver or admin). An admin turns Time off on or off with
