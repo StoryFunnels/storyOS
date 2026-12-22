@@ -16,6 +16,8 @@ import { MenuSelect } from '@/components/ui/menu-select';
 import { SetupDisclosure } from '@/components/settings/setup-disclosure';
 import { AdvancedSection, SettingsBox, SettingsRow } from '@/components/settings/settings-chrome';
 import { GithubUntracked } from '@/components/settings/github-untracked';
+import { GithubSyncStatus } from '@/components/settings/github-sync-status';
+import type { GithubSync } from '@/lib/github-sync-status';
 import { GithubLinkDatabases } from '@/components/settings/github-link-databases';
 import { linkSaveBody, type LinkDatabaseOption } from '@/lib/github-link-databases';
 import { trackRequestBody } from '@/lib/github-untracked';
@@ -35,6 +37,8 @@ interface GithubConfig {
     repos: Array<{ repo: string; count: number; last_seen_at: string; last_event?: string }>;
     other_count: number;
   };
+  /** Ticket #1477: per-repository sync state and the server's verdict on whether it works. */
+  sync?: GithubSync;
 }
 
 interface InstallRepo {
@@ -184,19 +188,19 @@ export default function GitHubIntegrationPage() {
         pulls: number;
         linked: number;
         skipped?: { repo: string; reason: string }[];
+        issues_failed?: { repo: string; reason: string }[];
       };
     },
     onSuccess: (result) => {
       setSummary(result);
       void qc.invalidateQueries();
       const skipped = result.skipped ?? [];
+      const issuesFailed = result.issues_failed ?? [];
       const base = `Synced ${result.issues} issues, ${result.pulls} PRs, ${result.linked} auto-links`;
-      if (skipped.length > 0) {
-        // #193: partial success — one or more repos couldn't be read (no access /
-        // not found); the rest synced. Name them so the user can fix the config.
-        toast.warning(
-          `${base}. Skipped ${skipped.length}: ${skipped.map((s) => s.repo).join(', ')}`,
-        );
+      if (skipped.length > 0 || issuesFailed.length > 0) {
+        // #193 / ticket #1477: partial success. Say WHY per repository (the server's plain sentence), not only which repositories.
+        const why = [...skipped, ...issuesFailed].map((s) => `${s.repo}: ${s.reason}`);
+        toast.warning(`${base}. ${why.slice(0, 3).join(' ')}${why.length > 3 ? ` And ${why.length - 3} more: see Sync status.` : ''}`);
       } else {
         toast.success(base);
       }
@@ -269,6 +273,12 @@ export default function GitHubIntegrationPage() {
             </p>
           )}
         </SettingsBox>
+        </div>
+      )}
+
+      {hasCredential && (
+        <div className="mb-5 empty:hidden">
+          <GithubSyncStatus sync={config.data?.sync} />
         </div>
       )}
 
