@@ -1,0 +1,411 @@
+import { ConflictException, Inject, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
+import { DB } from '../db/db.module';
+import type { Db } from '../db/client';
+import { comments, workspaceFiles } from '../db/schema';
+import { DocumentsService } from '../documents/documents.service';
+import { EDITOR_IMAGE_MAX_BYTES, FilesService } from '../files/files.service';
+import { sniffImageMime } from '../files/image-sniff';
+import { recordLinearImageCopyEvent } from '../activity/structural-events';
+import { LinearService } from './linear.service';
+import { findLinearUploadUrls, linearUploadKey, redactLinearUrl, rewriteLinearUploadUrls } from './linear-image-urls';
+import { fetchLinearUpload, type LinearUploadFetchOptions } from './linear-upload-fetch';
+
+/**
+ * Ticket #1478 - copy the images a workspace still holds as `uploads.linear.app` addresses into StoryOS, and point the text at the copy.
+ *
+ * WHY. Linear keeps an uploaded image private: without a Linear sign-in the address answers 401, and when a team leaves Linear the
+ * images go with it. The importer keeps the address as text (markdown-to-blocks.ts), so a team that has cut over reads descriptions and
+ * comments whose pictures only Linear can serve. This is the REPAIR for a team that has already cut over, while its Linear key still
+ * works. (Copying inside the import itself is the second part of the ticket; `copyImages` below is the step it reuses.)
+ *
+ * WHAT IT TOUCHES. Descriptions (a record's document - an issue's description, a project document is one too) and comments of the
+ * whole workspace, found by the address itself rather than by "which records came from Linear": the set is defined by the thing we are
+ * repairing, so content moved or pasted since the import is covered, and nothing that holds no Linear address is read twice. Only the
+ * address is changed, in place (linear-image-urls.ts): no block is rebuilt, flattened or reordered. The hidden `linear_description`
+ * bookkeeping text is left as it is on purpose - it is what the next sync compares Linear's own text with.
+ *
+ * WHERE THE COPY LIVES. As an editor image (`workspace_files`, the store the editor itself uses and the one `/api/v1/files/<id>` serves),
+ * not as a record attachment: an attachment is bound to one record and downloaded through an authenticated route, so an `<img>` in a
+ * comment on another record could not load it. It is stored through `FilesService.upload`, so it has exactly the editor image's limits
+ * (10 MB; PNG, JPEG, GIF or WebP by its BYTES; SVG refused).
+ *
+ * SAFE TO RUN TWICE. A rewritten address no longer matches, so a finished image is never found again. A copy made but not yet written
+ * into the text (a crash, a document edited meanwhile) is found by its key - the file's name carries a hash of the Linear address - and
+ * reused, not stored a second time. A run is bounded (`limit` images, a time budget) and says `complete: false` when it stopped short;
+ * running it again carries on.
+ *
+ * SIDE EFFECTS. A document is written through `DocumentsService.put` as source `import` with the mention reconcile skipped: it keeps its
+ * version history and shows in the activity feed as "edited the description" by the admin who ran this, but nobody is notified, no
+ * backlink changes and no automation fires (the document write emits no event). A comment is rewritten in place: no `edited` mark, its
+ * `updated_at` kept, no notification. Both writes are compare-and-set against what was read, so a person's concurrent edit is never
+ * overwritten; that place is reported and the next run does it.
+ *
+ * CREDENTIAL. The stored Linear key is read here and handed to `fetchLinearUpload`, which sends it only to `uploads.linear.app`. It is
+ * never returned, logged, or written to the audit log (counts only).
+ */
+export type ImageFailureReason =
+  | 'unauthorized' | 'forbidden' | 'not_found' | 'too_large' | 'not_an_image' | 'rate_limited' | 'redirect_refused' | 'blocked_address' | 'network' | 'http_error' | 'store_failed';
+
+export interface ImagePlace {
+  kind: 'description' | 'comment';
+  record_id: string;
+  database_id: string;
+  database: string;
+  record_number: number | null;
+  record_title: string;
+  comment_id?: string;
+}
+
+export interface ImageFailure {
+  /** Origin + path; the query and fragment (which may carry a token) are never shown. */
+  url: string;
+  reason: ImageFailureReason;
+  http_status?: number;
+  places: ImagePlace[];
+  places_truncated?: boolean;
+}
+
+export interface ImageCopyReport {
+  dry_run: boolean;
+  /** False when the run stopped before every image was dealt with (limit, time budget, or a rejected key): run it again. */
+  complete: boolean;
+  stopped_because?: 'limit' | 'time_budget' | 'linear_key_rejected' | 'more_content_than_one_read' | 'places_not_updated';
+  /**
+   * When `complete` is false: the `offset` to send next so the run goes on past the images that cannot be copied (they stay in the text, so
+   * they stay in the list; without it a few permanent failures at the front of the list would use every call's `limit`). Absent when complete.
+   */
+  next_offset?: number;
+  /** Whether the workspace has a Linear key stored (a dry run needs none; a real run does). */
+  linear_key_stored: boolean;
+  counts: {
+    /** Distinct Linear-hosted image addresses found in the content read. */
+    found: number;
+    /** Descriptions + comments that hold at least one such address. */
+    places: number;
+    /** Stored as a new copy by this run. A dry run: how many it would store. */
+    copied: number;
+    /** Already had a copy from an earlier run, reused rather than stored again. */
+    already_done: number;
+    failed: number;
+    /** Found but not tried this call (over the limit / out of time). */
+    not_attempted: number;
+    descriptions_rewritten: number;
+    comments_rewritten: number;
+    /** Places whose text could not be updated this call (edited meanwhile): their copies are kept, the next run writes them. */
+    places_not_updated: number;
+  };
+  failures: ImageFailure[];
+  failures_truncated?: boolean;
+}
+
+export interface ImageCopyOptions {
+  dryRun: boolean;
+  /** Most distinct images dealt with in one call. */
+  limit?: number;
+  /** Distinct images to skip at the front of the list (see `next_offset`). */
+  offset?: number;
+}
+
+/** One stored text that holds Linear addresses. */
+interface Unit {
+  kind: 'description' | 'comment';
+  place: ImagePlace;
+  /** description: the document's version; comment: unused. */
+  version: number;
+  content: unknown;
+  /** comment: its updated_at, kept. */
+  updatedAt?: Date;
+  urls: string[];
+}
+
+const DEFAULT_LIMIT = 100;
+const MAX_LIMIT = 500;
+const SCAN_LIMIT = 1000;
+const MAX_FAILURES_LISTED = 200;
+const MAX_PLACES_PER_FAILURE = 5;
+const COPY_PREFIX = 'linear-';
+
+type Row = Record<string, unknown>;
+const rowsOf = (res: unknown): Row[] => (res as { rows: Row[] }).rows;
+
+/** Copy the file's key out of the name `linear-<24 hex>-<name>`. */
+const keyOfFilename = (name: string): string | null => /^linear-([0-9a-f]{24})-/.exec(name)?.[1] ?? null;
+
+export type ImageOutcome = { status: 'copied' | 'already_done'; copyUrl: string } | { status: 'failed'; reason: ImageFailureReason; httpStatus?: number };
+
+@Injectable()
+export class LinearImageCopyService {
+  private readonly logger = new Logger(LinearImageCopyService.name);
+  /** Swappable in tests: the transport the guarded fetch uses (its address checks still run), the clock and the sleep. */
+  transport: typeof fetch | undefined;
+  sleep: LinearUploadFetchOptions['sleep'];
+  now: LinearUploadFetchOptions['now'];
+  /** Images fetched at once. Low on purpose: Linear's uploads host is shared with the rest of the team's traffic. */
+  concurrency = 3;
+  /** Stop starting new images after this long, so a call answers before a proxy gives up. */
+  timeBudgetMs = 100_000;
+  /** One run per workspace at a time (in this process). A second call is refused rather than racing the first. */
+  private readonly running = new Set<string>();
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly linear: LinearService,
+    private readonly files: FilesService,
+    private readonly documents: DocumentsService,
+  ) {}
+
+  // ───────────────────────────────── the cheap count (cut-over screen) ─────────────────────────────────
+
+  /**
+   * How many descriptions and comments still hold a Linear-hosted address, per space, in two queries. A candidate filter only (the text
+   * contains the host): the exact rule is `findLinearUploadUrls`, used by the run. Never reads a body into memory.
+   */
+  async pendingBySpace(workspaceId: string): Promise<Map<string, { descriptions: number; comments: number }>> {
+    const out = new Map<string, { descriptions: number; comments: number }>();
+    const add = (spaceId: string, key: 'descriptions' | 'comments', n: number) => {
+      const cur = out.get(spaceId) ?? { descriptions: 0, comments: 0 };
+      cur[key] += n;
+      out.set(spaceId, cur);
+    };
+    const docs = await this.db.execute(sql`
+      SELECT db.space_id AS space_id, count(*)::int AS n
+      FROM documents d JOIN records r ON r.id = d.record_id JOIN databases db ON db.id = r.database_id
+      WHERE db.workspace_id = ${workspaceId} AND r.deleted_at IS NULL AND d.content::text LIKE '%uploads.linear.app/%'
+      GROUP BY db.space_id`);
+    for (const r of rowsOf(docs)) add(String(r['space_id']), 'descriptions', Number(r['n']));
+    const coms = await this.db.execute(sql`
+      SELECT db.space_id AS space_id, count(*)::int AS n
+      FROM comments c JOIN records r ON r.id = c.record_id JOIN databases db ON db.id = r.database_id
+      WHERE db.workspace_id = ${workspaceId} AND r.deleted_at IS NULL AND c.deleted_at IS NULL AND c.body::text LIKE '%uploads.linear.app/%'
+      GROUP BY db.space_id`);
+    for (const r of rowsOf(coms)) add(String(r['space_id']), 'comments', Number(r['n']));
+    return out;
+  }
+
+  // ───────────────────────────────── the run ─────────────────────────────────
+
+  async run(workspaceId: string, actorId: string, options: ImageCopyOptions): Promise<ImageCopyReport> {
+    const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(options.limit ?? DEFAULT_LIMIT)));
+    const offset = Math.max(0, Math.floor(options.offset ?? 0));
+    let apiKey: string | null = null;
+    try {
+      apiKey = await this.linear.apiKeyFor(workspaceId);
+    } catch (error) {
+      if (!options.dryRun) throw error; // a real run needs the key: "Configure a Linear API key first"
+    }
+    if (this.running.has(workspaceId)) throw new ConflictException('A Linear image copy is already running for this workspace. Wait for it to answer, then run it again.');
+    this.running.add(workspaceId);
+    try {
+      return await this.runUnlocked(workspaceId, actorId, apiKey, limit, offset, options.dryRun);
+    } finally {
+      this.running.delete(workspaceId);
+    }
+  }
+
+  private async runUnlocked(workspaceId: string, actorId: string, apiKey: string | null, limit: number, offset: number, dryRun: boolean): Promise<ImageCopyReport> {
+    const { units, truncated } = await this.scan(workspaceId);
+    const places = new Map<string, ImagePlace[]>();
+    for (const u of units) for (const url of u.urls) (places.get(url) ?? places.set(url, []).get(url)!).push(u.place);
+    const all = [...places.keys()];
+    const addresses = all.slice(offset);
+    const existing = await this.existingCopies(workspaceId);
+
+    const report: ImageCopyReport = {
+      dry_run: dryRun,
+      complete: true,
+      linear_key_stored: apiKey !== null,
+      counts: { found: all.length, places: units.length, copied: 0, already_done: 0, failed: 0, not_attempted: 0, descriptions_rewritten: 0, comments_rewritten: 0, places_not_updated: 0 },
+      failures: [],
+    };
+    if (truncated) { report.complete = false; report.stopped_because = 'more_content_than_one_read'; }
+
+    if (dryRun) {
+      // Nothing is fetched or written: what a real run would do, by what already has a copy.
+      report.complete = !truncated;
+      for (const url of all) {
+        if (existing.has(linearUploadKey(url))) report.counts.already_done++;
+        else report.counts.copied++;
+      }
+      return report;
+    }
+
+    const batch = addresses.slice(0, limit);
+    report.counts.not_attempted = addresses.length - batch.length;
+    if (report.counts.not_attempted > 0) { report.complete = false; report.stopped_because ??= 'limit'; }
+
+    const outcomes = await this.copyImages(workspaceId, actorId, apiKey!, batch, existing, report);
+
+    // Rewrite each place with the addresses that were copied; one that failed stays as it was.
+    const replacements = new Map<string, string>();
+    for (const [url, o] of outcomes) if (o.status !== 'failed') replacements.set(url, o.copyUrl);
+    const notUpdated: Unit[] = [];
+    for (const u of units) {
+      const mine = new Map([...replacements].filter(([url]) => u.urls.includes(url)));
+      if (mine.size === 0) continue;
+      const written = await this.writeUnit(workspaceId, actorId, u, mine);
+      if (written === 'written') report.counts[u.kind === 'description' ? 'descriptions_rewritten' : 'comments_rewritten']++;
+      else if (written === 'not_updated') { report.counts.places_not_updated++; notUpdated.push(u); }
+    }
+
+    for (const [url, o] of outcomes) {
+      if (o.status === 'copied') report.counts.copied++;
+      else if (o.status === 'already_done') report.counts.already_done++;
+      else if (o.status === 'failed') {
+        report.counts.failed++;
+        if (report.failures.length >= MAX_FAILURES_LISTED) { report.failures_truncated = true; continue; }
+        const where = places.get(url) ?? [];
+        report.failures.push({
+          url: redactLinearUrl(url), reason: o.reason, ...(o.httpStatus ? { http_status: o.httpStatus } : {}),
+          places: where.slice(0, MAX_PLACES_PER_FAILURE), ...(where.length > MAX_PLACES_PER_FAILURE ? { places_truncated: true } : {}),
+        });
+      }
+    }
+    if (report.counts.places_not_updated > 0) { report.complete = false; report.stopped_because ??= 'places_not_updated'; }
+    if (!report.complete) {
+      // The attempted images are a prefix of the list; the ones still in the text (failed, or copied but not written) stay in it.
+      const stuck = new Set<string>([...outcomes].filter(([, o]) => o.status === 'failed').map(([url]) => url));
+      for (const u of notUpdated) for (const url of u.urls) if (replacements.has(url)) stuck.add(url);
+      report.next_offset = offset + stuck.size;
+    }
+
+    // Counts only: never an address, a title or the key.
+    const failuresByReason: Record<string, number> = {};
+    for (const f of report.failures) failuresByReason[f.reason] = (failuresByReason[f.reason] ?? 0) + 1;
+    await recordLinearImageCopyEvent(this.db, {
+      workspaceId,
+      counts: {
+        images_found: report.counts.found, images_copied: report.counts.copied, images_already_done: report.counts.already_done, images_failed: report.counts.failed,
+        images_not_attempted: report.counts.not_attempted, descriptions_rewritten: report.counts.descriptions_rewritten, comments_rewritten: report.counts.comments_rewritten,
+      },
+      failuresByReason,
+      complete: report.complete,
+    }).catch((error) => this.logger.error(`linear image copy for ${workspaceId}: the audit event could not be written: ${String(error)}`));
+    return report;
+  }
+
+  /**
+   * Ticket #1478 - the COPY STEP, reusable by the import (part 2): for each Linear address, make sure StoryOS holds a copy and say where.
+   * Idempotent by the address's key (an address already copied is reused), bounded in concurrency, and it never throws for one image: a
+   * failure is that image's outcome. `existing` is the key -> file id map of copies already made (`existingCopies`).
+   */
+  async copyImages(
+    workspaceId: string, actorId: string, apiKey: string, addresses: string[], existing: Map<string, string>,
+    state?: { complete: boolean; stopped_because?: ImageCopyReport['stopped_because']; counts: { not_attempted: number } },
+  ): Promise<Map<string, ImageOutcome>> {
+    const outcomes = new Map<string, ImageOutcome>();
+    const started = Date.now();
+    let next = 0;
+    let rejected = 0;
+    const worker = async () => {
+      for (;;) {
+        const address = addresses[next++];
+        if (address === undefined) return;
+        if (Date.now() - started > this.timeBudgetMs || rejected >= 3) {
+          if (state) { state.complete = false; state.stopped_because = rejected >= 3 ? 'linear_key_rejected' : 'time_budget'; state.counts.not_attempted++; }
+          continue; // drain the queue, counting what was left
+        }
+        const outcome = await this.copyOne(workspaceId, actorId, apiKey, address, existing);
+        if (outcome.status === 'failed' && outcome.reason === 'unauthorized') rejected++;
+        outcomes.set(address, outcome);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, this.concurrency) }, worker));
+    return outcomes;
+  }
+
+  private async copyOne(workspaceId: string, actorId: string, apiKey: string, address: string, existing: Map<string, string>): Promise<ImageOutcome> {
+    const key = linearUploadKey(address);
+    const have = existing.get(key);
+    if (have) return { status: 'already_done', copyUrl: `/api/v1/files/${have}` };
+
+    const got = await fetchLinearUpload(address, apiKey, {
+      maxBytes: EDITOR_IMAGE_MAX_BYTES, transport: this.transport, sleep: this.sleep, now: this.now,
+    });
+    if (!got.ok) return { status: 'failed', reason: got.reason, ...(got.status ? { httpStatus: got.status } : {}) };
+    const mime = sniffImageMime(got.bytes);
+    if (!mime) return { status: 'failed', reason: 'not_an_image' };
+    const base = (parseName(address) || 'image').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60);
+    try {
+      const stored = await this.files.upload(workspaceId, { filename: `${COPY_PREFIX}${key}-${base}`, mime, data: got.bytes }, actorId);
+      existing.set(key, stored.id);
+      return { status: 'copied', copyUrl: stored.url };
+    } catch (error) {
+      if (error instanceof UnprocessableEntityException) return { status: 'failed', reason: 'too_large' };
+      this.logger.warn(`linear image copy for ${workspaceId}: storing one image failed: ${error instanceof Error ? error.name : 'error'}`);
+      return { status: 'failed', reason: 'store_failed' };
+    }
+  }
+
+  /** The copies this workspace already holds, by the key in their name. */
+  async existingCopies(workspaceId: string): Promise<Map<string, string>> {
+    const rows = await this.db
+      .select({ id: workspaceFiles.id, filename: workspaceFiles.filename })
+      .from(workspaceFiles)
+      .where(and(eq(workspaceFiles.workspaceId, workspaceId), sql`${workspaceFiles.filename} LIKE ${`${COPY_PREFIX}%`}`, sql`${workspaceFiles.revokedAt} IS NULL`));
+    const out = new Map<string, string>();
+    for (const r of rows) { const k = keyOfFilename(r.filename); if (k) out.set(k, r.id); }
+    return out;
+  }
+
+  // ───────────────────────────────── reading and writing the text ─────────────────────────────────
+
+  private async scan(workspaceId: string): Promise<{ units: Unit[]; truncated: boolean }> {
+    const docs = rowsOf(await this.db.execute(sql`
+      SELECT d.record_id, d.version, d.content, r.database_id, r.number, r.title, db.name AS database_name
+      FROM documents d JOIN records r ON r.id = d.record_id JOIN databases db ON db.id = r.database_id
+      WHERE db.workspace_id = ${workspaceId} AND d.content::text LIKE '%uploads.linear.app/%'
+      ORDER BY r.created_at, r.id LIMIT ${SCAN_LIMIT}`));
+    const coms = rowsOf(await this.db.execute(sql`
+      SELECT c.id, c.record_id, c.body, c.updated_at, r.database_id, r.number, r.title, db.name AS database_name
+      FROM comments c JOIN records r ON r.id = c.record_id JOIN databases db ON db.id = r.database_id
+      WHERE db.workspace_id = ${workspaceId} AND c.deleted_at IS NULL AND c.body::text LIKE '%uploads.linear.app/%'
+      ORDER BY c.created_at, c.id LIMIT ${SCAN_LIMIT}`));
+    const place = (r: Row, kind: ImagePlace['kind'], commentId?: string): ImagePlace => ({
+      kind, record_id: String(r['record_id']), database_id: String(r['database_id']), database: String(r['database_name']),
+      record_number: r['number'] === null || r['number'] === undefined ? null : Number(r['number']), record_title: String(r['title'] ?? ''),
+      ...(commentId ? { comment_id: commentId } : {}),
+    });
+    const units: Unit[] = [];
+    for (const r of docs) {
+      const urls = findLinearUploadUrls(r['content']);
+      if (urls.length > 0) units.push({ kind: 'description', place: place(r, 'description'), version: Number(r['version']), content: r['content'], urls });
+    }
+    for (const r of coms) {
+      const urls = findLinearUploadUrls(r['body']);
+      const updatedAt = r['updated_at'] instanceof Date ? r['updated_at'] : new Date(String(r['updated_at']));
+      if (urls.length > 0) units.push({ kind: 'comment', place: place(r, 'comment', String(r['id'])), version: 0, content: r['body'], updatedAt, urls });
+    }
+    return { units, truncated: docs.length >= SCAN_LIMIT || coms.length >= SCAN_LIMIT };
+  }
+
+  private async writeUnit(workspaceId: string, actorId: string, u: Unit, replacements: Map<string, string>): Promise<'written' | 'not_updated' | 'unchanged'> {
+    const { value, changed } = rewriteLinearUploadUrls(u.content, replacements);
+    if (!changed) return 'unchanged';
+    try {
+      if (u.kind === 'description') {
+        // Compare-and-set on the version read: a person who edited meanwhile gets a 409 here, never an overwrite.
+        await this.documents.put(workspaceId, u.place.database_id, u.place.record_id, value, u.version, actorId, 'import', undefined, undefined, { skipMentions: true });
+        return 'written';
+      }
+      const done = await this.db
+        .update(comments)
+        .set({ body: value as never, updatedAt: u.updatedAt })
+        .where(and(eq(comments.id, u.place.comment_id!), sql`${comments.body} = ${JSON.stringify(u.content)}::jsonb`))
+        .returning({ id: comments.id });
+      return done.length === 1 ? 'written' : 'not_updated';
+    } catch (error) {
+      if (error instanceof ConflictException) return 'not_updated';
+      this.logger.warn(`linear image copy for ${workspaceId}: rewriting one ${u.kind} failed: ${error instanceof Error ? error.name : 'error'}`);
+      return 'not_updated';
+    }
+  }
+}
+
+function parseName(address: string): string {
+  try {
+    return decodeURIComponent(new URL(address).pathname.split('/').filter(Boolean).pop() ?? '');
+  } catch {
+    return '';
+  }
+}

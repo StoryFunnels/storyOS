@@ -272,6 +272,7 @@ const SENTENCES: Record<string, [payload: unknown, sentence: string]> = {
   'linear_ownership.changed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, to: 'storyos' }, 'Handed ownership to StoryOS for the Linear team “ENG”'],
   'linear_ownership.failed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, to: 'storyos' }, 'The switch to StoryOS did not complete (still owned by Linear) for the Linear team “ENG”'],
   'linear_status_write_back.changed': [{ object: { kind: 'linear_team', id: 'ENG', name: 'Linear team ENG' }, enabled: true }, 'Turned on writing status changes to Linear for the team “ENG”'],
+  'linear_images.copied': [{ object: { kind: 'linear_images', id: 'w', name: 'Linear-hosted images' }, images_copied: 24, images_failed: 2 }, 'Copied the images held at Linear into StoryOS · 24 copied, 2 could not be copied'],
   'publishing.enabled': [named('Post scheduled posts to X: @acme'), 'Turned on publishing: “Post scheduled posts to X: @acme”'],
   'publishing.disabled': [named('Post scheduled posts to X: @acme'), 'Paused publishing: “Post scheduled posts to X: @acme”'],
   'team.created': [named('Foundation'), 'Created the team “Foundation”'],

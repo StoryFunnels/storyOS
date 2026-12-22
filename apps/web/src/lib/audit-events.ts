@@ -160,6 +160,11 @@ const PHRASES: Record<string, PhraseFn> = {
   // Ticket #1390 - status write-back to Linear, per team (the object's id is the team key).
   'linear_status_write_back.changed': (p) =>
     sentence(p.enabled === true ? 'Turned on writing status changes to Linear for the team' : 'Turned off writing status changes to Linear for the team', { name: str(asRecord(p.object).id) }),
+  // Ticket #1478 - images copied out of Linear's own storage into StoryOS (counts only in the payload).
+  'linear_images.copied': (p) => {
+    const n = (v: unknown) => (typeof v === 'number' ? v : 0);
+    return sentence('Copied the images held at Linear into StoryOS', { name: null, detail: `${n(p.images_copied)} copied, ${n(p.images_failed)} could not be copied` });
+  },
   'publishing.enabled': (p) => sentence('Turned on publishing:', { name: str(asRecord(p.object).name) }),
   'publishing.disabled': (p) => sentence('Paused publishing:', { name: str(asRecord(p.object).name) }),
   // Ticket #1425 - teams and exceptions. A grant names WHAT was shared (target) and the team; an exception names the person's id only in the payload, never printed.

@@ -337,3 +337,26 @@ export async function recordConnectionKeyReplaced(
     agentName: actor?.agentName ?? null,
   });
 }
+
+/**
+ * Ticket #1478 - an admin copied (or tried to copy) the images a workspace still holds as Linear-hosted addresses into StoryOS. Same
+ * table and attribution as `recordLinearOwnershipEvent`: actor = the admin, `source` as the call came. Typed `linear_images.copied`.
+ * The payload is COUNTS ONLY: how many images were copied, already done and failed, how many documents and comments were rewritten,
+ * and the failures by reason. Never an address (a Linear upload address can carry a token), a title or the credential.
+ */
+export async function recordLinearImageCopyEvent(
+  db: Db | Tx,
+  event: { workspaceId: string; counts: Record<string, number>; failuresByReason: Record<string, number>; complete: boolean },
+): Promise<void> {
+  const actor = currentActor();
+  await db.insert(activityEvents).values({
+    workspaceId: event.workspaceId,
+    recordId: null,
+    actorId: actor?.userId ?? null,
+    type: 'linear_images.copied',
+    payload: { object: { kind: 'linear_images', id: event.workspaceId, name: 'Linear-hosted images' }, ...event.counts, failures_by_reason: event.failuresByReason, complete: event.complete },
+    source: actor?.source ?? null,
+    agentId: actor?.agentId ?? null,
+    agentName: actor?.agentName ?? null,
+  });
+}
