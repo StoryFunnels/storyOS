@@ -7,5 +7,6 @@ import { FilesService } from './files.service';
   imports: [WorkspacesModule],
   controllers: [FilesController, PublicFilesController, FileDownloadController],
   providers: [FilesService],
+  exports: [FilesService], // ticket #1478: the Linear image copy stores what it fetches as editor images
 })
 export class FilesModule {}
