@@ -80,6 +80,8 @@ export const httpProvider: ProviderDescriptor = {
   label: 'HTTP (custom API)',
   authKind: 'api_key',
   tier: 'api_key',
+  // Ticket #1472 — Replace key: only the credential is replaceable; everything else the connection holds is kept.
+  keyFields: ['auth_style', 'token', 'username', 'password', 'headers'],
   async healthCheck(auth: unknown): Promise<void> {
     const a = (auth ?? {}) as Partial<HttpConnectionAuth>;
     const baseProblem = httpBaseUrlProblem(a.base_url);

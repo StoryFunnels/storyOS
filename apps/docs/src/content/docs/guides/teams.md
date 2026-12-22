@@ -45,10 +45,16 @@ today.* Open a team to see **Members** and **What this team can open**.
 - **What this team can open** lists every space and its databases with the team's level. Pick a level on a row, or **No
   access** to take the share away; a database can follow its space (**Same as space**) or differ.
 
-Creating, renaming and deleting a team is done through the [API](/api/authentication/) or a connected AI
-(`create_team`, `update_team`, `delete_team`), not on this page yet. Deleting a team removes what it shared and
-its memberships, and anyone who relied on it loses that access. A person removed from the workspace, or erased,
-leaves every team.
+**New team** on the Teams list asks for a name and takes you to the new team's page to add people. **Rename** and
+**Delete** are beside the team's name on its page. A name can't be blank, longer than 80 characters, or the same
+as another team's (in any case).
+
+**Delete** asks first and says what it will do: how many people lose the access the team gives them, and to how
+many spaces and databases. They stay in the workspace, and their personal exceptions, roles and other teams
+are not affected. It cannot be undone. A person removed from the workspace, or erased, leaves every team.
+
+You can also create, rename and delete teams through the [API](/api/authentication/) or a connected AI
+(`create_team`, `update_team`, `delete_team`).
 
 ![The Studio team page: three members with an Add people button, and What this team can open, listing each space and database with the team's level](/images/teams-team-page.png)
 

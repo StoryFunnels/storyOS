@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { availabilityFor } from './availability';
 import { shopifyProvider } from './shopify';
+import { stripeProvider } from './stripe';
 import type { ProviderDescriptor } from './types';
 
 /** A bare descriptor of a given tier — availabilityFor only reads `tier` and
@@ -82,6 +83,16 @@ describe('availabilityFor — the full #345 truth table', () => {
     expect(shopifyProvider.tier).toBe('api_key');
     for (const isHosted of [true, false]) {
       expect(availabilityFor(shopifyProvider, { isHosted, env: ENV_ABSENT })).toBe('connectable');
+    }
+  });
+
+  // Ticket #1470 — Stripe is Tier A (the user's own restricted key, created in their own Stripe dashboard): no StoryOS-owned OAuth
+  // app, so there is no env var to be absent and no deployment where Connect is a dead button.
+  it('the real Stripe provider is api_key and connectable in both modes, with no env present', () => {
+    expect(stripeProvider.tier).toBe('api_key');
+    expect(stripeProvider.oauth).toBeUndefined();
+    for (const isHosted of [true, false]) {
+      expect(availabilityFor(stripeProvider, { isHosted, env: ENV_ABSENT })).toBe('connectable');
     }
   });
 });

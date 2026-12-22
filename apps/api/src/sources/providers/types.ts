@@ -133,6 +133,9 @@ export interface SourceProviderDescriptor {
      * (MN-262: `{ compute_units, apify_run_id, apify_dataset_id }`) — stored
      * verbatim on the run row (`source_runs.stats`). Omit for nothing to show. */
     stats?: Record<string, unknown>;
+    /** Ticket #1470 — true when the provider stopped at its own per-run budget with work left (a long first backfill). The engine keeps
+     * the cursor, leaves the source due, and the next scheduler pass continues, instead of waiting for the next slot. */
+    more?: boolean;
   }>;
   /**
    * #279 (write-back, slice A) — push a local record's change back to the

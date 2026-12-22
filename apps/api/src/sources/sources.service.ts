@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { runAsImportRun } from '../common/import-run-context';
+import { scrubStripeKeys } from '../common/stripe-key-scrub';
+import { z } from 'zod';
 import { AgentDeleteHoldService } from '../action-gates/agent-delete-hold.service';
 import { currentActor } from '../common/credential-context';
 import { DB } from '../db/db.module';
@@ -56,15 +58,39 @@ const CONFLICT_POLICY_CONFIG_KEY = 'conflict_policy';
  * not a provider config field, so it needs the same reserved-key split. */
 const REQUIRE_APPROVAL_CONFIG_KEY = 'require_approval_for_push';
 const DEFAULT_CONFLICT_POLICY: SourceConflictPolicy = 'external_wins';
+/**
+ * Ticket #1470 — adopt an EXISTING record instead of creating a new one. Framework-owned (reserved) for the same reason write_back is:
+ * a provider's own `z.object({})` would strip it. `key` is the provider key whose value is looked up (e.g. Stripe's `email`),
+ * `field_id` the field of the TARGET database that holds the same fact on the people already there (a Clients database's email).
+ * See `upsertBatch` for the rules; they are written down once, there.
+ */
+const MATCH_EXISTING_CONFIG_KEY = 'match_existing';
+const matchExistingSchema = z.object({ key: z.string().min(1).max(100), field_id: z.uuid() });
+type MatchExisting = z.infer<typeof matchExistingSchema>;
+
+function parseMatchExisting(raw: unknown): MatchExisting | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const parsed = matchExistingSchema.safeParse(raw);
+  if (!parsed.success) throw new BadRequestException(`Invalid ${MATCH_EXISTING_CONFIG_KEY}: ${parsed.error.message}`);
+  return parsed.data;
+}
+
+/**
+ * Ticket #1470 — what a provider family does AFTER a successful run, registered by prefix (`stripe.`), the way `agentDeletes.registerApplier`
+ * is: the engine knows nothing about Stripe, the family's own service plugs in. Its result is stored on the run's `stats`; a throw is
+ * recorded there too and never fails the run (the data already landed).
+ */
+export type SourcePostRunHook = (source: typeof sources.$inferSelect) => Promise<Record<string, unknown> | void>;
 
 function splitReservedConfig(
   config: Record<string, unknown>,
   fallback: { writeBack?: boolean; conflictPolicy?: SourceConflictPolicy; requireApprovalForPush?: boolean } = {},
-): { providerConfig: Record<string, unknown>; writeBack: boolean; conflictPolicy: SourceConflictPolicy; requireApprovalForPush: boolean } {
+): { providerConfig: Record<string, unknown>; writeBack: boolean; conflictPolicy: SourceConflictPolicy; requireApprovalForPush: boolean; matchExisting: unknown } {
   const {
     [WRITE_BACK_CONFIG_KEY]: rawWriteBack,
     [CONFLICT_POLICY_CONFIG_KEY]: rawPolicy,
     [REQUIRE_APPROVAL_CONFIG_KEY]: rawRequireApproval,
+    [MATCH_EXISTING_CONFIG_KEY]: rawMatchExisting,
     ...providerConfig
   } = config;
   const parsedPolicy = sourceConflictPolicySchema.safeParse(rawPolicy);
@@ -73,6 +99,7 @@ function splitReservedConfig(
     writeBack: rawWriteBack === undefined ? (fallback.writeBack ?? false) : rawWriteBack === true,
     conflictPolicy: parsedPolicy.success ? parsedPolicy.data : (fallback.conflictPolicy ?? DEFAULT_CONFLICT_POLICY),
     requireApprovalForPush: rawRequireApproval === undefined ? (fallback.requireApprovalForPush ?? false) : rawRequireApproval === true,
+    matchExisting: rawMatchExisting,
   };
 }
 
@@ -93,6 +120,12 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
   private timer: ReturnType<typeof setInterval> | null = null;
   /** Swappable in tests, same seam as ConnectionsService.fetcher. */
   fetcher: ConnectionFetcher = defaultConnectionFetcher;
+  private readonly postRunHooks: Array<{ prefix: string; run: SourcePostRunHook }> = [];
+
+  /** Ticket #1470 — see SourcePostRunHook. */
+  registerPostRunHook(prefix: string, run: SourcePostRunHook): void {
+    this.postRunHooks.push({ prefix, run });
+  }
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -250,7 +283,8 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
   ) {
     const descriptor = this.requireEnabledProvider(input.provider_source);
     const connection = await this.requireConnectionForProvider(workspaceId, input.connection_id, descriptor);
-    const { providerConfig, writeBack, conflictPolicy, requireApprovalForPush } = splitReservedConfig(input.config ?? {});
+    const { providerConfig, writeBack, conflictPolicy, requireApprovalForPush, matchExisting: rawMatch } = splitReservedConfig(input.config ?? {});
+    const matchExisting = parseMatchExisting(rawMatch);
     const parsedConfig = descriptor.configSchema.safeParse(providerConfig);
     if (!parsedConfig.success) {
       throw new BadRequestException(`Invalid config for "${descriptor.id}": ${parsedConfig.error.message}`);
@@ -280,6 +314,7 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
           [WRITE_BACK_CONFIG_KEY]: writeBack,
           [CONFLICT_POLICY_CONFIG_KEY]: conflictPolicy,
           [REQUIRE_APPROVAL_CONFIG_KEY]: requireApprovalForPush,
+          ...(matchExisting ? { [MATCH_EXISTING_CONFIG_KEY]: matchExisting } : {}),
         },
         targetDatabaseId: databaseId,
         fieldMapping: input.field_mapping,
@@ -374,6 +409,14 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
           [REQUIRE_APPROVAL_CONFIG_KEY]: Object.prototype.hasOwnProperty.call(input.config, REQUIRE_APPROVAL_CONFIG_KEY)
             ? input.config[REQUIRE_APPROVAL_CONFIG_KEY] === true
             : existingRequireApproval,
+          // Ticket #1470 — carried forward too: editing another key must not silently turn "adopt the Client" into "create a duplicate".
+          ...(Object.prototype.hasOwnProperty.call(input.config, MATCH_EXISTING_CONFIG_KEY)
+            ? input.config[MATCH_EXISTING_CONFIG_KEY] === null
+              ? {}
+              : { [MATCH_EXISTING_CONFIG_KEY]: parseMatchExisting(input.config[MATCH_EXISTING_CONFIG_KEY]) }
+            : existing?.[MATCH_EXISTING_CONFIG_KEY] !== undefined
+              ? { [MATCH_EXISTING_CONFIG_KEY]: existing[MATCH_EXISTING_CONFIG_KEY] }
+              : {}),
         }
       : existing;
     if (input.config) {
@@ -597,8 +640,10 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
     const defs = await this.recordsService.fieldDefs(source.targetDatabaseId);
     const apiNameByFieldId = new Map(defs.map((d) => [d.id, d.api_name]));
     const fieldMapping = source.fieldMapping as SourceFieldMapping;
-    const stats = { fetched: 0, created: 0, updated: 0 };
+    const stats: { fetched: number; created: number; updated: number; unchanged?: number } = { fetched: 0, created: 0, updated: 0 };
     const actorId = source.createdBy ?? 'source-sync';
+    const matchExisting = parseMatchExistingLoose((source.config as Record<string, unknown>)[MATCH_EXISTING_CONFIG_KEY]);
+    const matchStats = { matched: 0, ambiguous: 0, unmatched: 0 };
 
     const ctx: SourceSyncContext = {
       auth,
@@ -617,6 +662,8 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
           actorId,
           items,
           stats,
+          matchExisting,
+          matchStats,
         );
       },
       lookupSourceKeys: (otherSourceId) => this.lookupSourceKeys(source.workspaceId, otherSourceId),
@@ -624,17 +671,57 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const result = await descriptor.sync(ctx);
+      // Ticket #1470 — `more`: the provider stopped at its per-run page budget with work left. Keep the cursor, and clear `lastSyncAt`
+      // so the NEXT 60 s scheduler pass picks the source up again instead of waiting for its next daily/hourly slot (a large first
+      // backfill finishes in one sitting). The run is still 'ok': everything it fetched is stored.
+      // A successful run also clears an error status the engine set earlier (a rejected key that has since been fixed).
       await this.db
         .update(sources)
-        .set({ lastSyncAt: new Date(), cursor: result.cursor })
+        .set({ lastSyncAt: result.more ? null : new Date(), cursor: result.cursor, ...(source.status === 'error' ? { status: 'active' } : {}) })
         .where(eq(sources.id, source.id));
-      return this.finishRun(source, startedAt, 'ok', null, stats, result.stats);
+      let providerStats: Record<string, unknown> | undefined = result.stats;
+      if (matchExisting) providerStats = { ...providerStats, match_existing: matchStats };
+      if (stats.unchanged) providerStats = { ...providerStats, unchanged: stats.unchanged };
+      const hook = this.postRunHooks.find((h) => source.providerSource.startsWith(h.prefix));
+      if (hook) {
+        try {
+          const extra = await hook.run(source);
+          if (extra) providerStats = { ...providerStats, ...extra };
+        } catch (hookError) {
+          const hookMessage = scrubStripeKeys((hookError as Error).message ?? 'post-run step failed').slice(0, 300);
+          this.logger.warn(`source ${source.id} post-run step failed: ${hookMessage}`);
+          providerStats = { ...providerStats, post_run_error: hookMessage };
+        }
+      }
+      // Ticket #1475: an old connection without an account identity records it now that its key has just proven it works.
+      await this.connectionsService.adoptIdentity?.(source.workspaceId, source.connectionId).catch(() => false);
+      return this.finishRun(source, startedAt, 'ok', null, stats, providerStats);
     } catch (error) {
-      const message = (error as Error).message?.slice(0, 500) ?? 'sync failed';
+      // Scrubbed here as well as where a provider builds its message: a run's error text is shown to every member who can see the source.
+      const message = scrubStripeKeys((error as Error).message ?? 'sync failed').slice(0, 500);
       if (error instanceof SourceSyncError && error.cursor) {
         await this.db.update(sources).set({ cursor: error.cursor }).where(eq(sources.id, source.id));
       }
+      // Ticket #1470 — an error that only a person can fix (Stripe: 401 / 403) puts the source in its error status, like a deleted
+      // connection does, and tells its creator. A transient one (429, 5xx, network) leaves it active to retry on schedule.
+      if ((error as { needsReconnect?: boolean }).needsReconnect === true) await this.flagNeedsAttention(source, message);
       return this.finishRun(source, startedAt, 'error', message, stats);
+    }
+  }
+
+  private async flagNeedsAttention(source: SourceRow, message: string) {
+    await this.db.update(sources).set({ status: 'error' }).where(eq(sources.id, source.id));
+    if (source.createdBy) {
+      await this.notifications
+        .notify({
+          workspaceId: source.workspaceId,
+          actorId: source.createdBy,
+          type: 'connection_error',
+          recipients: [source.createdBy],
+          snippet: `Source "${source.name}" stopped: ${message.slice(0, 120)}`,
+          allowSelf: true,
+        })
+        .catch(() => undefined);
     }
   }
 
@@ -809,7 +896,9 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
     apiNameByFieldId: Map<string, string>,
     actorId: string,
     items: Array<Record<string, unknown>>,
-    stats: { created: number; updated: number },
+    stats: { created: number; updated: number; unchanged?: number },
+    matchExisting?: MatchExisting,
+    matchStats?: { matched: number; ambiguous: number; unmatched: number },
   ): Promise<void> {
     if (items.length === 0) return;
     const normalized = normalizeFieldMapping(fieldMapping);
@@ -834,7 +923,7 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
       sql`, `,
     );
     const existingRows = await this.db
-      .select({ id: records.id, extVal: sql<string | null>`(${records.values}->>${externalKeyFieldId})` })
+      .select({ id: records.id, updatedAt: records.updatedAt, extVal: sql<string | null>`(${records.values}->>${externalKeyFieldId})` })
       .from(records)
       .where(
         and(
@@ -843,7 +932,49 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
           sql`(${records.values}->>${externalKeyFieldId}) IN (${externalValuesList})`,
         ),
       );
+    const updatedAtById = new Map(existingRows.map((r) => [r.id, r.updatedAt.getTime()]));
     const existingByExtVal = new Map(existingRows.filter((r) => r.extVal !== null).map((r) => [r.extVal as string, r.id]));
+
+    // Ticket #1470 — match_existing. For an item the external key does not know yet, look for an EXISTING record whose `field_id` equals
+    // the item's `key` value (compared trimmed and case-insensitively) AND which has no external key yet. Rules, all of them:
+    //  - exactly one such record  -> ADOPT it: its external key is set and the mapped fields are updated (nothing unmapped is touched);
+    //  - more than one            -> AMBIGUOUS: skipped and counted, never guessed;
+    //  - none                     -> UNMATCHED: skipped and counted, NOT created (the point is to land on the people already there);
+    //  - a record that already carries an external key is never taken over, so two source objects sharing one email cannot both claim
+    //    it: the first one synced adopts it, the second is counted unmatched.
+    const adoptable = new Map<string, string[]>();
+    if (matchExisting) {
+      const wanted = [
+        ...new Set(
+          items
+            .filter((item) => {
+              const k = item[externalKeyExternalName];
+              return k !== undefined && k !== null && !existingByExtVal.has(String(k));
+            })
+            .map((item) => item[matchExisting.key])
+            .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+            .map((v) => v.trim().toLowerCase()),
+        ),
+      ];
+      if (wanted.length > 0) {
+        const wantedList = sql.join(
+          wanted.map((v) => sql`${v}`),
+          sql`, `,
+        );
+        const rows = await this.db
+          .select({ id: records.id, email: sql<string>`lower(btrim(${records.values}->>${matchExisting.field_id}))` })
+          .from(records)
+          .where(
+            and(
+              eq(records.databaseId, targetDatabaseId),
+              isNull(records.deletedAt),
+              sql`lower(btrim(${records.values}->>${matchExisting.field_id})) IN (${wantedList})`,
+              sql`COALESCE(${records.values}->>${externalKeyFieldId}, '') = ''`,
+            ),
+          );
+        for (const r of rows) adoptable.set(r.email, [...(adoptable.get(r.email) ?? []), r.id]);
+      }
+    }
 
     for (const item of items) {
       const rawExtVal = item[externalKeyExternalName];
@@ -859,11 +990,34 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
       }
       if (Object.keys(input).length === 0) continue;
 
-      const existingId = existingByExtVal.get(extVal);
+      let existingId = existingByExtVal.get(extVal);
+      // Ticket #1470 — a tombstone ("deleted in the source") for something never stored must not conjure a stub record.
+      if (!existingId && item['__update_only'] === true) continue;
+      if (!existingId && matchExisting) {
+        const probe = item[matchExisting.key];
+        const candidates = typeof probe === 'string' ? (adoptable.get(probe.trim().toLowerCase()) ?? []) : [];
+        if (candidates.length === 1) {
+          existingId = candidates[0];
+          adoptable.set((probe as string).trim().toLowerCase(), []); // taken: a second source object with this email finds nothing
+          if (matchStats) matchStats.matched += 1;
+        } else if (candidates.length > 1) {
+          if (matchStats) matchStats.ambiguous += 1;
+          continue;
+        } else {
+          if (matchStats) matchStats.unmatched += 1;
+          continue;
+        }
+      }
       // #481 — an external-source sync run, never a person typing.
       if (existingId) {
-        await this.recordsService.update(workspaceId, targetDatabaseId, existingId, input, actorId, 1, 'automation');
-        stats.updated += 1;
+        const after = await this.recordsService.update(workspaceId, targetDatabaseId, existingId, input, actorId, 1, 'automation');
+        // Ticket #1470 follow-up — `records.update` writes nothing and keeps `updated_at` when no value differs (it compares each
+        // field with what is stored). Read that: a row the source re-sent unchanged (an overlap window re-reads rows on purpose) is
+        // UNCHANGED, not "updated", so run history does not overstate. An adopted record (match_existing) is not in the map: it was
+        // never "updated" by an earlier run, and is counted as updated.
+        const before = updatedAtById.get(existingId);
+        if (before !== undefined && new Date(after.updated_at).getTime() === before) stats.unchanged = (stats.unchanged ?? 0) + 1;
+        else stats.updated += 1;
       } else {
         const created = await this.recordsService.create(workspaceId, targetDatabaseId, input, actorId, 1, 'automation');
         existingByExtVal.set(extVal, created.id);
@@ -871,6 +1025,12 @@ export class SourcesService implements OnModuleInit, OnModuleDestroy {
       }
     }
   }
+}
+
+/** At run time a stored config is trusted but not assumed: an unparseable `match_existing` means "no matching" (the run still works), never a throw. */
+function parseMatchExistingLoose(raw: unknown): MatchExisting | undefined {
+  const parsed = matchExistingSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** Best-effort ZodObject → plain-JSON form spec, for the web dialog's generic

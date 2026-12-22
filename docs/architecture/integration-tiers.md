@@ -165,6 +165,20 @@ essentials lives in `CLAUDE.md` so it applies by default.
       `apps/api/src/connections/connections.service.test.ts`).
 - [ ] Set an `availabilityNote` when the non-`connectable` state needs human
       copy (the "Available on StoryOS Cloud" line).
+- [ ] **If it takes a pasted key:** declare `keyFields` (the auth fields that
+      are the rotating credential) so an admin can use **Replace key** instead
+      of disconnect + connect, which makes a new connection and strands every
+      source on the old one (ticket #1472). If the key names an account, also
+      implement `compareIdentity` over the connection's `scopes`, so a key from
+      a different account is refused (Stripe is the worked example), and extend
+      `apps/web/src/lib/replace-key.ts` if its key is a single pasted value.
+      A provider that implements `compareIdentity` must not fail open: if a key
+      cannot name its account, connect and Replace key refuse it (ticket #1475;
+      `identity_checked: false` is only for a provider with no account notion,
+      such as Apify), and a connection without a stored identity learns it from
+      its first successful source run (`needsIdentity`).
+      Replace key is app-only: there is deliberately no MCP tool that accepts a
+      key (`packages/mcp/src/coverage.ts`).
 
 ## Existing OAuth integrations to (re)build to this model
 

@@ -61,7 +61,7 @@ describe('the registry is a complete, honest description of the provider pages',
       expect(id, `${f} declares a ProviderDescriptor with an id`).toBeTruthy();
       ids.add(id!);
     }
-    expect([...ids].sort()).toEqual(['apify', 'google', 'google-calendar', 'http', 'linkedin', 'meta', 'openai', 'resend', 'shopify', 'smtp', 'x', 'youtube']);
+    expect([...ids].sort()).toEqual(['apify', 'google', 'google-calendar', 'http', 'linkedin', 'meta', 'openai', 'resend', 'shopify', 'smtp', 'stripe', 'x', 'youtube']);
     const covered = coveredConnectionProviders();
     const lost = [...ids].filter((id) => !covered.has(id));
     expect(lost, `API providers with no provider page: ${lost.join(', ')}`).toEqual([]);
@@ -232,7 +232,7 @@ describe('self-managed: the availability states render, with no dead Connect but
 
   it('the page verdict equals connectionCardModel for a single row (the card and the hub cannot disagree)', () => {
     const snap = providerPageSnapshot(shopify, { ...NONE, providers: [info({ id: 'shopify' })], connections: [row({ provider: 'shopify', status: 'expired' })] });
-    expect(snap.overall).toEqual(connectionCardModel({ availability: 'connectable', connection: { status: 'expired', errorCount24h: 0, breakerOpenUntil: null, needsBaseUrl: false } }));
+    expect(snap.overall).toEqual(connectionCardModel({ availability: 'connectable', connection: { status: 'expired', errorCount24h: 0, breakerOpenUntil: null, needsBaseUrl: false }, replaceKey: true }));
   });
 });
 

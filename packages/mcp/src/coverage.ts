@@ -289,6 +289,13 @@ export const EXCLUDED: CoverageRule[] = [
       'HUMAN-ONLY BY DESIGN (ticket #1390). This switch makes StoryOS write status changes to the issues of a team on the admin\'s own Linear account, under the stored Linear key. An agent able to turn it on could start changing a live Linear workspace on its own initiative, and could retry dead letters by toggling it. `get_linear_ownership` reads whether it is on and the outbox counts.',
   },
   {
+    // Ticket #1470. Must sit BEFORE the generic /integrations rule below: that rule's reason is about storing credentials, and this route
+    // stores none (the Stripe key lives on a connection, created through the connections surface, which is its own decision).
+    match: /^POST \/api\/v1\/workspaces\/\{ws\}\/integrations\/stripe\/setup$/,
+    reason:
+      'A COMPOSITE CONVENIENCE over primitives that already have tools (ticket #1470). The guided setup creates seven databases, their fields, seven relations and seven sources in one call, for the web UI\'s one-click flow. An agent reaches the same result with create_database, add_field, create_relation and create_source (provider_source `stripe.<object>`), then sync_source. It is not credential handling: the restricted Stripe key is entered on the connections surface, which stays a human decision. The tool description budget has no room for a seven-database composite, and a second, hand-written route to the same schema would drift from the real tools.',
+  },
+  {
     // #1377 narrowed it (the shape #491 gave /connections): the Slack channel SUBSCRIPTIONS list is not a credential, it says which space or
     // database posts to which channel, and it is the tool list_slack_subscriptions. Its writes have their own rule above.
     match: /\/api\/v1\/workspaces\/\{ws\}\/integrations(\/(?!slack\/subscriptions(\/|$))|$)/,
@@ -306,9 +313,9 @@ export const EXCLUDED: CoverageRule[] = [
    */
   {
     match:
-      /^(POST|DELETE|PATCH) \/api\/v1\/workspaces\/\{ws\}\/connections(\/\{id\}\/(test|resume)|\/\{id\})?$|^GET \/api\/v1\/workspaces\/\{ws\}\/connections\/oauth\/\{provider\}\/start$/,
+      /^(POST|DELETE|PATCH) \/api\/v1\/workspaces\/\{ws\}\/connections(\/\{id\}\/(test|resume|replace-key)|\/\{id\})?$|^GET \/api\/v1\/workspaces\/\{ws\}\/connections\/oauth\/\{provider\}\/start$/,
     reason:
-      '#491 — connect (POST), disconnect (DELETE), re-test, resume-after-circuit-break, set an HTTP connection\'s allowed base URL (PATCH, #1035: an admin decides where a credential may go) and the OAuth start redirect all touch a stored credential or hand one to a third party. `list_connections` covers the read half; this is deliberately still refused.',
+      '#491 — connect (POST), disconnect (DELETE), re-test, resume-after-circuit-break, replace a connection\'s key in place (ticket #1472: the key travels only from a person\'s browser to the server, never through an assistant or its transcript, so there is deliberately no tool that accepts one), set an HTTP connection\'s allowed base URL (PATCH, #1035: an admin decides where a credential may go) and the OAuth start redirect all touch a stored credential or hand one to a third party. `list_connections` covers the read half; this is deliberately still refused.',
   },
   {
     match: /^GET (\/|\/healthz|\/api\/v1\/auth\/providers|\/api\/v1\/build-info)$/,

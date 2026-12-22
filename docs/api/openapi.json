@@ -7999,6 +7999,32 @@
         "x-min-role": "member"
       }
     },
+    "/api/v1/workspaces/{ws}/integrations/stripe/setup": {
+      "post": {
+        "operationId": "StripeIntegrationsController_setupStripe",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StripeSetupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Set up Stripe — databases, relations and scheduled sources in one call (read-only, never writes to Stripe)",
+        "tags": [
+          "integrations"
+        ],
+        "x-min-role": "member"
+      }
+    },
     "/api/v1/providers/shopify/webhook/{connectionId}": {
       "post": {
         "operationId": "ShopifyWebhookController_receive",
@@ -8762,6 +8788,46 @@
           }
         ],
         "summary": "Re-run the provider health check against the stored credential",
+        "tags": [
+          "connections"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/connections/{id}/replace-key": {
+      "post": {
+        "operationId": "ConnectionsController_replaceKey",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceConnectionKeyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the key on an existing connection, keeping its id so its sources carry on. Checks the new key like connect does, refuses a key from a different account, and puts the connection's errored sources back to active. The key is never returned.",
         "tags": [
           "connections"
         ],
@@ -21356,6 +21422,153 @@
           "connection_id"
         ]
       },
+      "StripeSetupDto": {
+        "type": "object",
+        "properties": {
+          "space_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "objects": {
+            "minItems": 1,
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customers",
+                "products",
+                "prices",
+                "subscriptions",
+                "invoices",
+                "payments",
+                "refunds"
+              ]
+            }
+          },
+          "name_prefix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "recurrence": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "hourly"
+                    ]
+                  },
+                  "minute": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 59
+                  }
+                },
+                "required": [
+                  "kind",
+                  "minute"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "daily"
+                    ]
+                  },
+                  "hour": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  },
+                  "minute": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 59
+                  }
+                },
+                "required": [
+                  "kind",
+                  "hour",
+                  "minute"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "weekly"
+                    ]
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "hour": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  },
+                  "minute": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 59
+                  }
+                },
+                "required": [
+                  "kind",
+                  "weekday",
+                  "hour",
+                  "minute"
+                ]
+              }
+            ]
+          },
+          "match_customers": {
+            "type": "object",
+            "properties": {
+              "database_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "email_field_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "database_id",
+              "email_field_id"
+            ]
+          },
+          "display_currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          }
+        },
+        "required": [
+          "space_id",
+          "connection_id"
+        ]
+      },
       "PutDocumentDto": {
         "type": "object",
         "properties": {
@@ -21458,6 +21671,18 @@
         },
         "required": [
           "base_url"
+        ]
+      },
+      "ReplaceConnectionKeyDto": {
+        "type": "object",
+        "properties": {
+          "auth": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "auth"
         ]
       },
       "DiscoverSourceDto": {

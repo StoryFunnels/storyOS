@@ -336,6 +336,7 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'POST /api/v1/workspaces/:ws/billing/trial': adminOnly(),
   'POST /api/v1/workspaces/:ws/connections': adminOnly(),
   'POST /api/v1/workspaces/:ws/connections/:id/resume': adminOnly(),
+  'POST /api/v1/workspaces/:ws/connections/:id/replace-key': adminOnly(),
   'POST /api/v1/workspaces/:ws/connections/:id/test': adminOnly(),
   'POST /api/v1/workspaces/:ws/databases': scoped('assertAccess + visibleRecordIds + effectiveForDatabase', 'databases/databases.controller.ts'),
   'POST /api/v1/workspaces/:ws/databases/:db/automations': scoped('assertAccess + visibleDatabaseIds + effectiveForDatabase', 'automations/automations.controller.ts'),
@@ -420,6 +421,7 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'POST /api/v1/workspaces/:ws/integrations/linear/disconnect': adminOnly(),
   'POST /api/v1/workspaces/:ws/integrations/linear/dry-run': adminOnly(),
   'POST /api/v1/workspaces/:ws/integrations/linear/sync': adminOnly(),
+  'POST /api/v1/workspaces/:ws/integrations/stripe/setup': workspaceLevel('ticket #1470: creates databases in a space the caller can edit (DatabasesService.create asserts it) and, with match_customers, needs creator access on the matched database (assertAccess); returns only ids the caller just created or already named'),
   'POST /api/v1/workspaces/:ws/integrations/shopify/catalogue': workspaceLevel('UNAUDITED: no access primitive referenced in integrations/ — audit whether it can return scoped content'),
   'POST /api/v1/workspaces/:ws/integrations/slack': adminOnly(),
   // #1377 — channel subscriptions: management is admin-only (the list names databases and the channels their titles go to)

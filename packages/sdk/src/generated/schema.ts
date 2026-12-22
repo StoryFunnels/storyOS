@@ -3098,6 +3098,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/integrations/stripe/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set up Stripe — databases, relations and scheduled sources in one call (read-only, never writes to Stripe) */
+        post: operations["StripeIntegrationsController_setupStripe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers/shopify/webhook/{connectionId}": {
         parameters: {
             query?: never;
@@ -3370,6 +3387,23 @@ export interface paths {
         put?: never;
         /** Re-run the provider health check against the stored credential */
         post: operations["ConnectionsController_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/connections/{id}/replace-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace the key on an existing connection, keeping its id so its sources carry on. Checks the new key like connect does, refuses a key from a different account, and puts the connection's errored sources back to active. The key is never returned. */
+        post: operations["ConnectionsController_replaceKey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7854,6 +7888,37 @@ export interface components {
             connection_id: string;
             name_prefix?: string;
         };
+        StripeSetupDto: {
+            /** Format: uuid */
+            space_id: string;
+            /** Format: uuid */
+            connection_id: string;
+            objects?: ("customers" | "products" | "prices" | "subscriptions" | "invoices" | "payments" | "refunds")[];
+            name_prefix?: string;
+            recurrence?: {
+                /** @enum {string} */
+                kind: "hourly";
+                minute: number;
+            } | {
+                /** @enum {string} */
+                kind: "daily";
+                hour: number;
+                minute: number;
+            } | {
+                /** @enum {string} */
+                kind: "weekly";
+                weekday: number;
+                hour: number;
+                minute: number;
+            };
+            match_customers?: {
+                /** Format: uuid */
+                database_id: string;
+                /** Format: uuid */
+                email_field_id: string;
+            };
+            display_currency?: string;
+        };
         PutDocumentDto: {
             content: unknown;
             expected_version: number;
@@ -7884,6 +7949,11 @@ export interface components {
         UpdateConnectionDto: {
             /** Format: uri */
             base_url: string;
+        };
+        ReplaceConnectionKeyDto: {
+            auth: {
+                [key: string]: unknown;
+            };
         };
         DiscoverSourceDto: {
             /** Format: uuid */
@@ -14205,6 +14275,27 @@ export interface operations {
             };
         };
     };
+    StripeIntegrationsController_setupStripe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StripeSetupDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ShopifyWebhookController_receive: {
         parameters: {
             query?: never;
@@ -14650,6 +14741,29 @@ export interface operations {
         requestBody?: never;
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ConnectionsController_replaceKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceConnectionKeyDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

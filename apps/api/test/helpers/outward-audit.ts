@@ -187,6 +187,7 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'POST /integrations/slack/events': { verdict: 'public', why: 'inbound Slack Events API receiver, verified by the X-Slack-Signature HMAC (fails closed without SLACK_SIGNING_SECRET); its one outbound call is chat.unfurl to slack.com with a title and a state (ticket #1379)' },
   'GET /integrations/github/oauth/callback': { verdict: 'public', why: 'OAuth callback, bound to a signed state' },
   'POST /workspaces/:ws/integrations/shopify/catalogue': { verdict: 'internal', why: 'creates databases, relations and Shopify SOURCES with config {} (write_back off), so the only third-party call is a read with the workspace connection (SourcesService.create in shopify-catalogue.service.ts:155-166); nothing is pushed' },
+  'POST /workspaces/:ws/integrations/stripe/setup': { verdict: 'internal', why: 'ticket #1470: creates databases, relations and Stripe SOURCES with config {} (or an in-StoryOS match_existing), so the only third-party call is a GET with the workspace connection (restricted read-only key, only ever GETs); nothing is pushed to Stripe and nothing is sent to a person' },
   'POST /providers/shopify/webhook/:connectionId': { verdict: 'public', why: 'inbound Shopify webhook, verified by HMAC' },
   'GET /workspaces/:ws/databases/:db/records/:rec/document': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'PUT /workspaces/:ws/databases/:db/records/:rec/document': { verdict: 'gated', why: FANOUT_WHY },
