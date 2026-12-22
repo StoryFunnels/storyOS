@@ -92,6 +92,12 @@ export interface WebhookOutcome {
   /** Ticket #1370: why a status was NOT moved (the linked record belongs to a Linear team that Linear still owns). */
   state_skipped?: string;
   pong?: boolean;
+  /**
+   * Ticket #1476: set only when the delivery's installation is connected to MORE than one workspace. The top-level fields above then
+   * describe the first workspace that did something with the delivery (or the first workspace when none did); this says how the rest
+   * went. Counts only — no workspace ids go back to GitHub, whose delivery log is visible to everyone who administers the installation.
+   */
+  workspaces?: { matched: number; processed: number; skipped: number; failed: number };
 }
 
 /**
@@ -155,8 +161,10 @@ export class GithubWebhookService {
     // App path. Absent → legacy per-workspace path. This decides both how the
     // signature is verified and how the tenant is resolved.
     const appSecret = this.githubApp.webhookSecret();
-    let workspaceId: string | null;
+    let workspaceIds: string[];
     let payload: WebhookPayload;
+    // Ticket #1476: set on the App path only; each workspace is re-checked against it just before its delivery is processed.
+    let installationId: number | null = null;
 
     if (appSecret) {
       // App-native: one env secret verifies every delivery; the raw-body HMAC is
@@ -170,8 +178,9 @@ export class GithubWebhookService {
       // ping is a connectivity check with nothing to route — ack it before we
       // even look for an installation.
       if (event === 'ping') return { ok: true, event, pong: true };
-      workspaceId = await this.resolveByInstallation(payload);
-      if (!workspaceId) {
+      installationId = payload.installation?.id ?? null;
+      workspaceIds = await this.resolveByInstallation(payload);
+      if (workspaceIds.length === 0) {
         // Well-signed, but names an installation no workspace has connected.
         // 200 no-op (never 4xx → GitHub keeps the hook; never a cross-tenant
         // write), logged so a mis-linked installation is diagnosable.
@@ -183,7 +192,7 @@ export class GithubWebhookService {
     } else {
       // Legacy #42: the matching per-workspace secret authenticates AND names the
       // tenant, in one HMAC sweep. Untouched.
-      workspaceId = await this.authenticate(rawBody, signature);
+      workspaceIds = [await this.authenticate(rawBody, signature)];
       const parsed = this.parse(rawBody);
       if (!parsed) return { ok: true, event: event ?? 'unknown', skipped: 'unparseable_body' };
       payload = parsed;
@@ -202,14 +211,42 @@ export class GithubWebhookService {
       return { ok: true, event: event ?? 'unknown', skipped: 'unhandled_event' };
     }
 
-    try {
-      return await this.process(workspaceId, event, payload);
-    } catch (error) {
-      // A delivery must not 500: GitHub retries and eventually disables a hook
-      // that keeps erroring. Log it, ack it, move on.
-      this.logger.error(`github webhook ${event} failed: ${String(error)}`);
-      return { ok: true, event, skipped: 'handler_error' };
+    return this.dispatch(workspaceIds, event, payload, installationId);
+  }
+
+  /**
+   * Ticket #1476: hand the delivery to EVERY workspace connected to the installation, each in its own try/catch, so one workspace
+   * throwing can never stop the others (and never turns the answer into a 5xx: GitHub retries and eventually disables a hook that
+   * keeps erroring). Sequential on purpose: the order is the workspaces' creation order, and the writes stay easy to reason about.
+   * What each workspace does with the event is exactly what it did when it was the only one: `process` applies that workspace's own
+   * repo selection, link databases and state automation, and a workspace that does not watch the repo only bumps its "not tracked"
+   * tally (see recordIgnoredDelivery).
+   */
+  private async dispatch(
+    workspaceIds: string[],
+    event: 'pull_request' | 'pull_request_review' | 'pull_request_review_comment' | 'push',
+    payload: WebhookPayload,
+    installationId: number | null,
+  ): Promise<WebhookOutcome> {
+    const outcomes: WebhookOutcome[] = [];
+    let failed = 0;
+    for (const workspaceId of workspaceIds) {
+      try {
+        outcomes.push(await this.process(workspaceId, event, payload, installationId));
+      } catch (error) {
+        failed++;
+        this.logger.error(`github webhook ${event} failed for workspace ${workspaceId}: ${String(error)}`);
+        outcomes.push({ ok: true, event, skipped: 'handler_error' });
+      }
     }
+    const processed = outcomes.filter((o) => !o.skipped).length;
+    // Single workspace: the answer is byte-for-byte what it was before #1476.
+    if (outcomes.length === 1) return outcomes[0]!;
+    const primary = outcomes.find((o) => !o.skipped) ?? outcomes[0]!;
+    return {
+      ...primary,
+      workspaces: { matched: outcomes.length, processed, skipped: outcomes.length - processed - failed, failed },
+    };
   }
 
   /** Parse the verified raw bytes, or null if they aren't JSON. */
@@ -222,27 +259,27 @@ export class GithubWebhookService {
   }
 
   /**
-   * App path tenant resolution: the workspace whose github settings
-   * `installation_id` matches the payload's `installation.id`.
+   * App path tenant resolution: EVERY workspace whose github settings `installation_id` matches the payload's `installation.id`,
+   * in creation order.
    *
-   * Two workspaces can legitimately share an installation (the same org connected
-   * from two workspaces). We resolve that deterministically to the
-   * earliest-created workspace — a stable, documented choice — rather than crash
-   * or pick at random. Comparison is on the JSON text so a malformed stored value
-   * can never throw a cast error and 500 the delivery.
+   * Ticket #1476: this used to take the earliest-created workspace only (`ORDER BY created_at LIMIT 1`). Two workspaces that connect
+   * the same org's installation are legitimate, and the later one never saw an event: the earliest workspace got it and skipped it as
+   * "not tracked" when it did not watch the repo. The installation id a workspace holds was proven at connect time (the person who
+   * authorized must be able to reach that installation, ticket #1037), so matching on it is what "this workspace's connection can
+   * read this repo" means on the App path; `process` then applies the workspace's own repo selection on top.
+   * Comparison is on the JSON text so a malformed stored value can never throw a cast error and 500 the delivery.
    */
-  private async resolveByInstallation(payload: WebhookPayload): Promise<string | null> {
+  private async resolveByInstallation(payload: WebhookPayload): Promise<string[]> {
     const installationId = payload.installation?.id;
-    if (installationId === undefined || installationId === null) return null;
+    if (installationId === undefined || installationId === null) return [];
     const rows = await this.db
       .select({ id: workspaces.id })
       .from(workspaces)
       .where(
         sql`${workspaces.settings}->'github'->>'installation_id' = ${String(installationId)}`,
       )
-      .orderBy(workspaces.createdAt)
-      .limit(1);
-    return rows[0]?.id ?? null;
+      .orderBy(workspaces.createdAt);
+    return rows.map((r) => r.id);
   }
 
   /**
@@ -281,9 +318,20 @@ export class GithubWebhookService {
     workspaceId: string,
     event: 'pull_request' | 'pull_request_review' | 'pull_request_review_comment' | 'push',
     payload: WebhookPayload,
+    installationId: number | null = null,
   ): Promise<WebhookOutcome> {
     const repo = payload.repository?.full_name;
     if (!repo) return { ok: true, event, skipped: 'no_repository' };
+
+    // Ticket #1476 (AC 5): the workspace must STILL hold the installation this delivery came through. The id list was read a moment
+    // ago; a workspace that disconnected or re-connected another installation since then gets nothing, because its connection can no
+    // longer read this repo. Checked before ANY write, the comment-cache branch below included.
+    if (installationId !== null) {
+      const current = await this.github.readConfig(workspaceId);
+      if (Number(current.installation_id) !== installationId) {
+        return { ok: true, event, skipped: 'installation_not_connected' };
+      }
+    }
 
     // #43 inbound sync: cache the comment (created/edited) so it shows up here
     // without a manual poll, whichever side authored it. Deliberately short:
