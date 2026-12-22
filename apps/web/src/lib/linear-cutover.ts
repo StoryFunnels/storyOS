@@ -33,6 +33,8 @@ export interface OwnershipTeam {
   owner: 'linear' | 'storyos';
   cut_over_at: string | null;
   cutover: CutoverJob | null;
+  /** Admins only (ticket #1478): images the mirror still points at on Linear's own servers. Absent for a member. */
+  linear_hosted_images?: { descriptions: number; comments: number };
 }
 
 /** Keep asking while any team's job is going; a quiet page costs nothing. */
@@ -88,4 +90,22 @@ export function skippedNote(skipped: string[], skippedCount: number): string | n
   const shown = skipped.slice(0, 20).join(', ');
   const more = skipped.length > 20 ? ` and ${skipped.length - 20} more` : '';
   return `Left out because a record in StoryOS already holds the number: ${shown}${more}. Their StoryOS records were not touched.`;
+}
+
+/**
+ * Ticket #1478: the line that says images still live in Linear. Shown while descriptions + comments > 0, hidden at 0, and never for a
+ * member (the API sends the count to admins only; an absent count is NOT zero, so it says nothing rather than "0 images").
+ * The count includes an image that can never be copied (a failed or non-image file), so it can stay above 0 after a repair: this says
+ * what is true ("still live in Linear"), and never promises that a repair will clear it.
+ */
+export function hostedImagesNote(team: OwnershipTeam): string | null {
+  const c = team.linear_hosted_images;
+  if (!c) return null;
+  const total = c.descriptions + c.comments;
+  if (total <= 0) return null;
+  const parts = [
+    c.descriptions > 0 ? `${count(c.descriptions)} in descriptions` : null,
+    c.comments > 0 ? `${count(c.comments)} in comments` : null,
+  ].filter(Boolean);
+  return `${total === 1 ? '1 image still lives' : `${count(total)} images still live`} in Linear (${parts.join(', ')}). Until they are copied into StoryOS they depend on your Linear workspace: if it is closed, they stop loading.`;
 }
