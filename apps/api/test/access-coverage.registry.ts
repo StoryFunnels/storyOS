@@ -492,6 +492,9 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'POST /api/v1/workspaces/:ws/agents/candidates/:key/prepare': scoped('assertAccess', 'agent-hire/agent-hire.service.ts'), // ticket #1526: every chosen database is asserted for the caller (contributor), else the 404 an unknown one gets
   'POST /api/v1/workspaces/:ws/agents/candidates/:key/hire': scoped('assertAccess', 'agent-hire/agent-hire.service.ts'), // ticket #1526: same check; the Agents database too
   'GET /api/v1/workspaces/:ws/agents/:agent/personality': scoped('effectiveForDatabase', 'agents/agent-personality.service.ts'), // ticket #1515: needs access to the Agents database, else the 404 an unknown agent gets
+  'GET /api/v1/workspaces/:ws/agents/:agent/coaching-notes': scoped('effectiveForDatabase', 'agents/agent-personality.service.ts'), // ticket #1516: the same door as the personality read (readableAgent), else the 404 an unknown agent gets
+  'POST /api/v1/workspaces/:ws/agents/:agent/coaching-notes': workspaceLevel('an admin or the agent\'s manager only (403 otherwise), never an agent credential; returns the note the caller just saved'),
+  'DELETE /api/v1/workspaces/:ws/agents/:agent/coaching-notes/:note': workspaceLevel('an admin or the agent\'s manager only (403 otherwise), never an agent credential; returns the id and the count left'),
   'PATCH /api/v1/workspaces/:ws/agents/:agent/personality': workspaceLevel('an admin or the agent\'s manager only (403 otherwise), never an agent credential; returns the personality the caller just set'),
   'DELETE /api/v1/workspaces/:ws/agents/:agent/personality': workspaceLevel('an admin or the agent\'s manager only (403 otherwise), never an agent credential; returns the emptied personality'),
   'GET /api/v1/workspaces/:ws/agents/:agent/contract': scoped('effectiveForDatabase', 'agents/agent-contract.service.ts'), // ticket #1517: needs access to the Agents database, else the 404 an unknown agent gets

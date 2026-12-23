@@ -27,6 +27,7 @@ export const MCP_TOOL_NAMES: readonly string[] = [
   'browse_pack_marketplace',
   'build_schema',
   'change_field_type',
+  'coach_agent',
   'convert_members_relation_to_user_field',
   'convert_user_field_to_members_relation',
   'copy_document_to_personal_space',

@@ -3,6 +3,7 @@
 export const TOOL_MIN_ROLE: Record<string, 'member' | 'admin'> = {
   apply_template: 'member',
   build_schema: 'admin',
+  coach_agent: 'member',
   convert_members_relation_to_user_field: 'admin',
   convert_user_field_to_members_relation: 'admin',
   create_agent_trigger: 'admin',

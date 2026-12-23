@@ -916,6 +916,8 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   list_agent_candidates: 'read',
   hire_agent: 'write',
   set_agent_personality: 'write',
+  // ticket #1516 - coaching is a person's act, like the personality: `write` scope, never run credentials (the API refuses them and an agent's own token).
+  coach_agent: 'write',
   // ticket #1517 - read-only on purpose: a contract is SIGNED by a person in the app (no token, MCP session or agent can), so the tool only reads it; a draft is prepared with update_record / set_agent_personality (see coverage.ts).
   get_agent_contract: 'read',
   // #231 — read-only on purpose: the rules that refuse an agent's writes are not the agent's to change (see coverage.ts).
@@ -7464,13 +7466,15 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       short:
         "An agent's personality (three 0-100 dials, voice, Always/Never lines, good and bad examples with a reason), its avatar, and the exact block its next run is handed. [Full notes: get_started section \"TOOL NOTES get_agent_personality\"]",
       description:
-        "An agent's PERSONALITY, avatar and the exact text its next run is handed. `personality`: `traits` {formality, detail, initiative}, each a whole number 0-100 (formality 0 = warm, 100 = formal; detail 0 = brief, 100 = thorough; initiative 0 = asks first, 100 = decides on its own; a dial that is not set is left out of the block, it is NOT 50), `voice` (text), `always` and `never` (lists of one-line rules) and `examples` {good, bad}, each example {text, reason}. Always the whole shape with empty defaults. `has_personality` false: the agent has none and its runs are exactly what they were before this existed. `avatar` is null, {kind:'builtin', key} (one of `builtin_avatars`) or {kind:'upload', file_id, url}. `prompt_block` is the block every run of the agent is handed, API-driven and Runner alike, in the same place (after the rules, before the goal): `text` (null = none), `chars`, and `dropped_chars`, the number of characters the size limit (`cap_chars`) cut off the end of it; above 0 means the agent is NOT given all of what is saved, and the text ends with a marker that says so. `revision` counts saves (0 = never set). An edit is used by the NEXT run: nothing is cached. Anyone who can see the agent can see its personality. The tool that changes it is set_agent_personality (a person's act; an agent's credential is refused).",
+        "An agent's PERSONALITY, avatar and the exact text its next run is handed. `personality`: `traits` {formality, detail, initiative}, each a whole number 0-100 (formality 0 = warm, 100 = formal; detail 0 = brief, 100 = thorough; initiative 0 = asks first, 100 = decides on its own; a dial that is not set is left out of the block, it is NOT 50), `voice` (text), `always` and `never` (lists of one-line rules) and `examples` {good, bad}, each example {text, reason}. Always the whole shape with empty defaults. `has_personality` false: the agent has none and its runs are exactly what they were before this existed. `avatar` is null, {kind:'builtin', key} (one of `builtin_avatars`) or {kind:'upload', file_id, url}. `prompt_block` is the block every run of the agent is handed, API-driven and Runner alike, in the same place (after the rules, before the goal): `text` (null = none), `chars`, and `dropped_chars`, the number of characters the size limit (`cap_chars`) cut off the end of it; above 0 means the agent is NOT given all of what is saved, and the text ends with a marker that says so. `revision` counts saves (0 = never set). An edit is used by the NEXT run: nothing is cached. Anyone who can see the agent can see its personality. The tool that changes it is set_agent_personality (a person's act; an agent's credential is refused). COACHING NOTES: `coaching_notes` lists the notes people saved after reading the agent's runs, newest first ({id, text, run {id, number} or null, created_by {id, name}, created_at}); `coaching_notes_count` of at most `coaching_notes_max` (50); `prompt_block.coaching_notes_dropped` says how many the block's size limit left out (the oldest go first). They are added and deleted with coach_agent.",
       inputSchema: { workspace: z.string(), agent: z.string().describe("The agent record's uuid or public number (from get_agents/query_records).") },
     },
     handle<{ workspace: string; agent: string }>(async ({ workspace, agent }) => {
       const ws = await resolveWorkspace(client, workspace);
-      const res = await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/agents/{agent}/personality', { params: { path: { ws: ws.id, agent } } } as never));
-      return text(res);
+      const res = await unwrap<Record<string, unknown>>(client.GET('/api/v1/workspaces/{ws}/agents/{agent}/personality', { params: { path: { ws: ws.id, agent } } } as never));
+      // ticket #1516: the coaching notes ride along, so one read shows everything the next run is handed.
+      const notes = await unwrap<{ data: unknown[] }>(client.GET('/api/v1/workspaces/{ws}/agents/{agent}/coaching-notes', { params: { path: { ws: ws.id, agent } } } as never));
+      return text({ ...res, coaching_notes: notes.data });
     }),
   );
 
@@ -7505,6 +7509,40 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           ? client.DELETE('/api/v1/workspaces/{ws}/agents/{agent}/personality', params as never)
           : client.PATCH('/api/v1/workspaces/{ws}/agents/{agent}/personality', { ...params, body: given as never } as never),
       );
+      return text(res);
+    }),
+  );
+
+  reg(
+    'coach_agent',
+    {
+      title: 'Coach an agent: add or delete a note',
+      short:
+        'Coach an agent: add (action "add", text, optional run_id) or delete (action "delete", note_id) a note that shapes how it writes and works from its next run. The agent\'s manager or an admin only. [Full notes: get_started section "TOOL NOTES coach_agent"]',
+      description:
+        "Coach an agent after reading what it did on a run: save a COACHING NOTE, or delete one. `action: \"add\"` with `text` (1-500 characters; plain text, one thought) and optionally `run_id` (the Run it came from, by id or public number: it must be a run of THIS agent, else 422) saves a note with who wrote it and when. `action: \"delete\"` with `note_id` (from get_agent_personality `coaching_notes`) removes one. From the agent's NEXT run its notes are part of its Personality block, newest first, framed as preferences about style and method: a note can only change how the agent writes and works. It NEVER changes the agent's scope, budget or approvals (it is text, never read as a setting: a note that asks for more access changes nothing), and it needs no contract signature (a contract does not contain notes, so adding one never makes it a draft). An agent has at most 50 notes (a 51st is 422: delete one first). When the block is over its size limit the OLDEST notes are left out first, and the block says how many (`prompt_block.coaching_notes_dropped` in get_agent_personality). Only a workspace admin or the person who manages the agent may add or delete (403 otherwise), and never an agent's own credential, for itself or another agent. Returns the saved note, or {deleted: true, id, notes_count}. The notes are listed by get_agent_personality.",
+      inputSchema: {
+        workspace: z.string(),
+        agent: z.string().describe("The agent record's uuid or public number (from get_agents/query_records)."),
+        action: z.enum(['add', 'delete']),
+        text: z.string().max(500).optional().describe('add: the note, 1-500 characters.'),
+        run_id: z.string().optional().describe('add: the Run it came from (id or public number); must be a run of this agent.'),
+        note_id: z.string().optional().describe('delete: the note id, from get_agent_personality coaching_notes.'),
+      },
+    },
+    handle<{ workspace: string; agent: string; action: 'add' | 'delete'; text?: string; run_id?: string; note_id?: string }>(async ({ workspace, agent, action, text: note, run_id, note_id }) => {
+      if (action === 'add') {
+        if (note_id !== undefined) throw new Error('note_id is for action "delete"; "add" takes text (and optionally run_id).');
+        if (!note || !note.trim()) throw new Error('action "add" needs text: the coaching note (1-500 characters).');
+      } else {
+        if (note !== undefined || run_id !== undefined) throw new Error('text and run_id are for action "add"; "delete" takes note_id.');
+        if (!note_id) throw new Error('action "delete" needs note_id (from get_agent_personality coaching_notes).');
+      }
+      const ws = await resolveWorkspace(client, workspace);
+      const res =
+        action === 'add'
+          ? await unwrap<unknown>(client.POST('/api/v1/workspaces/{ws}/agents/{agent}/coaching-notes', { params: { path: { ws: ws.id, agent } }, body: { text: note, ...(run_id ? { run_id } : {}) } } as never))
+          : await unwrap<unknown>(client.DELETE('/api/v1/workspaces/{ws}/agents/{agent}/coaching-notes/{note}', { params: { path: { ws: ws.id, agent, note: note_id } } } as never));
       return text(res);
     }),
   );
