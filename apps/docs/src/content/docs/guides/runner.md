@@ -304,6 +304,26 @@ For an agent already on your own AI, **Advanced → AI mode → Run without an A
 queues one run that is not about any record, and says whether a Runner can take it now. While one
 you started is still waiting or running, the button reads **Run queued** and does nothing.
 
+## Stopping a run
+
+A person can stop an agent's run that has not finished, from the record the agent is working on or from
+the agent's page. The button says **Cancel** while the run is still queued, so nothing has run, and **Stop**
+once a Runner has started it. It is offered to whoever can **edit the record** the run is on, the agent's
+manager and admins, and never to a guest. A run that is on no record can be stopped only by the agent's
+manager and admins. Someone who may not see the run gets the same "not found" an unknown run gets.
+
+- **Cancelled before it started:** nothing ran.
+- **Stopped while a Runner is working:** the Runner is told within about 30 seconds and its next
+  check-in is refused, so it stops. **What the run already changed stays**: nothing is undone. After you press Stop, the
+  answer says what it had already changed, only among what you may open, and says when there is more you
+  cannot read, never how many.
+- **The Run ends as `canceled`** and records **Stopped by** and **Stopped at**. The record's Activity shows
+  *agent run stopped* with the person who pressed it, and the agent's wake row names them.
+- **Already over, or already stopped:** pressing Stop again changes nothing and says so.
+
+A connected AI can do the same with the `stop_agent_run` tool, and `list_agent_wakes` shows `can_stop` for
+each open run and `stopped_by` / `stopped_at` once one was stopped. See [MCP tools](/mcp/tools/).
+
 ## Sharing your subscription
 
 The Runner uses your own subscription, so you decide when and how much of it your agents may use.

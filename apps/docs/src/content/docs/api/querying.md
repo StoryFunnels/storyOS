@@ -84,15 +84,17 @@ size of one page. Ask the database:
   `count` (default), `sum`, `avg`, `min` or `max` (the last four need a number `field`). Takes the
   same filter AST as a query.
 - **`POST .../records/aggregate/grouped`** — one number **per group**, in one query: the same body
-  plus `group_by` (a field api_name) and, for a date field, `group_by_granularity` (`week`, `month`,
-  `quarter`, `year`; each group's key is that bucket's start date). Returns
+  plus `group_by` (a field api_name, or `created_at` / `updated_at`) and, for a date field or those timestamps, `group_by_granularity` (`week`, `month`,
+  `quarter`, `year`, in UTC with weeks starting Monday; each group's key is that bucket's start date). Returns
   `{ op, field, group_by, groups: [{ key, label?, value }], filtered, exact: true }`. This is what a
   board column's true size comes from.
 - **Groupable fields:** select, workflow, multi-select, checkbox, a single-person user field, a date
   (with granularity), a number with configured bins (key is the bin index, `label` its name), the
   single side of a one-to-many relation, text, and lookup.
 - **Keys are raw** — a select's option **id**, not its label. A record with no value is in the
-  `null` group.
+  `null` group. Each group also carries what its key stands for: `label` (and `category` for a state) for an
+  option, `name` for a person or a linked record. A guest gets no person names, and a deleted option or a
+  removed person has none.
 - **A multi-select counts a record in every option it has**, so group totals can add up to more than
   the number of records; a checkbox's keys are `"true"` and `"false"`.
 - **Access applies to totals too:** a guest's counts cover only what they can see, the same as a list.
