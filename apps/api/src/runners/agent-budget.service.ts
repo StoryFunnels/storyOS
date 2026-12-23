@@ -3,6 +3,8 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { agentBudgetNotices, databases, fields, memberships, records } from '../db/schema';
+import { effectiveBudget } from '../agents/agent-contract.logic';
+import { loadSignedSnapshots } from '../agents/agent-contract.store';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BUDGET_FIELD_NAMES, BUDGET_RUN_FIELD, BUDGET_TOKEN_FIELD, budgetPeriod, evaluateBudget, noticeFor, parseBudgetLimit } from './agent-budget';
 import type { BudgetLimits, BudgetStatus, BudgetUsage } from './agent-budget';
@@ -64,9 +66,13 @@ export class AgentBudgetService {
       .select({ id: records.id, values: records.values })
       .from(records)
       .where(and(eq(records.databaseId, info.id), inArray(records.id, agentIds), isNull(records.deletedAt)));
+    // ticket #1517: the limit an agent is held to is the lower of its live setting and the one it was signed with (no limit = null).
+    const signed = await loadSignedSnapshots(this.db, workspaceId, rows.map((r) => r.id));
     for (const r of rows) {
       const v = r.values as Record<string, unknown>;
-      out.set(r.id, { tokens: info.tokenFieldId ? parseBudgetLimit(v[info.tokenFieldId]) : null, runs: info.runFieldId ? parseBudgetLimit(v[info.runFieldId]) : null });
+      const live = { monthly_token_budget: info.tokenFieldId ? parseBudgetLimit(v[info.tokenFieldId]) : null, monthly_run_cap: info.runFieldId ? parseBudgetLimit(v[info.runFieldId]) : null };
+      const held = effectiveBudget(live, signed.get(r.id)?.budget ?? null);
+      out.set(r.id, { tokens: held.monthly_token_budget, runs: held.monthly_run_cap });
     }
     return out;
   }

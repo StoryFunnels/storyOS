@@ -12741,6 +12741,157 @@
         "x-min-role": "member"
       }
     },
+    "/api/v1/workspaces/{ws}/agents/{agent}/contract": {
+      "get": {
+        "operationId": "AgentContractController_get",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentContractResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "An agent's contract: `state` (`unsigned`: nobody signed one, the agent runs on its live settings as ever; `signed`; `draft`: a change needs a signature and runs keep using the last signed version for it), the last signed version, the agent's settings now (`live`), what runs use right now (`in_force`), every difference with whether it `tightens` (in force at once), `widens` or `changes` (held until a person signs), and the `review_hash` to send when signing.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/agents/{agent}/contract/versions": {
+      "get": {
+        "operationId": "AgentContractController_versions",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentContractVersionsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Every signed version of an agent's contract, newest first, with who signed it and when (no snapshots: read one version for that).",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/agents/{agent}/contract/versions/{version}": {
+      "get": {
+        "operationId": "AgentContractController_version",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "description": "The version number (1 is the first signature)",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentContractVersionDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One signed version: its full snapshot, who signed it and when, and which settings it changed from the version before.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/agents/{agent}/contract/sign": {
+      "post": {
+        "operationId": "AgentContractController_sign",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignAgentContractDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentContractResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Sign the agent's settings as they are now, as the next version. Only the agent's manager or a workspace admin, in a signed-in session: an API token, an AI connection, an MCP session, an agent and a Runner's run credential are all refused (403). Send the `review_hash` of the contract you read; if anything changed since, 409 `draft_changed` and nothing is signed. 409 `nothing_to_sign` when the settings already match the signed version.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
     "/api/v1/workspaces/{ws}/agent-runs/{run}/stop": {
       "post": {
         "operationId": "AgentRunStopController_stop",
@@ -26496,6 +26647,9 @@
             "type": "string",
             "nullable": true
           },
+          "awaiting_signature": {
+            "type": "boolean"
+          },
           "prompt_block": {
             "type": "object",
             "properties": {
@@ -26541,6 +26695,7 @@
           "revision",
           "updated_at",
           "updated_by",
+          "awaiting_signature",
           "prompt_block",
           "builtin_avatars"
         ]
@@ -26726,6 +26881,1108 @@
             "nullable": true
           }
         },
+        "additionalProperties": false
+      },
+      "AgentContractResponseDto": {
+        "type": "object",
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unsigned",
+              "signed",
+              "draft"
+            ]
+          },
+          "current": {
+            "type": "object",
+            "properties": {
+              "agent_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "signed",
+                  "superseded"
+                ]
+              },
+              "hash": {
+                "type": "string"
+              },
+              "signed_by": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              "signed_at": {
+                "type": "string"
+              },
+              "snapshot": {
+                "type": "object",
+                "properties": {
+                  "shape": {
+                    "type": "number",
+                    "enum": [
+                      1
+                    ]
+                  },
+                  "role": {
+                    "type": "object",
+                    "properties": {
+                      "goal": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {}
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ],
+                        "nullable": true
+                      },
+                      "instructions": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {}
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ],
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "goal",
+                      "instructions"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "access": {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "read",
+                          "write",
+                          "admin"
+                        ]
+                      },
+                      "databases": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "spaces": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "level",
+                      "databases",
+                      "spaces"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "budget": {
+                    "type": "object",
+                    "properties": {
+                      "monthly_token_budget": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991,
+                        "nullable": true
+                      },
+                      "monthly_run_cap": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991,
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "monthly_token_budget",
+                      "monthly_run_cap"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "approvals": {
+                    "type": "object",
+                    "properties": {
+                      "ask_first": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "delete",
+                            "webhook",
+                            "email",
+                            "run_button",
+                            "outward"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "ask_first"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "personality": {
+                    "type": "object",
+                    "properties": {
+                      "traits": {
+                        "type": "object",
+                        "properties": {
+                          "formality": {
+                            "description": "0 = warm, 100 = formal",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "detail": {
+                            "description": "0 = brief, 100 = thorough",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "initiative": {
+                            "description": "0 = asks first, 100 = decides on its own",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "voice": {
+                        "type": "string"
+                      },
+                      "always": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "never": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "traits",
+                      "voice",
+                      "always",
+                      "never"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "shape",
+                  "role",
+                  "access",
+                  "budget",
+                  "approvals",
+                  "personality"
+                ],
+                "additionalProperties": false
+              },
+              "changed_from_previous": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "section": {
+                      "type": "string",
+                      "enum": [
+                        "role",
+                        "access",
+                        "budget",
+                        "approvals",
+                        "personality"
+                      ]
+                    },
+                    "setting": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "section",
+                    "setting"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "agent_id",
+              "version",
+              "status",
+              "hash",
+              "signed_by",
+              "signed_at",
+              "snapshot",
+              "changed_from_previous"
+            ],
+            "nullable": true
+          },
+          "live": {
+            "type": "object",
+            "properties": {
+              "shape": {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              },
+              "role": {
+                "type": "object",
+                "properties": {
+                  "goal": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {}
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "instructions": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {}
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "goal",
+                  "instructions"
+                ],
+                "additionalProperties": false
+              },
+              "access": {
+                "type": "object",
+                "properties": {
+                  "level": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "write",
+                      "admin"
+                    ]
+                  },
+                  "databases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "spaces": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "level",
+                  "databases",
+                  "spaces"
+                ],
+                "additionalProperties": false
+              },
+              "budget": {
+                "type": "object",
+                "properties": {
+                  "monthly_token_budget": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "nullable": true
+                  },
+                  "monthly_run_cap": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "monthly_token_budget",
+                  "monthly_run_cap"
+                ],
+                "additionalProperties": false
+              },
+              "approvals": {
+                "type": "object",
+                "properties": {
+                  "ask_first": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "delete",
+                        "webhook",
+                        "email",
+                        "run_button",
+                        "outward"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "ask_first"
+                ],
+                "additionalProperties": false
+              },
+              "personality": {
+                "type": "object",
+                "properties": {
+                  "traits": {
+                    "type": "object",
+                    "properties": {
+                      "formality": {
+                        "description": "0 = warm, 100 = formal",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "detail": {
+                        "description": "0 = brief, 100 = thorough",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "initiative": {
+                        "description": "0 = asks first, 100 = decides on its own",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "voice": {
+                    "type": "string"
+                  },
+                  "always": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "never": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "traits",
+                  "voice",
+                  "always",
+                  "never"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "shape",
+              "role",
+              "access",
+              "budget",
+              "approvals",
+              "personality"
+            ],
+            "additionalProperties": false
+          },
+          "in_force": {
+            "type": "object",
+            "properties": {
+              "shape": {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              },
+              "role": {
+                "type": "object",
+                "properties": {
+                  "goal": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {}
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "instructions": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {}
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "goal",
+                  "instructions"
+                ],
+                "additionalProperties": false
+              },
+              "access": {
+                "type": "object",
+                "properties": {
+                  "level": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "write",
+                      "admin"
+                    ]
+                  },
+                  "databases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "spaces": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "bound": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "level",
+                  "databases",
+                  "spaces",
+                  "bound"
+                ],
+                "additionalProperties": false
+              },
+              "budget": {
+                "type": "object",
+                "properties": {
+                  "monthly_token_budget": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "nullable": true
+                  },
+                  "monthly_run_cap": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "monthly_token_budget",
+                  "monthly_run_cap"
+                ],
+                "additionalProperties": false
+              },
+              "approvals": {
+                "type": "object",
+                "properties": {
+                  "ask_first": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "delete",
+                        "webhook",
+                        "email",
+                        "run_button",
+                        "outward"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "ask_first"
+                ],
+                "additionalProperties": false
+              },
+              "personality": {
+                "type": "object",
+                "properties": {
+                  "traits": {
+                    "type": "object",
+                    "properties": {
+                      "formality": {
+                        "description": "0 = warm, 100 = formal",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "detail": {
+                        "description": "0 = brief, 100 = thorough",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "initiative": {
+                        "description": "0 = asks first, 100 = decides on its own",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "voice": {
+                    "type": "string"
+                  },
+                  "always": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "never": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "traits",
+                  "voice",
+                  "always",
+                  "never"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "shape",
+              "role",
+              "access",
+              "budget",
+              "approvals",
+              "personality"
+            ],
+            "additionalProperties": false
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "enum": [
+                    "role",
+                    "access",
+                    "budget",
+                    "approvals",
+                    "personality"
+                  ]
+                },
+                "setting": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "tightens",
+                    "widens",
+                    "mixed",
+                    "changes"
+                  ]
+                },
+                "signed": {},
+                "live": {},
+                "added": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "removed": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "in_force": {},
+                "needs_signature": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "section",
+                "setting",
+                "label",
+                "kind",
+                "signed",
+                "live",
+                "in_force",
+                "needs_signature"
+              ]
+            }
+          },
+          "needs_signature": {
+            "type": "boolean"
+          },
+          "signable": {
+            "type": "boolean"
+          },
+          "review_hash": {
+            "type": "string"
+          },
+          "can_sign": {
+            "type": "boolean"
+          },
+          "versions_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "agent_id",
+          "state",
+          "current",
+          "live",
+          "in_force",
+          "changes",
+          "needs_signature",
+          "signable",
+          "review_hash",
+          "can_sign",
+          "versions_count"
+        ]
+      },
+      "AgentContractVersionsResponseDto": {
+        "type": "object",
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agent_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "signed",
+                    "superseded"
+                  ]
+                },
+                "hash": {
+                  "type": "string"
+                },
+                "signed_by": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "signed_at": {
+                  "type": "string"
+                },
+                "changed_from_previous": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "section": {
+                        "type": "string",
+                        "enum": [
+                          "role",
+                          "access",
+                          "budget",
+                          "approvals",
+                          "personality"
+                        ]
+                      },
+                      "setting": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "section",
+                      "setting"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "agent_id",
+                "version",
+                "status",
+                "hash",
+                "signed_by",
+                "signed_at",
+                "changed_from_previous"
+              ]
+            }
+          }
+        },
+        "required": [
+          "agent_id",
+          "versions"
+        ]
+      },
+      "AgentContractVersionDto": {
+        "type": "object",
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed",
+              "superseded"
+            ]
+          },
+          "hash": {
+            "type": "string"
+          },
+          "signed_by": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "signed_at": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "object",
+            "properties": {
+              "shape": {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              },
+              "role": {
+                "type": "object",
+                "properties": {
+                  "goal": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {}
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "instructions": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {}
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "goal",
+                  "instructions"
+                ],
+                "additionalProperties": false
+              },
+              "access": {
+                "type": "object",
+                "properties": {
+                  "level": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "write",
+                      "admin"
+                    ]
+                  },
+                  "databases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "spaces": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "level",
+                  "databases",
+                  "spaces"
+                ],
+                "additionalProperties": false
+              },
+              "budget": {
+                "type": "object",
+                "properties": {
+                  "monthly_token_budget": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "nullable": true
+                  },
+                  "monthly_run_cap": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "monthly_token_budget",
+                  "monthly_run_cap"
+                ],
+                "additionalProperties": false
+              },
+              "approvals": {
+                "type": "object",
+                "properties": {
+                  "ask_first": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "delete",
+                        "webhook",
+                        "email",
+                        "run_button",
+                        "outward"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "ask_first"
+                ],
+                "additionalProperties": false
+              },
+              "personality": {
+                "type": "object",
+                "properties": {
+                  "traits": {
+                    "type": "object",
+                    "properties": {
+                      "formality": {
+                        "description": "0 = warm, 100 = formal",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "detail": {
+                        "description": "0 = brief, 100 = thorough",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "initiative": {
+                        "description": "0 = asks first, 100 = decides on its own",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "voice": {
+                    "type": "string"
+                  },
+                  "always": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "never": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "traits",
+                  "voice",
+                  "always",
+                  "never"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "shape",
+              "role",
+              "access",
+              "budget",
+              "approvals",
+              "personality"
+            ],
+            "additionalProperties": false
+          },
+          "changed_from_previous": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "enum": [
+                    "role",
+                    "access",
+                    "budget",
+                    "approvals",
+                    "personality"
+                  ]
+                },
+                "setting": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "section",
+                "setting"
+              ]
+            }
+          }
+        },
+        "required": [
+          "agent_id",
+          "version",
+          "status",
+          "hash",
+          "signed_by",
+          "signed_at",
+          "snapshot",
+          "changed_from_previous"
+        ]
+      },
+      "SignAgentContractDto": {
+        "type": "object",
+        "properties": {
+          "review_hash": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "The `review_hash` of the GET /contract the person looked at."
+          }
+        },
+        "required": [
+          "review_hash"
+        ],
         "additionalProperties": false
       },
       "ProposeDto": {

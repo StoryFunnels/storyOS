@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **New tool `get_agent_contract`**: an agent's contract (a signed snapshot of its role, where it works, its budget,
+  what it asks first and its personality), its state, what runs use right now and every unsigned difference, and its
+  signed versions. Read-only: signing is a person's act in the app.
 - **New tools `get_agent_personality` and `set_agent_personality`**: an agent's personality
   (three 0 to 100 dials, voice, Always and Never lines, good and bad examples) and avatar,
   the exact block its next run is handed, and how much the size limit cut. Changing it is

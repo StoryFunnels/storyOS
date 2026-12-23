@@ -65,6 +65,9 @@ import {
   stepsToMarkdown,
 } from './agent-runtime';
 import { AgentPersonalityStore } from './agent-personality.store';
+import { AgentContractStore } from './agent-contract.store';
+import { effectiveApprovals, effectiveTargets, targetEntriesText } from './agent-contract.logic';
+import { parseTargetList } from './agent-contract.targets';
 import type { AgentRuntime, AgentRunAgent, AgentRunSkill, AgentStep, ProposedAction } from './agent-runtime';
 import { SkillsService } from '../skills/skills.service';
 import { formatSkillRefs, parseSkillRefs, skillRefDisplay } from '../skills/skill-refs';
@@ -242,6 +245,8 @@ export class AgentsService implements OnModuleInit {
     private readonly wakes: AgentWakesService,
     /** ticket #1515: the agent's personality, read fresh when a run STARTS (never cached), so an edit is used by the next run. */
     private readonly personalities: AgentPersonalityStore,
+    /** ticket #1517: the signed contract a run is held to (read fresh at dispatch; an unsigned draft is never read). */
+    private readonly contractStore: AgentContractStore,
   ) {}
 
   /**
@@ -1266,21 +1271,29 @@ export class AgentsService implements OnModuleInit {
     let input = dispatchInput;
     const { workspaceId, agentsDb, runsDb, agentRecord, trigger, owner } = input;
 
+    // ticket #1517: the contract a person signed for this agent, if any. Everything below that a signature can hold back (the level, what it
+    // asks first, where it works, its goal and instructions) is read as the live setting NARROWED by the signed one, through the same
+    // pure functions the contract page uses; with no signed contract nothing changes. A draft (an unsigned change) is not read at all.
+    const signedContract = await this.contractStore.signedSnapshot(workspaceId, agentRecord.id);
+
     // Scopes are stored as multi_select option ids; the principal reasons in labels.
     const scopeLabels = await this.optionLabelsById(agentsDb.id, 'scopes');
-    const declaredScopes = ((agentRecord.values['scopes'] as string[] | undefined) ?? [])
+    const liveScopes = ((agentRecord.values['scopes'] as string[] | undefined) ?? [])
       .map((id) => scopeLabels.get(id))
       .filter((label): label is string => Boolean(label));
+    // A signature can only LOWER the level: labels above the signed level are dropped (an agent that declares none is `read`, as ever).
+    const signedRank = signedContract ? TOKEN_SCOPE_RANK[signedContract.access.level] : null;
+    const declaredScopes =
+      signedRank === null ? liveScopes : liveScopes.filter((label) => label in TOKEN_SCOPE_RANK && TOKEN_SCOPE_RANK[label as keyof typeof TOKEN_SCOPE_RANK] <= signedRank);
 
     // #210 / ADR-0010 §4: the owner's gate list, read off the agent record.
     // multi_select stores option ids, so it is resolved to labels the same way
     // scopes are — the policy is compared against a step's `action.kind`.
     const policyLabels = await this.optionLabelsById(agentsDb.id, 'approval_policy');
-    const approvalPolicy = new Set(
-      ((agentRecord.values['approval_policy'] as string[] | undefined) ?? [])
-        .map((id) => policyLabels.get(id))
-        .filter((label): label is string => Boolean(label)),
-    );
+    const livePolicy = ((agentRecord.values['approval_policy'] as string[] | undefined) ?? [])
+      .map((id) => policyLabels.get(id))
+      .filter((label): label is string => Boolean(label));
+    const approvalPolicy = new Set(signedContract ? [...livePolicy, ...effectiveApprovals(livePolicy, signedContract.approvals.ask_first)] : livePolicy);
 
     // MN-109 Phase A: a guardrail-supplied tool_scope further caps what the
     // agent declared for THIS run only — intersection, never union, so it can
@@ -1315,6 +1328,15 @@ export class AgentsService implements OnModuleInit {
       agentRecord.id,
     );
 
+    // ticket #1517: with a signed contract the role is the SIGNED one (the goal a person signed, not an unsigned edit), and the databases the
+    // agent is told it works in are the live list narrowed by the signed one (the enforcement itself is the credential's scope: agent-scope.ts).
+    const roleGoal = signedContract ? signedContract.role.goal : agentRecord.values['goal'];
+    const roleInstructions = signedContract ? signedContract.role.instructions : agentRecord.values['instructions'];
+    const liveTargetDatabases = (agentRecord.values['target_databases'] as string | undefined) ?? undefined;
+    const effectiveTargetDatabases = signedContract
+      ? targetEntriesText(effectiveTargets({ databases: parseTargetList(liveTargetDatabases), spaces: parseTargetList(agentRecord.values['target_spaces']) }, signedContract.access).databases) || undefined
+      : liveTargetDatabases;
+
     const agent: AgentRunAgent = {
       id: agentRecord.id,
       name: agentRecord.title,
@@ -1323,14 +1345,10 @@ export class AgentsService implements OnModuleInit {
       // rich_text fields store BlockNote documents — flattened to plain text so
       // a runtime (and, for BYO-AI, an external AI client reading the handoff)
       // gets the same goal/instructions a person reading the record would.
-      goal:
-        input.promptOverride ??
-        (agentRecord.values['goal'] ? blocksToMarkdown(agentRecord.values['goal']) : undefined),
-      instructions: agentRecord.values['instructions']
-        ? blocksToMarkdown(agentRecord.values['instructions'])
-        : undefined,
+      goal: input.promptOverride ?? (roleGoal ? blocksToMarkdown(roleGoal) : undefined),
+      instructions: roleInstructions ? blocksToMarkdown(roleInstructions) : undefined,
       scopes: effectiveScopes,
-      targetDatabases: (agentRecord.values['target_databases'] as string | undefined) ?? undefined,
+      targetDatabases: effectiveTargetDatabases,
       aiMode,
       skills: loadedSkills,
       personalityBlock: (await this.personalities.blockFor(workspaceId, agentRecord.id))?.text ?? null,
