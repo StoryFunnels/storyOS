@@ -289,6 +289,12 @@ export const EXCLUDED: CoverageRule[] = [
       'HUMAN-ONLY BY DESIGN (ticket #1390). This switch makes StoryOS write status changes to the issues of a team on the admin\'s own Linear account, under the stored Linear key. An agent able to turn it on could start changing a live Linear workspace on its own initiative, and could retry dead letters by toggling it. `get_linear_ownership` reads whether it is on and the outbox counts.',
   },
   {
+    // Ticket #1478. Must sit BEFORE the generic /integrations rule below (its reason is about storing credentials; these routes store none).
+    match: /^POST \/api\/v1\/workspaces\/\{ws\}\/integrations\/linear\/images\/(dry-run|copy)$/,
+    reason:
+      'HUMAN-ONLY BY DESIGN (ticket #1478). The copy fetches images from Linear under the admin\'s stored Linear key and rewrites the text of many records and comments in one call, as a one-off repair a person runs while the key still works. An agent able to start it could spend that key and rewrite a workspace\'s text on its own initiative; a run credential cannot reach it either (it needs admin scope). `get_linear_ownership` reads how many descriptions and comments still hold Linear-hosted images (`linear_hosted_images`, admin only), which is what an agent needs to tell a person to run it.',
+  },
+  {
     // Ticket #1470. Must sit BEFORE the generic /integrations rule below: that rule's reason is about storing credentials, and this route
     // stores none (the Stripe key lives on a connection, created through the connections surface, which is its own decision).
     match: /^POST \/api\/v1\/workspaces\/\{ws\}\/integrations\/stripe\/setup$/,

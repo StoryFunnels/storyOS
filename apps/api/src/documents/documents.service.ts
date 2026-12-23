@@ -87,6 +87,8 @@ export class DocumentsService {
     // (records, restoreVersion) already accepts.
     agentId?: string,
     agentName?: string,
+    /** Ticket #1478 - a rewrite that must not be taken for an edit by a person (the Linear image copy): the mention / backlink reconcile is skipped, so nobody is notified and no backlink changes. */
+    options: { skipMentions?: boolean } = {},
   ) {
     const size = Buffer.byteLength(JSON.stringify(content ?? null));
     if (size > MAX_BYTES) {
@@ -162,7 +164,7 @@ export class DocumentsService {
     // Reconcile #record backlinks + @mention notifications (MN-205). Best-effort:
     // never fail the save because mention bookkeeping hiccuped.
     try {
-      await this.mentions.syncRecordMentions(
+      if (!options.skipMentions) await this.mentions.syncRecordMentions(
         workspaceId,
         databaseId,
         recordId,

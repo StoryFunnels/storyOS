@@ -46,6 +46,7 @@ import { INTEGRATION_REGISTRY, SOCIAL_INGEST } from './integration-registry';
 import { linearImportOptionsSchema } from '@storyos/schemas';
 import type { LinearImportOptions } from '@storyos/schemas';
 import { LinearService } from './linear.service';
+import { LinearImageCopyService } from './linear-image-copy.service';
 import { PreferencesService } from '../users/preferences.service';
 import { SlackService } from './slack.service';
 import { ConnectionsService } from '../connections/connections.service';
@@ -228,7 +229,9 @@ export class IntegrationsController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'GitHub config (token presence + repos + App connect state)' })
+  @ApiOperation({
+    summary: 'GitHub config (token presence + repos + App connect state + per-repository sync status; only sync.working may be shown as "Working")',
+  })
   getConfig(@Req() req: WorkspaceRequest) {
     return this.github.getConfig(req.membership.workspaceId);
   }
@@ -595,13 +598,21 @@ export class GithubWebhookController {
   }
 }
 
+/** Ticket #1478 - the optional body of the image-copy routes: `{ limit?: 1..500, offset?: >= 0 }`, nothing else. Validated by hand because an absent body is allowed. */
+function parseImageCopyOptions(body: unknown): { limit?: number; offset?: number } {
+  if (body === undefined || body === null) return {};
+  const parsed = z.object({ limit: z.number().int().min(1).max(500).optional(), offset: z.number().int().min(0).optional() }).strict().safeParse(body);
+  if (!parsed.success) throw new BadRequestException(`Invalid options: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ')}`);
+  return parsed.data;
+}
+
 /** Linear importer (MN-066): GraphQL import into dev-project shapes, re-runnable and optionally scheduled (#906) with comment write-back (#907). Admin-only. */
 @ApiTags('integrations')
 @UseGuards(AuthGuard, WorkspaceAccessGuard)
 @MinRole('admin')
 @Controller('workspaces/:ws/integrations/linear')
 export class LinearIntegrationsController {
-  constructor(private readonly linear: LinearService) {}
+  constructor(private readonly linear: LinearService, private readonly linearImages: LinearImageCopyService) {}
 
   @Get()
   @ApiOperation({ summary: 'Linear config (key presence + team keys)' })
@@ -669,6 +680,30 @@ export class LinearIntegrationsController {
     return this.linear.setStatusWriteBack(req.membership, req.user.id, key, body);
   }
 
+  /**
+   * Ticket #1478 - the repair for a team that has already cut over: copy the images its descriptions and comments still hold as Linear-hosted
+   * addresses into StoryOS and point the text at the copy. Admin-only like everything on this controller; human-only over MCP (coverage.ts); a
+   * run credential is refused (it fetches with the stored Linear key). The dry run reads only StoryOS and writes nothing.
+   */
+  @Post('images/dry-run')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Linear-hosted images: what a copy would do - how many images and where, and how many already have a copy. Fetches nothing, writes nothing. Admin only.' })
+  imagesDryRun(@Req() req: WorkspaceRequest, @Body() body?: unknown) {
+    return this.linearImages.run(req.membership.workspaceId, req.user.id, { dryRun: true, ...parseImageCopyOptions(body) });
+  }
+
+  // No @NoRunCredential(): this controller is admin-only and a run credential is capped at `write`, so the sweep (run-credential-outward-sweep.test.ts) derives it
+  // as refused by scope (`scope_admin`) - the same protection as the cut-over routes above, proven by that test and by test/linear-image-copy.test.ts.
+  @Post('images/copy')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      "Copy the images that descriptions and comments hold as Linear-hosted addresses into StoryOS, and point the text at the copy (only the address changes). Uses the stored Linear key, sent only to Linear's upload host. Safe to run again: finished images are skipped and nothing is stored twice. Answers with the report (`counts`, `failures` with the reason for each image it could not copy, `complete`); at most `limit` (default 100, max 500) images per call, so run it again, sending the `next_offset` it gave, while `complete` is false. Admin only; logged in the audit log (counts only).",
+  })
+  imagesCopy(@Req() req: WorkspaceRequest, @Body() body?: unknown) {
+    return this.linearImages.run(req.membership.workspaceId, req.user.id, { dryRun: false, ...parseImageCopyOptions(body) });
+  }
+
   /** MN-249: the directory's per-row "Disconnect" action — clears the API key + team filter. */
   @Post('disconnect')
   @ApiOperation({ summary: 'Disconnect Linear — clears the stored API key and team-key filter' })
@@ -686,13 +721,20 @@ export class LinearIntegrationsController {
 @UseGuards(AuthGuard, WorkspaceAccessGuard)
 @Controller('workspaces/:ws/linear/ownership')
 export class LinearOwnershipController {
-  constructor(private readonly linear: LinearService) {}
+  constructor(private readonly linear: LinearService, private readonly linearImages: LinearImageCopyService) {}
 
   @Get()
   @RequiresScope('read')
-  @ApiOperation({ summary: 'Who owns each Linear team\'s records: linear (mirrored, edits are overwritten) or storyos (cut over)' })
-  read(@Req() req: WorkspaceRequest) {
-    return this.linear.readOwnership(req.membership);
+  @ApiOperation({
+    summary:
+      "Who owns each Linear team's records: linear (mirrored, edits are overwritten) or storyos (cut over). For an admin each team also carries `linear_hosted_images`: how many descriptions and comments in the team's space still hold an image only Linear can serve (`descriptions`, `comments`; the cut-over screen warns while either is above zero)",
+  })
+  async read(@Req() req: WorkspaceRequest) {
+    const result = await this.linear.readOwnership(req.membership);
+    // Ticket #1478 - the count is an admin's: it tells who is about to lose pictures, and what to run (`POST .../integrations/linear/images/copy`).
+    if (req.membership.role !== 'admin') return result;
+    const pending = await this.linearImages.pendingBySpace(req.membership.workspaceId);
+    return { data: result.data.map((t) => ({ ...t, linear_hosted_images: (t.space_id ? pending.get(t.space_id) : undefined) ?? { descriptions: 0, comments: 0 } })) };
   }
 }
 

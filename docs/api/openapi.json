@@ -7118,7 +7118,7 @@
             "description": ""
           }
         },
-        "summary": "GitHub config (token presence + repos + App connect state)",
+        "summary": "GitHub config (token presence + repos + App connect state + per-repository sync status; only sync.working may be shown as \"Working\")",
         "tags": [
           "integrations"
         ],
@@ -7838,6 +7838,38 @@
         "x-min-role": "admin"
       }
     },
+    "/api/v1/workspaces/{ws}/integrations/linear/images/dry-run": {
+      "post": {
+        "operationId": "LinearIntegrationsController_imagesDryRun",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Linear-hosted images: what a copy would do - how many images and where, and how many already have a copy. Fetches nothing, writes nothing. Admin only.",
+        "tags": [
+          "integrations"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/workspaces/{ws}/integrations/linear/images/copy": {
+      "post": {
+        "operationId": "LinearIntegrationsController_imagesCopy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Copy the images that descriptions and comments hold as Linear-hosted addresses into StoryOS, and point the text at the copy (only the address changes). Uses the stored Linear key, sent only to Linear's upload host. Safe to run again: finished images are skipped and nothing is stored twice. Answers with the report (`counts`, `failures` with the reason for each image it could not copy, `complete`); at most `limit` (default 100, max 500) images per call, so run it again, sending the `next_offset` it gave, while `complete` is false. Admin only; logged in the audit log (counts only).",
+        "tags": [
+          "integrations"
+        ],
+        "x-min-role": "admin"
+      }
+    },
     "/api/v1/workspaces/{ws}/integrations/linear/disconnect": {
       "post": {
         "operationId": "LinearIntegrationsController_disconnect",
@@ -7863,7 +7895,7 @@
             "description": ""
           }
         },
-        "summary": "Who owns each Linear team's records: linear (mirrored, edits are overwritten) or storyos (cut over)",
+        "summary": "Who owns each Linear team's records: linear (mirrored, edits are overwritten) or storyos (cut over). For an admin each team also carries `linear_hosted_images`: how many descriptions and comments in the team's space still hold an image only Linear can serve (`descriptions`, `comments`; the cut-over screen warns while either is above zero)",
         "tags": [
           "integrations"
         ]
@@ -8583,6 +8615,133 @@
         "summary": "Copy a document into my personal space (independent fork, no sync)",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{ws}/files": {
+      "post": {
+        "operationId": "FilesController_upload",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload an image for the editor (multipart \"file\"); returns { id, url }",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{ws}/files/{id}/download-url": {
+      "post": {
+        "operationId": "FilesController_mintDownloadUrl",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mint a signed, expiring download URL for a file (#201)",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{ws}/files/{id}/revoke": {
+      "post": {
+        "operationId": "FilesController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a file — kills its capability URL and any signed download URLs (#201)",
+        "tags": [
+          "files"
+        ],
+        "x-min-role": "admin"
+      }
+    },
+    "/api/v1/files/{id}": {
+      "get": {
+        "operationId": "PublicFilesController_serve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Serve an uploaded editor image by id (capability URL, or access-checked under private-attachments mode)",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/files/{id}/download": {
+      "get": {
+        "operationId": "FileDownloadController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Download a file via a signed, expiring URL (#201)",
+        "tags": [
+          "files"
         ]
       }
     },
@@ -11672,133 +11831,6 @@
           "credentials"
         ],
         "x-min-role": "admin"
-      }
-    },
-    "/api/v1/workspaces/{ws}/files": {
-      "post": {
-        "operationId": "FilesController_upload",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Upload an image for the editor (multipart \"file\"); returns { id, url }",
-        "tags": [
-          "files"
-        ]
-      }
-    },
-    "/api/v1/workspaces/{ws}/files/{id}/download-url": {
-      "post": {
-        "operationId": "FilesController_mintDownloadUrl",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Mint a signed, expiring download URL for a file (#201)",
-        "tags": [
-          "files"
-        ]
-      }
-    },
-    "/api/v1/workspaces/{ws}/files/{id}/revoke": {
-      "post": {
-        "operationId": "FilesController_revoke",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Revoke a file — kills its capability URL and any signed download URLs (#201)",
-        "tags": [
-          "files"
-        ],
-        "x-min-role": "admin"
-      }
-    },
-    "/api/v1/files/{id}": {
-      "get": {
-        "operationId": "PublicFilesController_serve",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Serve an uploaded editor image by id (capability URL, or access-checked under private-attachments mode)",
-        "tags": [
-          "files"
-        ]
-      }
-    },
-    "/api/v1/files/{id}/download": {
-      "get": {
-        "operationId": "FileDownloadController_download",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Download a file via a signed, expiring URL (#201)",
-        "tags": [
-          "files"
-        ]
       }
     },
     "/api/v1/workspaces/{ws}/search": {
