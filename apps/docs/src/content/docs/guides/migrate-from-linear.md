@@ -403,6 +403,12 @@ is a decision for a person.
 issue of a mirrored team, but only moves its status once StoryOS owns the team (while Linear owns it,
 the next sync would put the status back).
 
+**Marking an issue a duplicate.** On a team StoryOS owns, setting an issue's **Duplicate of** relation moves it
+to the team's **Duplicate** state, as Linear does. Setting **Duplicates** on the original does the same to the
+issue on the other end. Removing the link does not move it back: a person decides what the issue is again.
+A team Linear still owns is unchanged, because its sync would put the state back, and an issue that arrives
+already linked in an import is not moved.
+
 ### Copying Linear-hosted images into StoryOS
 
 Images in imported descriptions and comments are still Linear addresses (`uploads.linear.app`). They

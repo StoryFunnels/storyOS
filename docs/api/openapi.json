@@ -7118,7 +7118,7 @@
             "description": ""
           }
         },
-        "summary": "GitHub config (token presence + repos + App connect state)",
+        "summary": "GitHub config (token presence + repos + App connect state + per-repository sync status; only sync.working may be shown as \"Working\")",
         "tags": [
           "integrations"
         ],
