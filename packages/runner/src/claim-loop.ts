@@ -7,6 +7,7 @@ import type { ClaimHold, ClaimedWake, CompleteRequest } from './protocol/types.j
 import { clearScratch, prepareAgentFolder } from './folders.js';
 import type { Logger } from './log.js';
 import { forgetSecret, redact, registerSecret } from './redact.js';
+import { StepReporter } from './step-reporter.js';
 import type { InflightClaim, RunnerHome, StateStore } from './store.js';
 
 export const SUMMARY_MAX_CHARS = 8_000;
@@ -18,7 +19,8 @@ export type FatalReason =
   | { kind: 'outdated'; message: string }
   | { kind: 'server_older'; message: string };
 
-export type ClaimLoopClient = Pick<RunnerClient, 'claim' | 'leaseHeartbeat' | 'complete'>;
+/** `postSteps` is optional: a client without it (or a server that does not know the route) just means a run with no steps. */
+export type ClaimLoopClient = Pick<RunnerClient, 'claim' | 'leaseHeartbeat' | 'complete'> & Partial<Pick<RunnerClient, 'postSteps'>>;
 
 export interface ClaimLoopOptions {
   client: ClaimLoopClient;
@@ -310,7 +312,20 @@ export class ClaimLoop {
       try {
         workdir = prepareAgentFolder(this.o.home, this.o.workspaceId, wake);
         const ctx = this.context(wake, workdir);
-        result = await adapter.execute(ctx, sessionSignal);
+        // ticket #1497: tell StoryOS what the agent is doing while it does it. A courtesy: see step-reporter.ts for why it cannot fail the run.
+        const steps = client.postSteps
+          ? new StepReporter({
+              nonce: wake.nonce,
+              post: (body, signal) => client.postSteps!(wake.id, body, { signal, timeoutMs: 5_000 }),
+              onGaveUp: (why) => log.warn(`wake ${wake.id}: not reporting steps any more (${why}). The run is not affected.`),
+            })
+          : null;
+        if (steps) ctx.onStep = steps.push;
+        try {
+          result = await adapter.execute(ctx, sessionSignal);
+        } finally {
+          await steps?.finish();
+        }
       } catch (e) {
         result = { exit: 'error', usage: null, summary: '', error: `The session could not run: ${describe(e)}`, toolVersion: adapter.id };
       }

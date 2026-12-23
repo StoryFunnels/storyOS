@@ -5617,6 +5617,8 @@ describe('agent wake queue tools (#1130)', () => {
         if (path === '/api/v1/workspaces/{ws}/databases/{db}') return { data: DATABASE };
         if (path === '/api/v1/workspaces/{ws}/databases/{db}/records/by-number/{number}') return { data: { id: 'rec-uuid-7' } };
         if (path === '/api/v1/workspaces/{ws}/agent-wakes') return { data: { data: [{ id: 'w1', run_state: { state: 'waiting_for_runner' } }], next_cursor: null } };
+        if (path === '/api/v1/workspaces/{ws}/agent-wakes/{id}/steps')
+          return { data: { run: { wake_id: 'w1', run_state: { state: 'running' } }, data: [{ seq: 1, verb: 'Read a record', target: { kind: 'document', id: null, name: null, label: "a document you can't open", readable: false }, at: '2026-12-23T10:00:00Z' }], next_after_seq: 1, has_more: false, capped: false } };
         if (path === '/api/v1/workspaces/{ws}/agent-wakes/summary') return { data: { agents: [], waiting_total: 3, agents_that_cannot_run: 1 } };
         if (path === '/api/v1/workspaces/{ws}/agents/{agent}/catch-up') return { data: { total: 7, listed_total: 7, not_listed: 0, items: [{ id: 'r1', title: 'Acme Co (sample)' }], limit: 1, offset: 0, truncated: true } };
         if (path === '/api/v1/workspaces/{ws}/agents/{agent}/budget') return { data: { state: 'paused', paused_reason: 'tokens', tokens: { limit: 1000, used: null, state: 'not_measured' } } };
@@ -5638,6 +5640,20 @@ describe('agent wake queue tools (#1130)', () => {
     expect(res.isError).toBeUndefined();
     expect(res.content[0]!.text).toContain('waiting_for_runner');
     expect(gets.find((g) => g.path.endsWith('/agent-wakes'))!.query).toEqual({ agent: 'agent-uuid', record: 'rec-uuid-7', limit: 5 });
+  });
+
+  it('get_run_steps (ticket #1497) reads a run\'s steps, passes after_seq and limit through, and returns what the server hid as hidden', async () => {
+    const { handlers, gets } = harness();
+    const res = await call(handlers.get('get_run_steps')!, { workspace: 'JCM Agency', run: 'run-or-wake-id', after_seq: 4, limit: 20 });
+    expect(res.isError).toBeUndefined();
+    const out = JSON.parse(res.content[0]!.text);
+    expect(out).toMatchObject({ next_after_seq: 1, data: [{ verb: 'Read a record', target: { id: null, name: null, readable: false, label: "a document you can't open" } }] });
+    const get = gets.find((g) => g.path.endsWith('/agent-wakes/{id}/steps'))!;
+    expect(get.query).toEqual({ after_seq: 4, limit: 20 });
+    // no filters given: none sent (the server's defaults stand)
+    const bare = harness();
+    await call(bare.handlers.get('get_run_steps')!, { workspace: 'JCM Agency', run: 'r' });
+    expect(bare.gets.find((g) => g.path.endsWith('/agent-wakes/{id}/steps'))!.query).toEqual({});
   });
 
   it('get_agent_wake_summary returns the server counts as they are', async () => {

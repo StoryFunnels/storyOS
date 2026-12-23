@@ -161,7 +161,7 @@ export class ClaudeCodeAdapter implements RunnerAdapter {
         stdin: buildTaskText(wake, marker),
         timeoutMs: this.options.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS,
         signal,
-        onStdoutLine: (line) => readLine(state, line),
+        onStdoutLine: (line) => readLine(state, line, wake.onStep),
       });
       const result = interpret({ state, outcome, toolVersion: state.init?.version ? `claude-code ${state.init.version}` : toolVersion, now: this.now() });
       this.report(wake, state, result);

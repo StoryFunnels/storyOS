@@ -13462,6 +13462,40 @@
         ]
       }
     },
+    "/api/v1/runner/v1/wakes/{id}/steps": {
+      "post": {
+        "operationId": "RunnerApiController_steps",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WakeStepsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Report what the agent is doing, one step per tool it uses, while a wake this Runner holds is running (ticket #1497). A step is a VERB and a TARGET REFERENCE and nothing else: {seq, tool, target?: {kind: record|document|database, id}}. `tool` is an MCP tool name (or a native-tool key); anything the server does not know is stored as `other`. Any other key (reasoning, search text, file contents) is dropped before storage; there is nowhere to put it. Idempotent on (wake, nonce, seq). At most 25 steps per request and 500 per run: past that steps are dropped and the answer says `capped: true` (the run is NOT failed). 409 lease_lost if this Runner no longer holds the wake. A Runner that never calls this keeps working; the run just has no steps.",
+        "tags": [
+          "runner"
+        ]
+      }
+    },
     "/api/v1/workspaces/{ws}/agent-wakes": {
       "get": {
         "operationId": "AgentWakesController_list",
@@ -13535,6 +13569,55 @@
           }
         ],
         "summary": "Waiting counts: per Your-own-AI agent, its Runner, whether it can run, and how many wakes wait for it; plus the total and how many agents cannot run. Wakes you cannot read are not counted: top-level `visibility` and each agent's `waiting_visibility` are 'limited' when some wake was left out for you (then `waiting` is a floor, not a measurement, ticket #1228) and 'full' otherwise. Each agent that has a monthly budget also carries `budget` (the month so far, tokens and runs, against its limits; null when none is set or you cannot read the Runs it is counted from; see GET /agents/{agent}/budget). Each agent also carries catch_up: how many records are already in its trigger state(s) with no wake ever made (the agent's owner or an admin; null for anyone else), the number behind POST /agents/{agent}/catch-up.",
+        "tags": [
+          "agent-wakes"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{ws}/agent-wakes/{id}/steps": {
+      "get": {
+        "operationId": "AgentWakesController_steps",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after_seq",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "maximum": 2000000000,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What the agent did during one run, step by step, in order (ticket #1497). `:id` is the wake id OR its Run id. Each step is a `verb` in the agent tool list's own words (\"Read a record\", \"Comment\") and a `target` ({kind, id, name, label, readable}). A target this viewer cannot open comes back with `id` and `name` null, `readable: false` and a `label` like \"a document you can't open\": the step is still shown, what it touched is not. Poll with `after_seq` = the last `next_after_seq` while `run.run_state.state` is still running (there is no push channel). The run is behind the same door as the wake queue: one you cannot see is a 404, the same as one that does not exist. `capped: true` means the run hit its step cap and later steps were dropped. Steps are kept 30 days.",
         "tags": [
           "agent-wakes"
         ]
@@ -26324,6 +26407,67 @@
         "required": [
           "nonce",
           "exit"
+        ]
+      },
+      "WakeStepsDto": {
+        "type": "object",
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "steps": {
+            "minItems": 1,
+            "maxItems": 25,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seq": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "tool": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "target": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "record",
+                        "document",
+                        "database"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "default": null,
+                  "nullable": true
+                }
+              },
+              "required": [
+                "seq",
+                "tool"
+              ]
+            }
+          }
+        },
+        "required": [
+          "nonce",
+          "steps"
         ]
       },
       "ApplyTemplateDto": {

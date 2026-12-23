@@ -873,6 +873,7 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   list_runners: 'read',
   // #1130 — the wake queue, read-only on purpose: waking, claiming and finishing a wake are things that HAPPEN in the workspace or are done by a Runner program (see coverage.ts).
   list_agent_wakes: 'read',
+  get_run_steps: 'read',
   get_agent_wake_summary: 'read',
   // #1138 — read-only on purpose: an agent's budget is set by the person who manages it (the API refuses an agent writing its own), so the tool only reads it.
   get_agent_budget: 'read',
@@ -8792,6 +8793,32 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         return text(res);
       },
     ),
+  );
+
+  reg(
+    'get_run_steps',
+    {
+      title: "What an agent did during a run",
+      short:
+        'The steps of one agent run, in order. [Full notes: get_started section "TOOL NOTES get_run_steps"]',
+      description:
+        'The steps of one agent run, in order: each a `verb` in the agent tool list\'s own words ("Read a record", "Comment") and a `target` {kind, id, name, label, readable}. A step carries NO reasoning, search text or file contents, only what was used and on what. `run` is the wake id or the Run record\'s id (from list_agent_wakes: `id` / `run_id`). A target you cannot open comes back with `id` and `name` null and `label` like "a document you can\'t open": say that, never guess what it was. To watch a run that is still going, call again with `after_seq` = the previous `next_after_seq` while `run.run_state.state` is running (there is no push). `capped: true` means the run hit its step cap, so the list is a floor. Steps are kept 30 days, then gone. A run you cannot see is not found, the same as one that does not exist.',
+      inputSchema: {
+        workspace: z.string(),
+        run: z.string().describe("The wake id or the Run record's id (list_agent_wakes: id, run_id)."),
+        after_seq: z.number().int().min(0).optional().describe('Only steps after this seq: pass the previous next_after_seq to poll a run that is still going.'),
+        limit: z.number().int().min(1).max(200).optional().describe('Page size, default 100.'),
+      },
+    },
+    handle<{ workspace: string; run: string; after_seq?: number; limit?: number }>(async ({ workspace, run, after_seq, limit }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const res = await unwrap<unknown>(
+        client.GET('/api/v1/workspaces/{ws}/agent-wakes/{id}/steps', {
+          params: { path: { ws: ws.id, id: run }, query: { ...(after_seq !== undefined ? { after_seq } : {}), ...(limit !== undefined ? { limit } : {}) } },
+        } as never),
+      );
+      return text(res);
+    }),
   );
 
   reg(

@@ -110,6 +110,29 @@ switch (mode) {
     emit(result({}));
     process.exit(0);
     break;
+  case 'steps': {
+    // ticket #1497. The REAL stream-json shape: an assistant message whose content has `thinking`, `text` and `tool_use` blocks; the
+    // tool_use block carries `id`, `name` and `input`. Everything in `input` and in the thinking is content the Runner must never report.
+    const RECORD = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d';
+    const DB = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    const DOC = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const turn = (blocks) => emit({ type: 'assistant', message: { id: 'msg_1', role: 'assistant', model: 'claude-fake', content: blocks } });
+    turn([
+      { type: 'thinking', thinking: 'REASONING-THAT-MUST-NEVER-LEAVE: the customer sounds upset, I should look at the contract first' },
+      { type: 'tool_use', id: 'toolu_1', name: 'mcp__storyos__get_record', input: { workspace: 'ws', database: DB, record: RECORD } },
+    ]);
+    emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'FILE-CONTENTS-OR-RECORD-TEXT-NEVER-REPORTED' }] } });
+    turn([{ type: 'tool_use', id: 'toolu_2', name: 'mcp__storyos__search', input: { workspace: 'ws', query: 'SEARCH-TEXT-NEVER-REPORTED acme renewal' } }]);
+    turn([{ type: 'tool_use', id: 'toolu_3', name: 'mcp__storyos__get_document', input: { workspace: 'ws', space: 'Sales', document: DOC } }]);
+    turn([{ type: 'tool_use', id: 'toolu_4', name: 'mcp__storyos__get_record', input: { workspace: 'ws', database: 'issues', record: '12' } }]);
+    turn([{ type: 'tool_use', id: 'toolu_5', name: 'Bash', input: { command: 'cat ~/.ssh/id_rsa # SHELL-COMMAND-NEVER-REPORTED' } }]);
+    turn([{ type: 'tool_use', id: 'toolu_6', name: 'mcp__someone_else__do_thing', input: { record: RECORD } }]);
+    turn([{ type: 'tool_use', id: 'toolu_7', name: 'mcp__storyos__add_comment', input: { workspace: 'ws', database: DB, record: RECORD, body: 'COMMENT-BODY-NEVER-REPORTED' } }]);
+    process.stdout.write('this line is not json\n');
+    emit(result({}));
+    process.exit(0);
+    break;
+  }
   case 'denied':
     emit(
       result({

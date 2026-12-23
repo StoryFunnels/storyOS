@@ -280,6 +280,7 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'POST /runner/v1/pair': { verdict: 'public', why: 'POST /runner/v1/pair is authenticated by the one-time pairing code, not by any token' },
   'GET /workspaces/:ws/agent-wakes': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'GET /workspaces/:ws/agent-wakes/summary': { verdict: 'internal', why: 'read: returns data to the caller only' },
+  'GET /workspaces/:ws/agent-wakes/:id/steps': { verdict: 'internal', why: 'read: returns a run\'s steps (a verb and a target, no content) to the caller only' },
   'GET /templates': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'POST /workspaces/:ws/templates/:slug/apply': { verdict: 'internal', why: 'changes StoryOS data the owner may already change; nothing leaves StoryOS' },
   'DELETE /workspaces/:ws/templates/sample-data': { verdict: 'internal', why: 'changes StoryOS data the owner may already change; nothing leaves StoryOS' },

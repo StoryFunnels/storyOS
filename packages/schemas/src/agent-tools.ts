@@ -111,6 +111,7 @@ export const MCP_TOOL_NAMES: readonly string[] = [
   'get_relation',
   'get_run',
   'get_run_quota',
+  'get_run_steps',
   'get_runs',
   'get_skill',
   'get_staged_action',

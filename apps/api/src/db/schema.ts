@@ -3432,6 +3432,9 @@ export const agentWakes = pgTable(
       .notNull()
       .default(sql`now() + interval '7 days'`),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
+    /** ticket #1497: how many steps of this run are stored, and whether the per-run cap dropped later ones (`agent_run_steps`). */
+    stepsCount: integer('steps_count').notNull().default(0),
+    stepsCapped: boolean('steps_capped').notNull().default(false),
     ...timestamps,
   },
   (t) => [
@@ -3448,6 +3451,45 @@ export const agentWakes = pgTable(
     index('agent_wakes_claim_idx').on(t.workspaceId, t.status, t.notBefore),
     index('agent_wakes_runner_idx').on(t.runnerId, t.status),
     index('agent_wakes_lease_idx').on(t.status, t.leaseExpiresAt),
+  ],
+);
+
+/**
+ * Ticket #1497 — what an agent is doing while a Runner run is going: one row per step, a VERB and a TARGET reference, nothing else.
+ *
+ * `tool` is a key of a CLOSED vocabulary (runners/run-steps.ts: an MCP tool name, a native tool key, or `other`), never free text.
+ * The target is a kind plus an id: the NAME is read from the record/document/database when a viewer asks, so a viewer who cannot open
+ * it never receives it. There is deliberately NO column that could hold reasoning, search text or file contents.
+ *
+ * `seq` is the order readers see (strictly increasing per wake: the Runner's own number when it is ahead of the last stored one,
+ * else the next free). `client_seq` + `claim_nonce` are the Runner's own numbering, kept only so a retried post is idempotent.
+ * Steps are deleted 30 days after they were stored (RunStepsService.purge); the wake's own history has the same clock.
+ */
+export const agentRunSteps = pgTable(
+  'agent_run_steps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    wakeId: uuid('wake_id')
+      .notNull()
+      .references(() => agentWakes.id, { onDelete: 'cascade' }),
+    /** The Runs-database record of this wake (a record id, not a FK: a Run is a record). */
+    runId: uuid('run_id'),
+    seq: integer('seq').notNull(),
+    claimNonce: text('claim_nonce').notNull(),
+    clientSeq: integer('client_seq').notNull(),
+    tool: text('tool').notNull(),
+    /** `record` | `document` | `database`, together with `target_id`; both null for a step with no target. */
+    targetKind: text('target_kind'),
+    targetId: uuid('target_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('agent_run_steps_wake_seq_uq').on(t.wakeId, t.seq),
+    uniqueIndex('agent_run_steps_once_uq').on(t.wakeId, t.claimNonce, t.clientSeq),
+    index('agent_run_steps_created_idx').on(t.createdAt),
   ],
 );
 
