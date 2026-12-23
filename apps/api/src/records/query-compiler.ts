@@ -39,6 +39,44 @@ export interface CompilerContext {
 const err = (message: string) => new UnprocessableEntityException(message);
 
 /**
+ * Ticket #1479 — ONE identifier to filter on.
+ *
+ * A database that carries an identifier prefix (ticket #1363) answers to `<PREFIX>-<number>` for every record, derived from the record's
+ * own number. A database imported from Linear ALSO has an ordinary text field named `identifier` that the import filled with the same
+ * string — and that StoryOS-created records never had. A filter on `identifier` therefore found the imported records and silently
+ * missed every new one.
+ *
+ * So the text field NAMED `identifier` resolves to the built-in value whenever the database has a prefix: it is marked on the defs
+ * (never persisted, like `config.multi`). The stored text is not consulted, so a record whose stored text disagrees with its number
+ * answers by its NUMBER — the one value that cannot drift. Without a prefix it is an ordinary text field again and nothing changes.
+ *
+ * Deliberately NOT a virtual field for databases that have no `identifier` field: saved views, personal filters and the web field
+ * picker all read the stored fields, so a name only the query endpoint understood would be a filter the app cannot offer or keep.
+ * Those databases filter on `number` (ISSUE-5921 is number 5921), and the unknown-field error below says so.
+ */
+export const IDENTIFIER_FILTER_FIELD = 'identifier';
+const BUILTIN_IDENTIFIER_KEY = '__builtin_identifier_prefix';
+
+export function builtinIdentifierPrefix(def: FieldDef): string | null {
+  const prefix = def.type === 'text' && def.api_name === IDENTIFIER_FILTER_FIELD ? def.config[BUILTIN_IDENTIFIER_KEY] : undefined;
+  return typeof prefix === 'string' && prefix !== '' ? prefix : null;
+}
+
+/** Marks the text field named `identifier` (if any) of a prefixed database, IN PLACE (callers key a WeakMap by the array). */
+export function markBuiltinIdentifier(defs: FieldDef[], prefix: string | null): FieldDef[] {
+  if (!prefix) return defs;
+  for (const def of defs) {
+    if (def.type === 'text' && def.api_name === IDENTIFIER_FILTER_FIELD) def.config = { ...def.config, [BUILTIN_IDENTIFIER_KEY]: prefix };
+  }
+  return defs;
+}
+
+/** The SQL value of the built-in identifier: `ISSUE-5921`, NULL for a record with no number yet. */
+function builtinIdentifierExpr(prefix: string): SQL {
+  return sql`(${prefix}::text || '-' || ${records.number}::text)`;
+}
+
+/**
  * #590 — the counterpart to the system-field op error at line ~162: names
  * BOTH the field and its full allowed-op set, not just the rejected op and
  * the type. `allowed` is each branch's actual accepted set (including
@@ -204,10 +242,16 @@ function compileCondition(fieldName: string, op: FilterOp, value: unknown, ctx: 
     const known = [...ctx.defs.keys()].sort();
     const shown = known.slice(0, 25).join(', ');
     const more = known.length > 25 ? `, and ${known.length - 25} more` : '';
+    // Ticket #1479 — "identifier" is a name people reach for (ISSUE-5921), and a bare unknown-field would not say why the one value they
+    // can open a record by cannot be filtered here, or what to filter on instead.
+    const hint =
+      fieldName === IDENTIFIER_FILTER_FIELD
+        ? ' A record\'s identifier is its database\'s identifier prefix and its number (ISSUE-5921 is number 5921): filter on "number". A database with no identifier prefix has no identifier.'
+        : '';
     throw err(
-      known.length
+      (known.length
         ? `unknown field "${fieldName}" in filter. Available fields: ${shown}${more}.`
-        : `unknown field "${fieldName}" in filter.`,
+        : `unknown field "${fieldName}" in filter.`) + hint,
     );
   }
 
@@ -226,6 +270,16 @@ function compileCondition(fieldName: string, op: FilterOp, value: unknown, ctx: 
   }
 
   if (def.type === 'relation') return compileRelation(def, op, value, ctx);
+
+  // Ticket #1479 — the built-in identifier of a prefixed database (see IDENTIFIER_FILTER_FIELD). Text semantics, so eq is exact and
+  // contains is case-insensitive, exactly as on the legacy text field it replaces. Every record of such a database has a number,
+  // so it is never empty.
+  const builtinPrefix = builtinIdentifierPrefix(def);
+  if (builtinPrefix) {
+    if (op === 'is_empty') return sql`(${records.number} IS NULL)`;
+    if (op === 'not_empty') return sql`(${records.number} IS NOT NULL)`;
+    return compileTextish(def, op, value, builtinIdentifierExpr(builtinPrefix));
+  }
 
   if (def.type === 'title' && ctx.titleExpr) {
     if (op === 'is_empty') return sql`(${ctx.titleExpr} = '')`;

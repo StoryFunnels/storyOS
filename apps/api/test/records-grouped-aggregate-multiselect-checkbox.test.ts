@@ -180,9 +180,11 @@ describe('#795 AC3 — a record-scoped guest only ever aggregates what they can 
 
     const asGuest = await grouped({ op: 'count', group_by: field.apiName }, guest.token, database.id);
     expect(asGuest.status, JSON.stringify(asGuest.body)).toBe(200);
-    expect(asGuest.body.groups).toEqual([{ key: type === 'checkbox' ? 'true' : opt, value: 1 }]);
+    // ticket #1484: an option group also carries its label next to the key; a checkbox key has nothing to name
+    const named = type === 'checkbox' ? {} : { label: 'only' };
+    expect(asGuest.body.groups).toEqual([{ key: type === 'checkbox' ? 'true' : opt, ...named, value: 1 }]);
     const asAdmin = await grouped({ op: 'count', group_by: field.apiName }, admin.token, database.id);
-    expect(asAdmin.body.groups).toEqual([{ key: type === 'checkbox' ? 'true' : opt, value: 2 }]);
+    expect(asAdmin.body.groups).toEqual([{ key: type === 'checkbox' ? 'true' : opt, ...named, value: 2 }]);
   });
 });
 

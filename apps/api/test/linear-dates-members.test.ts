@@ -295,6 +295,30 @@ describe('a mirror numbered in import order is never renumbered, never given a w
   });
 });
 
+describe('a PREFIXED import-order mirror is judged by the STORED identifier on an incremental run (ticket #1479)', () => {
+  it('stored ISSUE-40 on record number 1, prefix kept: the unchanged records are not read, so loadMirror decides, and the run stays import_order', async () => {
+    const wsI = (await adm('POST', '/workspaces', { name: 'Prefixed Incremental WS' })).json().id;
+    await adm('POST', `/workspaces/${wsI}/integrations/linear`, { api_key: 'lin_api_test', import_options: { scope: 'all', include_history: true }, team_keys: ['ISSUE'] });
+    expect((await adm('POST', `/workspaces/${wsI}/integrations/linear`, { auto_sync: { enabled: true } })).statusCode).toBe(201);
+    const OLD = '2020-01-01T00:00:00.000Z';
+    use([issueShape(TEAM, 40, { updatedAt: OLD }), issueShape(TEAM, 41, { updatedAt: OLD })]);
+    await linear.tick();
+    const { db } = await issuesOf(wsI);
+    // import-order numbers, the prefix KEPT: the built-in identifier now reads ISSUE-1 for the issue whose stored text says ISSUE-40
+    await rawDb.execute(sql`update records set number = number - 39 where database_id = ${db.id}`);
+
+    const soon = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    use([issueShape(TEAM, 40, { updatedAt: OLD }), issueShape(TEAM, 41, { updatedAt: OLD }), issueShape(TEAM, 9000, { updatedAt: soon })]);
+    await linear.tick(new Date(Date.now() + 2 * 3_600_000));
+    const status = (await adm('GET', `/workspaces/${wsI}/integrations/linear`)).json().sync;
+    expect(status.last_error, 'the run did not fail').toBeNull();
+    expect(status.last_run).toMatchObject({ mode: 'incremental' });
+    const added = (await issuesOf(wsI)).byTitle('Issue 9000');
+    expect(added, 'the new issue arrived').toBeTruthy();
+    expect(added.number, 'the next number in sequence, not Linear\'s 9000').toBe(42);
+  });
+});
+
 describe('the prefix and the numbers refuse to take anything over', () => {
   it('a prefix another database already holds is not taken: the warning names it, the numbers are still Linear\'s', async () => {
     const wsP = (await adm('POST', '/workspaces', { name: 'Prefix WS' })).json().id;

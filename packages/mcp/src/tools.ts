@@ -1671,12 +1671,14 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'dashboard column count, rather than calling count_records once per value or grouping query_records ' +
         'results yourself (query_records is paginated, so a client-side group-by undercounts every value that ' +
         "didn't fit on the page it saw). group_by can be: select, workflow, multi_select, checkbox, a " +
-        'single-person user field, a date field (with group_by_granularity), a number field with configured ' +
+        'single-person user field, a date field or the created_at / updated_at timestamps (both with group_by_granularity, buckets in UTC, weeks start Monday), a number field with configured ' +
         'bins, the single side of a one-to-many relation, text, or lookup. TWO THINGS THAT DIFFER FROM A ' +
         'BOARD COLUMN: a multi_select counts a record in EVERY one of its options, so the group counts can ' +
         'add up to MORE than the number of records (a record with no option is in the `null` group); and a ' +
         'checkbox has keys "true" and "false", with a record that never had it set in `null`. Group keys are ' +
-        'raw (an option id, not its label). Same filter AST and label resolution as count_records/query_records.',
+        'raw ids and stay so, and each group ALSO carries what the id stands for: `label` (plus `category` for ' +
+        'a state) for an option, `name` for a person or a linked record (a guest gets no person names, and a ' +
+        'deleted option or removed user has none). Same filter AST and label resolution as count_records/query_records.',
       inputSchema: {
         workspace: z.string(),
         database: z.string().describe('Database name, api slug, or id.'),
@@ -1684,7 +1686,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         group_by_granularity: z
           .enum(['week', 'month', 'quarter', 'year'])
           .optional()
-          .describe('Required when group_by is a date field; ignored otherwise. Each group\'s key is that bucket\'s start date.'),
+          .describe('Required when group_by is a date field or created_at/updated_at; ignored otherwise. Each group\'s key is that bucket\'s start date.'),
         op: z
           .enum(['count', 'sum', 'avg', 'min', 'max'])
           .optional()
@@ -1733,10 +1735,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'List/filter/sort records in a database. filter is the structured AST (See also: get_started section "FILTERS" for the ' +
         'full op cheat-sheet). Both a grouped filter — { "and": [{ "field": "priority", "op": "eq", ' +
         '"value": "Urgent" }] } — and a bare single condition — { "field": "priority", "op": "eq", ' +
-        '"value": "Urgent" } — are accepted; no group wrapper is required for one condition. Returns ' +
-        'compact records + next_cursor for pagination. `fields` returns only the listed fields (plus id, number, identifier and title) ' +
-        'for a small result; a record\'s relation lists longer than 10 are cut to 10 with `relations_truncated` giving the exact total ' +
-        '(`relation_limit` raises it, 0 for every link).',
+        '"value": "Urgent" } — are accepted; no group wrapper is required for one condition. A database with an ' +
+        'identifier_prefix (describe_database shows it) answers { "field": "identifier", "op": "eq", "value": "ISSUE-5201" } for every ' +
+        'record, however it was created. Returns compact records + next_cursor for pagination.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),
@@ -3449,17 +3450,26 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'time_off_requests',
     {
       title: 'Time off requests',
-      description: 'Time off requests: list yours and those waiting for you; approve/decline (approver or admin).',
+      description: 'Time off requests: list yours and those waiting for you; decided = past decisions; approve/decline (approver or admin).',
       inputSchema: {
         workspace: z.string(),
-        action: z.enum(['list', 'approve', 'decline']).optional().describe('list (default): waiting_for_me, and mine (pending or declined, with the note).'),
+        action: z.enum(['list', 'decided', 'approve', 'decline']).optional().describe('list (default): waiting_for_me, and mine (pending or declined, with the note). decided: past decisions, newest first.'),
         booking: z.string().optional().describe('approve/decline: the request id from list.'),
         note: z.string().max(500).optional().describe('approve/decline: optional note, shown to the person.'),
+        view: z.enum(['mine', 'approver']).optional().describe('decided: mine (default) = decisions on your own requests; approver = decisions you made (an admin: everyone\'s).'),
+        status: z.enum(['approved', 'declined']).optional().describe('decided: only these.'),
+        from: z.string().optional().describe('decided: first day decided, YYYY-MM-DD (default: 12 months before `to`, or before today).'),
+        to: z.string().optional().describe('decided: last day decided, YYYY-MM-DD, inclusive.'),
+        limit: z.number().int().min(1).max(100).optional().describe('decided: page size (default 50).'),
+        cursor: z.string().optional().describe('decided: next_cursor of the previous page.'),
       },
     },
-    handle<{ workspace: string; action?: 'list' | 'approve' | 'decline'; booking?: string; note?: string }>(async ({ workspace, action = 'list', booking, note }) => {
+    handle<{ workspace: string; action?: 'list' | 'decided' | 'approve' | 'decline'; booking?: string; note?: string; view?: 'mine' | 'approver'; status?: 'approved' | 'declined'; from?: string; to?: string; limit?: number; cursor?: string }>(async ({ workspace, action = 'list', booking, note, view, status, from, to, limit, cursor }) => {
       const ws = await resolveWorkspace(client, workspace);
       const path = { ws: ws.id };
+      if (action === 'decided') {
+        return text(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/time-off/requests/decided', { params: { path, query: { view, status, from, to, limit, cursor } } } as never)));
+      }
       if (action === 'list') return text(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/time-off/requests', { params: { path } } as never)));
       if (!booking) throw new Error(`${action} needs \`booking\`: the request id from action "list". Nothing was sent.`);
       const args = { params: { path: { ...path, booking } }, body: note ? { note } : {} } as never;
