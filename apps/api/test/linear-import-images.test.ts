@@ -27,7 +27,7 @@ const KEY = ['lin', 'api', randomUUID().replaceAll('-', '')].join('_');
 const OLD = '2020-01-01T00:00:00.000Z';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const up = (name: string) => `https://uploads.linear.app/pinewood/${name}/img`;
-const U = { mock: up('mockup'), plain: up('plain'), bare: up('bare'), cmt: up('comment'), cmtGone: up('comment-gone'), doc: up('project-doc'), gone: up('gone'), pdf: up('report'), redirecting: up('redirecting'), item: up('in-a-list') };
+const U = { mock: up('mockup'), plain: up('plain'), bare: up('bare'), cmt: up('comment'), cmtGone: up('comment-gone'), doc: up('project-doc'), gone: up('gone'), rar: up('report'), redirecting: up('redirecting'), item: up('in-a-list') };
 const CDN = 'https://cdn.pinewood-fake.test/signed/xyz?token=SIGNED';
 
 const issue = (n: number, description: string | null, team = 'IM') => ({ ...manyIssues(1)[0]!, id: `${team}-i${n}`, identifier: `${team}-${n}`, title: `Pinewood issue ${n}`, description, updatedAt: OLD });
@@ -35,7 +35,7 @@ const comment = (n: number, issueId: string, body: string) => ({
   id: `c${n}`, body, createdAt: new Date(Date.UTC(2026, 8, 14, 10, 0, n)).toISOString(), url: `https://linear.app/pinewood/issue/IM-1#comment-c${n}`,
   user: { name: 'Pat Pinewood' }, botActor: null, externalUser: null, issue: { id: issueId },
 });
-const DESC1 = `Intro line\n\n![UAT mockup](${U.mock})\n\n![](${U.plain})\n\nplain ${U.bare} end\n\n[a PDF](${U.pdf})\n\n![gone](${U.gone})\n\n- first ![in a list](${U.item}) item\n\nLookalike https://uploads.linear.app.evil.test/x`;
+const DESC1 = `Intro line\n\n![UAT mockup](${U.mock})\n\n![](${U.plain})\n\nplain ${U.bare} end\n\n[an archive](${U.rar})\n\n![gone](${U.gone})\n\n- first ![in a list](${U.item}) item\n\nLookalike https://uploads.linear.app.evil.test/x`;
 const PROJECT_DOC = (team: string) => ({ id: `d-${team}`, title: 'Pinewood design doc', url: `https://linear.app/pinewood/document/d-${team}`, content: `# Heading\n\nBody\n\n![diagram](${U.doc})`, createdAt: '2026-01-05T09:00:00Z', updatedAt: '2026-01-06T09:00:00Z', creator: { name: 'Pat Pinewood' }, project: { id: `prj-${team}` } });
 const project = (team: string) => ({ id: `prj-${team}`, name: 'Pinewood project', description: null, state: 'started', targetDate: null, url: `https://linear.app/pinewood/project/${team}` });
 
@@ -54,7 +54,7 @@ const defaultHosts = (): Record<string, () => Response> => ({
   [U.mock]: png, [U.plain]: png, [U.bare]: png, [U.cmt]: png, [U.doc]: png, [U.item]: png,
   [U.gone]: () => new Response('not found', { status: 404 }),
   [U.cmtGone]: () => new Response('not found', { status: 404 }),
-  [U.pdf]: () => new Response(Buffer.from('%PDF-1.4 fake'), { status: 200, headers: { 'content-type': 'application/pdf' } }),
+  [U.rar]: () => new Response(Buffer.from('Rar!\x1a\x07\x00 fake'), { status: 200, headers: { 'content-type': 'application/vnd.rar' } }),
   [U.redirecting]: () => new Response(null, { status: 302, headers: { location: CDN } }),
   [CDN]: png,
 });
@@ -185,7 +185,7 @@ describe('the import copies the images it meets', () => {
 
   it('leaves nothing but what could not be copied pointing at Linear', async () => {
     const left = urlsIn([(await documentRows(ws)).map((r) => r['content']), (await commentRows(ws)).map((r) => r['body'])]);
-    expect(new Set(left)).toEqual(new Set([U.gone, U.pdf, U.cmtGone]));
+    expect(new Set(left)).toEqual(new Set([U.gone, U.rar, U.cmtGone]));
     expect(JSON.stringify((await documentRows(ws)).map((r) => r['content']))).toContain('https://uploads.linear.app.evil.test/x');
   });
 
@@ -202,7 +202,7 @@ describe('the import copies the images it meets', () => {
     expect(img).toMatchObject({ cap: 300, found: 9, copied: 6, already_done: 0, failed: 3, not_attempted: 0 });
     expect(img.stopped_because).toBeUndefined();
     const byUrl = Object.fromEntries(img.failures.map((f: { url: string; reason: string }) => [f.url, f.reason]));
-    expect(byUrl).toEqual({ [U.gone]: 'not_found', [U.pdf]: 'not_an_image', [U.cmtGone]: 'not_found' });
+    expect(byUrl).toEqual({ [U.gone]: 'not_found', [U.rar]: 'type_not_allowed', [U.cmtGone]: 'not_found' });
     const gone = img.failures.find((f: { url: string }) => f.url === U.gone);
     expect(gone).toMatchObject({ http_status: 404, places: [{ kind: 'description', database: 'Issues', record_number: expect.any(Number), record_title: 'Pinewood issue 1' }] });
     expect(img.failures.find((f: { url: string }) => f.url === U.cmtGone).places[0]).toMatchObject({ kind: 'comment', record_title: 'Pinewood issue 1' });
@@ -219,7 +219,7 @@ describe('the import copies the images it meets', () => {
 
   it('asked Linear for each distinct image once, with the key, only at the upload host', () => {
     const asked = reqs.map((r) => r.url).sort();
-    expect(asked).toEqual([U.mock, U.plain, U.bare, U.pdf, U.gone, U.item, U.cmt, U.cmtGone, U.doc].sort());
+    expect(asked).toEqual([U.mock, U.plain, U.bare, U.rar, U.gone, U.item, U.cmt, U.cmtGone, U.doc].sort());
     for (const r of reqs) { expect(new URL(r.url).hostname).toBe('uploads.linear.app'); expect(r.authorization).toBe(KEY); }
   });
 

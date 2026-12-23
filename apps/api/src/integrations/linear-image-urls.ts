@@ -130,3 +130,44 @@ export function rewriteLinearUploadUrls<T>(value: T, replacements: ReadonlyMap<s
   const result = walk(value) as T;
   return { value: result, changed };
 }
+
+
+/**
+ * Ticket #1514 - the NAME a person gave each Linear upload, from the text that shows it: a file is written `[name.mp4](address)` (or
+ * `![name](address)`), stored as a link node whose content is the name. Address -> first usable name (not an address itself, not empty).
+ * The name is DATA from the stored text: callers clean it before it becomes a file name.
+ */
+export function findLinearUploadNames(value: unknown): Map<string, string> {
+  const names = new Map<string, string>();
+  const note = (address: string, name: string) => {
+    const clean = name.replace(/\s+/g, ' ').trim();
+    if (!clean || /^https?:\/\//i.test(clean) || names.has(address)) return;
+    names.set(address, clean);
+  };
+  const textOf = (node: unknown): string => {
+    if (typeof node === 'string') return node;
+    if (Array.isArray(node)) return node.map(textOf).join('');
+    if (node && typeof node === 'object') {
+      const o = node as Record<string, unknown>;
+      if (typeof o['text'] === 'string') return o['text'];
+      return textOf(o['content']);
+    }
+    return '';
+  };
+  const walk = (node: unknown): void => {
+    if (typeof node === 'string') {
+      // Markdown left as text: `[name](address)` / `![name](address)`.
+      if (!node.includes(LINEAR_UPLOAD_HOST)) return;
+      for (const m of node.matchAll(/!?\[([^\]]*)\]\((https:\/\/uploads\.linear\.app\/[^\s)]+)\)/g)) if (isLinearUploadUrl(m[2]!)) note(m[2]!, m[1]!);
+      return;
+    }
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (node && typeof node === 'object') {
+      const o = node as Record<string, unknown>;
+      if (o['type'] === 'link' && typeof o['href'] === 'string' && isLinearUploadUrl(o['href'])) note(o['href'].trim(), textOf(o['content']));
+      for (const v of Object.values(o)) walk(v);
+    }
+  };
+  walk(value);
+  return names;
+}
