@@ -8,6 +8,7 @@ import { connectTestDb } from './helpers/db';
 import { buildRunCredentialWorld } from './helpers/run-credential-fixture';
 import { AgentWakesService } from '../src/runners/agent-wakes.service';
 import { mayStopRun } from '../src/runners/run-stop';
+import { DB } from '../src/db/db.module';
 
 /**
  * ticket #1498 - stopping an agent run. Real fixtures for every kind of person the rule names: an admin, the agent's MANAGER (a member
@@ -471,6 +472,76 @@ describe('can_stop on the wake list is the same rule the endpoint enforces', () 
     expect(res.json().data).toEqual([]);
     expect((await stop(guestAgents, runId)).statusCode).toBe(404);
     expect(await runStatus(runId)).toBe('Queued');
+  });
+});
+
+describe('who stopped it, on each row of the wake list', () => {
+  type Row = { run_id: string; stopped_by: { id: string; name: string } | null; stopped_at: string | null };
+  const rowsFor = async (who: { token: string }, recordIds: string[]) => {
+    const out = new Map<string, Row>();
+    for (const rec of recordIds) {
+      const res = await as(who.token, 'GET', `/workspaces/${ws}/agent-wakes?record=${rec}`);
+      expect(res.statusCode, res.body).toBe(200);
+      for (const w of res.json().data as Row[]) out.set(w.run_id, w);
+    }
+    return out;
+  };
+
+  it('a row stopped by another person names them and says when; a row nobody stopped has nulls', async () => {
+    await drain();
+    const stopped = await mkRun(openDbId, 'Stopped row');
+    const live = await mkRun(openDbId, 'Live row');
+    const res = await stop(admin, stopped.runId);
+    const rows = await rowsFor(editor, [stopped.recordId, live.recordId]);
+    expect(rows.get(stopped.runId)).toMatchObject({ stopped_by: { id: (await as(admin.token, 'GET', '/me')).json().id, name: 'StopAdmin' }, stopped_at: res.json().stopped_at });
+    expect(rows.get(live.runId)).toMatchObject({ stopped_by: null, stopped_at: null });
+  });
+
+  it('a person who has since left the workspace reads as (deactivated), never as a bare id or a missing key', async () => {
+    await drain();
+    const r = await mkRun(openDbId, 'Ghost');
+    await stop(editor, r.runId);
+    const field = (await pool.query("select id from fields where database_id = $1 and api_name = 'stopped_by'", [runsDbId])).rows[0].id;
+    await pool.query('update records set values = jsonb_set(values, ARRAY[$1], to_jsonb($2::text)) where id = $3', [field, 'user-that-does-not-exist', r.runId]);
+    const row = (await rowsFor(viewer, [r.recordId])).get(r.runId)!;
+    expect(row.stopped_by).toEqual({ id: 'user-that-does-not-exist', name: '(deactivated)' });
+  });
+
+  it('guests never reach the queue, so they are never shown who stopped anything', async () => {
+    await drain();
+    const r = await mkRun(openDbId, 'Hidden from guests');
+    await stop(editor, r.runId);
+    const guest = await joinAs(app, admin.token, ws, 'StopGuestList', 'guest', [{ database_id: openDbId, role: 'contributor' }, { database_id: agentsDbId, role: 'viewer' }]);
+    const res = await as(guest.token, 'GET', `/workspaces/${ws}/agent-wakes?record=${r.recordId}`);
+    expect(res.json().data).toEqual([]);
+    expect(res.body).not.toContain(editor.id);
+  });
+
+  it('the stoppers of a whole page are named in one batch: the number of queries does not grow with the rows', async () => {
+    const client = (app.get(DB) as unknown as { $client: { query: (...a: unknown[]) => unknown } }).$client;
+    const original = client.query.bind(client);
+    let count = 0;
+    client.query = ((...args: unknown[]) => { count++; return original(...args); }) as never;
+    const measure = async (agentFilter: string) => {
+      count = 0;
+      const res = await as(admin.token, 'GET', `/workspaces/${ws}/agent-wakes?agent=${agentFilter}&limit=50`);
+      expect(res.statusCode, res.body).toBe(200);
+      return { n: (res.json().data as unknown[]).length, queries: count };
+    };
+    try {
+      await drain();
+      await pool.query("delete from agent_wakes where agent_id = $1", [agentId]);
+      const first = await mkRun(openDbId, 'Page 1');
+      await stop(editor, first.runId);
+      const one = await measure(agentId);
+      for (let i = 0; i < 6; i++) await stop(editor, (await mkRun(openDbId, `Page ${i + 2}`)).runId);
+      const many = await measure(agentId);
+      expect(one.n).toBe(1);
+      expect(many.n).toBe(7);
+      expect(many.queries).toBeLessThanOrEqual(one.queries);
+    } finally {
+      client.query = original as never;
+    }
   });
 });
 

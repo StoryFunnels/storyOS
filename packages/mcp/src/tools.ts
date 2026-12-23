@@ -7433,7 +7433,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'stop_agent_run',
     {
       title: 'Stop an agent run',
-      short: 'Stop an unfinished agent run, naming what it changed.',
+      short: 'Stop an unfinished agent run.',
       description:
         "Stop an agent run that has not finished. `run` = the Run's id or number (run_id in list_agent_wakes). Allowed: whoever can edit the record the run is on, the agent's manager, admins (a run on no record: manager and admins); never a guest. A run you may not see answers not-found, like an unknown id. Not started: CANCELLED, nothing ran (action canceled). A Runner working: action stopping, told within ~30 s, what it changed stays. Returns changed (false + state done|failed|canceled = already over, safe to repeat), stopped_by, stopped_at and already_changed: what the run changed, only what you may open (visibility 'limited' = more you may not read; never a count).",
       inputSchema: { workspace: z.string(), run: z.string().describe("The Run record's id or public number.") },
