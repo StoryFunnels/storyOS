@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveAdapter, runTimeoutMs } from '../src/adapters/index.js';
 import { ClaudeCodeAdapter } from '../src/adapters/claude-code/index.js';
-import { readLimit, newStreamState, readLine } from '../src/adapters/claude-code/events.js';
+import { costOf, interpret, modelOf, readLimit, newStreamState, readLine } from '../src/adapters/claude-code/events.js';
 import { buildSystemPrompt, buildTaskText, noteOf } from '../src/adapters/claude-code/prompt.js';
 import { buildToolPolicy, withRunProfile } from '../src/adapters/claude-code/tools.js';
 import type { WakeContext } from '../src/adapters/types.js';
@@ -308,6 +308,53 @@ describe('what a finished run reports', () => {
       toolVersion: 'claude-code 2.1.104',
     });
     expect(result.summary).toBe('Commented on #12 and moved it to Review.');
+  });
+
+  it('#1486: the estimated cost and the model, exactly as the CLI reported them (the fake CLI says claude-fake and $0.01)', async () => {
+    const { adapter } = make('success');
+    const result = await adapter.execute(wake(), new AbortController().signal);
+    expect(result.estimatedCostUsd).toBe(0.01);
+    expect(result.model).toBe('claude-fake');
+  });
+
+  it('#1486: a result with no cost reports none (the key is absent, never 0), and a run that never produced a result has no cost either', async () => {
+    const { adapter } = make('crash');
+    const result = await adapter.execute(wake(), new AbortController().signal);
+    expect(result.exit).toBe('error');
+    expect('estimatedCostUsd' in result).toBe(false);
+  });
+
+  it('#1486: parses a stream-json transcript shaped like the real CLI (init model, result total_cost_usd) into cost and the model WITH its version', () => {
+    const state = newStreamState();
+    for (const line of readFileSync(fileURLToPath(new URL('./fixtures/claude-stream-success.jsonl', import.meta.url)), 'utf8').split('\n')) if (line) readLine(state, line);
+    expect(costOf(state)).toBe(0.0421337);
+    expect(modelOf(state)).toBe('claude-sonnet-5-6');
+    const out = interpret({ state, outcome: { code: 0, killedBy: null, timedOut: false, aborted: false, stderr: '' } as never, toolVersion: 'claude-code 2.1.104', now: 0 });
+    expect(out).toMatchObject({ exit: 'ok', estimatedCostUsd: 0.0421337, model: 'claude-sonnet-5-6', usage: { tokensIn: 210 + 1500 + 9000, tokensOut: 340 } });
+  });
+
+  it('#1486: a transcript whose result has no total_cost_usd and whose init has no model leaves both empty, and the tokens still report', () => {
+    const state = newStreamState();
+    for (const line of readFileSync(fileURLToPath(new URL('./fixtures/claude-stream-no-cost.jsonl', import.meta.url)), 'utf8').split('\n')) if (line) readLine(state, line);
+    expect(costOf(state)).toBeNull();
+    expect(modelOf(state)).toBeNull();
+    const out = interpret({ state, outcome: { code: 0, killedBy: null, timedOut: false, aborted: false, stderr: '' } as never, toolVersion: 'claude-code 2.1.104', now: 0 });
+    expect(out.exit).toBe('ok');
+    expect(out.usage).toEqual({ tokensIn: 10, tokensOut: 5 });
+    expect('estimatedCostUsd' in out).toBe(false);
+    expect('model' in out).toBe(false);
+  });
+
+  it('#1486: a reported cost of 0 stays 0 (the CLI said it), and a negative or non-numeric one is treated as not reported', () => {
+    const mk = (cost: unknown) => {
+      const state = newStreamState();
+      readLine(state, JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'x', total_cost_usd: cost, usage: { input_tokens: 1, output_tokens: 1 } }));
+      return costOf(state);
+    };
+    expect(mk(0)).toBe(0);
+    expect(mk(-1)).toBeNull();
+    expect(mk('0.5')).toBeNull();
+    expect(mk(undefined)).toBeNull();
   });
 
   it('reports usage as null, never zero, when the CLI never produced a result', async () => {

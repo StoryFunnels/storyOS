@@ -239,6 +239,7 @@ export const ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   get_agent_wake_summary: read(),
   list_agent_catch_up: read(),
   get_agent_budget: read(),
+  get_agent_usage: read(),
   list_agent_write_gates: read(),
   list_action_gates: read(),
   list_runners: read(),

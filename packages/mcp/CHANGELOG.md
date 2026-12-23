@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **New tool `get_agent_usage`**: runs, tokens and an estimated cost for a period,
+  grouped by agent, by model and by week. The cost is an estimate at API prices,
+  not a bill, and a run with no reported cost is counted in `runs_without_cost`.
+
 ## 0.1.2
 
 The first release since 0.1.1. The server also now reports its real package

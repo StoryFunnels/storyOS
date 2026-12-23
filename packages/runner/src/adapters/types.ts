@@ -81,6 +81,14 @@ export interface AdapterResult {
   exit: 'ok' | 'error' | 'limit_reached' | 'aborted' | 'timeout';
   /** `null` = the tool did not report it. NEVER zero-filled: a zero is a quantity. */
   usage: { tokensIn: number; tokensOut: number } | null;
+  /**
+   * What the tool says the session's tokens would have cost at API prices, in US dollars (Claude Code's `total_cost_usd`). An ESTIMATE:
+   * on a subscription nobody is billed it. Absent = the tool did not say. NEVER zero-filled: a zero is a quantity, and only a tool that
+   * reported 0 gets one.
+   */
+  estimatedCostUsd?: number;
+  /** The model exactly as the tool named it (Claude Code's init `model`, version and all). Never shortened, mapped or guessed. Absent = not reported. */
+  model?: string;
   sessionId?: string;
   /** Capped by the Runner, and the cut says so. */
   summary: string;

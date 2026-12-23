@@ -58,6 +58,8 @@ describe('Claude Code adapter through the claim loop', () => {
     const c = wake.completions[0]!;
     expect(c).toMatchObject({ exit: 'ok', usage: { tokens_in: 600, tokens_out: 77 }, session_id: '5b2f7f6e-3c1a-4e55-9a37-0f1c2d3e4a5b', tool_version: 'claude-code 2.1.104' });
     expect(c.summary).toBe('Commented on #12 and moved it to Review.');
+    // ticket #1486: the estimated cost and the model are on the wire exactly as the CLI reported them.
+    expect(c).toMatchObject({ estimated_cost_usd: 0.01, model: 'claude-fake' });
     const log = readText(h.home.logFile);
     expect(log).toContain('claude-code ok');
     for (const text of [io.all(), log]) {

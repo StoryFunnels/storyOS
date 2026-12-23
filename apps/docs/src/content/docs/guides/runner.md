@@ -379,6 +379,25 @@ pause, but it does not show usage against the budget; read that with `get_agent_
 them are not counted. A money budget for agents that use an API key does not exist.
 :::
 
+## Usage and estimated cost
+
+Each run records the **model** the tool says it used and an **estimated cost**. Totals by agent, by
+model and by week for this month, last month or the last 12 weeks are at
+`GET /api/v1/workspaces/{ws}/agent-runs/usage` and with the `get_agent_usage` tool.
+
+- **The cost is an estimate at API prices, not a bill.** It is the figure Claude Code reports for the
+  tokens a run used. On a subscription nobody is charged it, and StoryOS does not charge for it:
+  the usage is on your own AI account.
+- **A run that reported no cost has none.** It is empty, never 0. Each total says how many runs it
+  leaves out (`runs_without_cost`), and while that number is above 0 the total is "at least". A
+  Runner from before this field existed still completes runs; its runs just have no cost or model.
+- **Model names are shown exactly as the tool reported them**, version included. They are never
+  shortened or mapped, so two versions are two rows.
+- **Weeks start on Monday, in UTC.** A run counts in the month or week its Run record was created in,
+  the same rule as the monthly budget.
+- **You see only runs you can read.** You need access to both the Agents and the Runs databases;
+  otherwise the answer is the same "not found" a missing agent gets.
+
 ## Limits
 
 - **One run is stopped after 30 minutes** (change it with `--run-timeout`).

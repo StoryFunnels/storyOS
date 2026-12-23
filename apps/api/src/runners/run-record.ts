@@ -14,6 +14,8 @@ export const RUNNER_RUN_FIELD_NAMES = [
   'exit',
   'tokens_in',
   'tokens_out',
+  'estimated_cost_usd',
+  'model',
   'summary',
   'session_id',
   'limit_resumes_at',
@@ -44,6 +46,13 @@ export interface RunResult {
   exit?: RunnerExit;
   /** null = the tool did not report usage. NEVER zero-filled (CLAUDE.md: never guess numbers). */
   usage?: { tokensIn: number; tokensOut: number } | null;
+  /**
+   * ticket #1486: what the tool said the tokens would have cost at API prices (USD): an ESTIMATE, not a bill. null/absent = the tool
+   * did not say, which leaves the Run's cost EMPTY (never 0).
+   */
+  estimatedCostUsd?: number | null;
+  /** ticket #1486: the model exactly as the tool named it. null/absent = not said; an earlier attempt's model is then left as it was. */
+  model?: string | null;
   sessionId?: string;
   summary?: string;
   limitResumesAt?: Date | null;
@@ -61,6 +70,16 @@ export interface RunResult {
 export function addUsage(prev: number | null, reported: number | null): number | null {
   if (reported == null) return prev;
   return (prev ?? 0) + reported;
+}
+
+/**
+ * The cost (US dollars, an estimate) added up over the attempts of one Run, the way `addUsage` adds tokens: `null` only if NO attempt
+ * reported one, and an attempt that did not report leaves the total as it was (never counted as 0). Rounded to 8 decimals so adding
+ * two reported decimals cannot leave binary-float dust on the Run (0.1 + 0.2 stays 0.3).
+ */
+export function addCost(prev: number | null, reported: number | null): number | null {
+  if (reported == null) return prev;
+  return Math.round(((prev ?? 0) + reported) * 1e8) / 1e8;
 }
 
 /** Caps the summary and SAYS so (CLAUDE.md: silent truncation manufactures confident wrong answers). */

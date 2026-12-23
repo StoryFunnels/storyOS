@@ -909,6 +909,7 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   stop_agent_run: 'write',
   // #1138 — read-only on purpose: an agent's budget is set by the person who manages it (the API refuses an agent writing its own), so the tool only reads it.
   get_agent_budget: 'read',
+  get_agent_usage: 'read',
   // #231 — read-only on purpose: the rules that refuse an agent's writes are not the agent's to change (see coverage.ts).
   list_validation_rules: 'read',
   get_validation_rule_violations: 'read',
@@ -9112,7 +9113,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "An agent's monthly budget and usage",
       short:
-        "One agent's monthly token budget and run cap and what it has used this UTC month, counted from its Run records (state: unlimited, ok, warning, paused, not_measured). `tokens.used` is null, never 0, when the runs' tool reported no usage, and a partial total is a lower bound (\"at least\"). A budget is raised with update_record on the agent's record (a person can; an agent cannot change its own). [Full notes: get_started section \"TOOL NOTES get_agent_budget\"]",
+        "One agent's monthly token budget and run cap and what it has used this UTC month, counted from its Run records (state: unlimited, ok, warning, paused, not_measured). `tokens.used` is null, never 0, when the runs' tool reported no usage, and a partial total is a lower bound (\"at least\"). [Full notes: get_started section \"TOOL NOTES get_agent_budget\"]",
       description:
         "One agent's monthly budget (tokens, and a cap on runs) and what it has used this UTC calendar month, counted from its Run records. `limits` are the two number fields on the agent's record (`Monthly token budget`, `Monthly run cap`; null = no limit). `tokens` and `runs` each carry limit, used, percent (whole number, rounded down) and state: unlimited, ok, warning (80% or more: its manager was told once), paused (100%: the agent is not given new work until the budget is raised or the month resets, and its queued work waits) or not_measured. READ `tokens.used` CAREFULLY: it is null, never 0, when the finished runs' tool did not report token usage (the Claude Code CLI may not), and `tokens.measurement` (full, partial, not_reported, no_finished_runs) with `unmeasured_runs` says how much of the total is real. A partial total is a lower bound: say \"at least\". `tokens.used` also includes the tokens AI fields used when THIS agent's write caused the recompute (`tokens.ai_field`: tokens (null when the calls finished and the vendor reported none), calls, unmeasured_calls); a person's write and another agent's are not counted, and a call that failed is not counted. `state` is the worst of the two, `paused_reason` names which, and `resumes_at` is the month reset. To SET or RAISE a budget, update those fields on the agent's record with update_record (a person can; the API refuses an agent changing its own budget, so do not try to raise yours). You can read it only if you can read both the Agents and the Runs databases. Quote these numbers, never estimate them.",
       inputSchema: { workspace: z.string(), agent: z.string().describe("The agent record's uuid (from the Agents database; list_agent_wakes and get_agent_wake_summary show it).") },
@@ -9120,6 +9121,31 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     handle<{ workspace: string; agent: string }>(async ({ workspace, agent }) => {
       const ws = await resolveWorkspace(client, workspace);
       const res = await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/agents/{agent}/budget', { params: { path: { ws: ws.id, agent } } } as never));
+      return text(res);
+    }),
+  );
+
+  reg(
+    'get_agent_usage',
+    {
+      title: 'What agents used: runs, tokens and estimated cost',
+      short:
+        'Estimated usage by agent/model/week; not a bill. [Full notes: get_started section "TOOL NOTES get_agent_usage"]',
+      description:
+        "What your agents used, in ONE read: `totals`, `by_agent`, `by_model` and `by_week`, each bucket {runs, tokens_in, tokens_out, estimated_cost_usd, runs_without_cost, runs_without_tokens, runs_unfinished}. `period`: this_month (default), last_month or last_12_weeks (twelve ISO weeks ending with the current, part-way week). Months are UTC calendar months and weeks start on MONDAY, UTC; `period.to` is exclusive. A run counts in the period its Run record was created in, and only a run a Runner started counts: the same rule as get_agent_budget, so the two agree. `agent` narrows it to one agent (its record uuid). READ THE COST CAREFULLY: `estimated_cost_usd` is an ESTIMATE at API prices, from what each tool reported. It is NOT a bill: on a subscription nobody is charged it, and StoryOS does not charge for it; the usage is on the customer's own AI account. It is an estimate, not an amount spent. It is null, never 0, in a bucket where no run reported a cost, and `runs_without_cost` counts the runs that have none (an older Runner, a tool that did not say, or a run still in progress; `runs_unfinished` is the in-progress part). While runs_without_cost is above 0 the figure is a lower bound (\"at least\"), and that number says how many runs are missing. The same holds for tokens (`runs_without_tokens`). `by_model` groups by the model name exactly as the tool reported it, version included (for example claude-sonnet-5-6 and claude-sonnet-5-6[1m] are two rows), never shortened or mapped; `model: null` is the runs that did not say. `by_week` lists every week of the period, weeks with no runs included (runs 0, the rest null). `by_agent` and `by_model` come most estimated cost first. You see only what you may read: you need access to both the Agents and the Runs databases, else the answer is the 404 a missing agent gets. These are measured counts from the Run records.",
+      inputSchema: {
+        workspace: z.string(),
+        period: z.enum(['this_month', 'last_month', 'last_12_weeks']).optional().describe('Default this_month. last_12_weeks is twelve ISO weeks (Monday start, UTC) ending with the current one.'),
+        agent: z.string().optional().describe("Only this agent's runs (the agent record's uuid from get_agents or list_agent_wakes)."),
+      },
+    },
+    handle<{ workspace: string; period?: 'this_month' | 'last_month' | 'last_12_weeks'; agent?: string }>(async ({ workspace, period, agent }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const res = await unwrap<unknown>(
+        client.GET('/api/v1/workspaces/{ws}/agent-runs/usage', {
+          params: { path: { ws: ws.id }, query: { ...(period ? { period } : {}), ...(agent ? { agent } : {}) } },
+        } as never),
+      );
       return text(res);
     }),
   );

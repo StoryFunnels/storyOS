@@ -22,6 +22,8 @@ export const RUNTIME_OWNED_RUN_FIELDS: readonly string[] = [
   'exit',
   'tokens_in',
   'tokens_out',
+  'estimated_cost_usd',
+  'model',
   'summary',
   'session_id',
   'limit_resumes_at',
