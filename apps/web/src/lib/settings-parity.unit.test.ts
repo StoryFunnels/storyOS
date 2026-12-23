@@ -323,7 +323,7 @@ const PINS: Record<string, Counts> = {
   "components/governance/default-agent-model.tsx": { choice: 1 },
   "components/quill/not-found-view.tsx": { link: 2 },
   "components/recurrence-picker.tsx": { choice: 4 }, // ticket #1470: the schedule picker the Stripe setup draws, all MenuSelect (no native select or time input in Settings, ticket #1191)
-  "components/runners/pairing-blocks.tsx": { button: 1, link: 1 },
+  "components/runners/pairing-blocks.tsx": { button: 1 },
   "components/runners/pairing-card.tsx": { button: 3, choice: 1 },
   "components/runners/runner-row.tsx": { button: 1, disclosure: 1 },
   "components/runners/sharing-section.tsx": { button: 1, choice: 3, switch: 2 },
