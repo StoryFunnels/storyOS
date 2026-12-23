@@ -81,19 +81,31 @@ export interface RepoRow {
   why: string[];
 }
 
+/** When, in words that match the state: a failed attempt is called a failed attempt, never "Last synced". */
+function whenLine(r: RepoSync, now: Date): string {
+  const at = r.last_finished_at ?? r.last_attempt_at;
+  const when = at ? ` ${timeAgo(at, now)}` : '';
+  const lastGood = r.last_success_at && r.last_success_at !== at ? ` Last clean sync ${timeAgo(r.last_success_at, now)}.` : '';
+  switch (r.state) {
+    case 'ok':
+      return `Last synced${when}`;
+    case 'partial':
+      return `Last sync was partial${when ? `,${when}` : ''}.${lastGood}`;
+    case 'failed':
+      return `Last attempt failed${when}.${lastGood}`;
+    case 'skipped':
+      return `Skipped on the last sync${when ? `,${when}` : ''}.${lastGood}`;
+    default:
+      return 'Never synced';
+  }
+}
+
 export function repoRow(r: RepoSync, now: Date = new Date()): RepoRow {
   const state = STATE_WORD[r.state];
   const prs = `${count(r.prs_written)} ${plural(r.prs_written, 'PR', 'PRs')} written${r.prs_failed > 0 ? `, ${count(r.prs_failed)} failed` : ''}`;
   const why = [r.reason, r.issues_reason].filter((x): x is string => Boolean(x));
   if (r.truncated) why.push('Only part of this repository was read in the last run.');
-  return {
-    repo: r.repo,
-    label: state.label,
-    tone: state.tone,
-    when: r.ever_synced && r.last_finished_at ? `Last synced ${timeAgo(r.last_finished_at, now)}` : 'Never synced',
-    prs,
-    why,
-  };
+  return { repo: r.repo, label: state.label, tone: state.tone, when: whenLine(r, now), prs, why };
 }
 
 export interface SyncSummary {
@@ -109,9 +121,10 @@ export function syncSummary(sync: GithubSync, now: Date = new Date()): SyncSumma
   const rows = sync.repos.map((r) => repoRow(r, now));
   const bad = (r: RepoRow) => (r.tone === 'ok' ? 1 : 0);
   return {
+    // `sync.synced` counts repositories that have synced cleanly AT LEAST ONCE; it says nothing about the latest run, which the rows do.
     headline: sync.working
-      ? `Every repository has synced (${sync.synced} of ${sync.tracked}).`
-      : `${sync.synced} of ${sync.tracked} ${plural(sync.tracked, 'repository has', 'repositories have')} synced cleanly.`,
+      ? `All ${sync.tracked} ${plural(sync.tracked, 'repository', 'repositories')} synced cleanly on the latest run.`
+      : `${sync.synced} of ${sync.tracked} ${plural(sync.tracked, 'repository has', 'repositories have')} synced cleanly at least once. The latest runs are below.`,
     lastEvent: sync.last_event_at ? timeAgo(sync.last_event_at, now) : 'None received yet',
     lastSync: sync.last_sync_finished_at ? timeAgo(sync.last_sync_finished_at, now) : 'Never',
     prsWritten: count(sync.prs_written),

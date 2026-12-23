@@ -205,8 +205,11 @@ export default function GitHubIntegrationPage() {
         toast.success(base);
       }
     },
-    onError: (error) =>
-      toast.error((error as { error?: { message?: string } })?.error?.message ?? 'Sync failed'),
+    onError: (error) => {
+      // The server records a failed attempt too: re-read, or the card and rows keep saying Working/Synced until a reload (ticket #1477).
+      void qc.invalidateQueries();
+      toast.error((error as { error?: { message?: string } })?.error?.message ?? 'Sync failed');
+    },
   });
 
   // Start the App connect: a top-level navigation so GitHub's install screen loads

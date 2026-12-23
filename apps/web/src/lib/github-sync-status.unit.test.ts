@@ -47,24 +47,38 @@ describe('the card (githubFacts) reads the verdict, not the credential', () => {
 
 describe('repo rows and the summary', () => {
   it('names the state and the reason, and the failed count', () => {
-    const r = repoRow(repo({ state: 'failed', prs_written: 0, prs_failed: 3, reason: 'GitHub refused the token for acme/api.', last_finished_at: null, ever_synced: false }), NOW);
-    expect(r).toMatchObject({ label: 'Failed', tone: 'bad', when: 'Never synced' });
+    const r = repoRow(repo({ state: 'failed', prs_written: 0, prs_failed: 3, reason: 'GitHub refused the token for acme/api.', last_finished_at: null, last_success_at: null, ever_synced: false }), NOW);
+    expect(r).toMatchObject({ label: 'Failed', tone: 'bad' });
+    expect(r.when).toBe('Last attempt failed.');
     expect(r.prs).toBe('0 PRs written, 3 failed');
     expect(r.why).toEqual(['GitHub refused the token for acme/api.']);
   });
   it('shows a truncated read and both reasons', () => {
     const r = repoRow(repo({ state: 'partial', reason: 'a', issues_reason: 'b', truncated: true }), NOW);
     expect(r.why).toEqual(['a', 'b', 'Only part of this repository was read in the last run.']);
-    expect(r.when).toBe('Last synced 5 min ago');
+    expect(r.when).toBe('Last sync was partial, 5 min ago.');
   });
   it('puts the repositories that are not fine first', () => {
     const m = syncSummary(sync({ working: false, status: 'degraded', tracked: 2, synced: 1, repos: [repo({ repo: 'a/ok' }), repo({ repo: 'b/bad', state: 'failed', reason: 'x' })] }), NOW);
     expect(m.rows.map((r) => r.repo)).toEqual(['b/bad', 'a/ok']);
-    expect(m.headline).toBe('1 of 2 repositories have synced cleanly.');
+    expect(m.headline).toBe('1 of 2 repositories have synced cleanly at least once. The latest runs are below.');
     expect(m.lastEvent).toBe('10 min ago');
   });
   it('says plainly when nothing has arrived', () => {
     const m = syncSummary(sync({ last_event_at: null, last_sync_finished_at: null }), NOW);
     expect([m.lastEvent, m.lastSync]).toEqual(['None received yet', 'Never']);
+  });
+
+  it('a failed attempt is called a failed attempt, never "Last synced", and the last clean sync is kept apart', () => {
+    const r = repoRow(repo({ state: 'failed', last_finished_at: '2026-12-23T11:59:00Z', last_success_at: '2026-12-23T10:00:00Z', reason: 'x' }), NOW);
+    expect(r.when).toBe('Last attempt failed 1 min ago. Last clean sync 2 h ago.');
+    expect(r.when).not.toContain('Last synced');
+    expect(repoRow(repo({ state: 'partial' }), NOW).when).toContain('Last sync was partial');
+    expect(repoRow(repo({ state: 'skipped' }), NOW).when).toContain('Skipped on the last sync');
+  });
+  it('the headline says "at least once" and does not count a failed latest run as clean', () => {
+    const m = syncSummary(sync({ working: false, status: 'degraded', tracked: 1, synced: 1, repos: [repo({ state: 'failed', reason: 'x' })] }), NOW);
+    expect(m.headline).toBe('1 of 1 repository has synced cleanly at least once. The latest runs are below.');
+    expect(syncSummary(sync(), NOW).headline).toBe('All 1 repository synced cleanly on the latest run.');
   });
 });

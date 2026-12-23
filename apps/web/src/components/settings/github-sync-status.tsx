@@ -18,7 +18,7 @@ export function GithubSyncStatus({ sync }: { sync: GithubSync | undefined }) {
         <SettingsRow title="Last event received" description="The last webhook GitHub sent for a repository you track.">
           <span className="text-body text-ink-secondary" data-testid="github-last-event">{m.lastEvent}</span>
         </SettingsRow>
-        <SettingsRow title="Last sync" description="When a sync last finished.">
+        <SettingsRow title="Last sync" description="When a sync last finished, whether or not it went well.">
           <span className="text-body text-ink-secondary" data-testid="github-last-sync">{m.lastSync}</span>
         </SettingsRow>
         <SettingsRow title="Pull requests written" description="By each repository's latest sync.">
@@ -31,7 +31,7 @@ export function GithubSyncStatus({ sync }: { sync: GithubSync | undefined }) {
             title={<code className="block font-mono text-meta leading-[1.35]!">{r.repo}</code>}
             description={
               <>
-                {r.when} · {r.prs}
+                {r.when} {r.prs}
                 {r.why.map((w) => (
                   <span key={w} className="mt-0.5 block" data-testid="github-sync-reason">
                     {w}
