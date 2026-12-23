@@ -111,6 +111,7 @@ const sentence = (lead: string, extra: Partial<Omit<AuditSentence, 'lead' | 'kno
 type PhraseFn = (payload: Record<string, unknown>) => AuditSentence;
 
 const other = (p: Record<string, unknown>) => str(asRecord(p.other).title);
+const runName = (p: Record<string, unknown>) => (typeof asRecord(p.run).number === 'number' ? `run ${asRecord(p.run).number}` : null);
 
 /** Every event type that is not a space/database/view structural event (those go through `describeStructuralEvent`). */
 const PHRASES: Record<string, PhraseFn> = {
@@ -195,6 +196,8 @@ const PHRASES: Record<string, PhraseFn> = {
   'connection.key_replaced': (p) =>
     sentence('Replaced the key on the connection', { name: str(asRecord(p.object).name), detail: typeof p.sources_reactivated === 'number' && p.sources_reactivated > 0 ? `${p.sources_reactivated} ${p.sources_reactivated === 1 ? 'source' : 'sources'} put back to work` : undefined }),
   'runner.paired': (p) => sentence('Paired the Runner', { name: str(asRecord(p.object).name) }),
+  // Ticket #1498 - a person stopped an agent run. The payload names the run (number) and whether a Runner had started it; never the agent or the record.
+  'agent_run.stopped': (p) => sentence(p.was === 'queued' ? 'Cancelled an agent run before it started' : 'Stopped an agent run', { name: runName(p) }),
   'runner.activated': (p) => sentence('Activated the Runner', { name: str(asRecord(p.object).name) }),
   'runner.assigned': (p) => sentence('Assigned an agent to the Runner', { name: str(asRecord(p.object).name) }),
   'runner.unassigned': (p) => sentence('Removed an agent from the Runner', { name: str(asRecord(p.object).name) }),

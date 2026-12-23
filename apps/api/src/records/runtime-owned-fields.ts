@@ -25,6 +25,9 @@ export const RUNTIME_OWNED_RUN_FIELDS: readonly string[] = [
   'summary',
   'session_id',
   'limit_resumes_at',
+  // ticket #1498: written only by the stop endpoint, so a person's name cannot be typed onto a run they did not stop.
+  'stopped_by',
+  'stopped_at',
 ];
 
 const store = new AsyncLocalStorage<true>();

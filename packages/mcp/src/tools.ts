@@ -483,6 +483,8 @@ const RUNTIME_OWNED_RUN_FIELDS = [
   'summary',
   'session_id',
   'limit_resumes_at',
+  'stopped_by',
+  'stopped_at',
 ];
 
 function describeFields(db: DatabaseDetail) {
@@ -874,6 +876,8 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   // #1130 — the wake queue, read-only on purpose: waking, claiming and finishing a wake are things that HAPPEN in the workspace or are done by a Runner program (see coverage.ts).
   list_agent_wakes: 'read',
   get_agent_wake_summary: 'read',
+  // ticket #1498 — a person's act on their own rights: stopping a run cancels work that is under way. `write` scope, never run credentials (the API refuses them).
+  stop_agent_run: 'write',
   // #1138 — read-only on purpose: an agent's budget is set by the person who manages it (the API refuses an agent writing its own), so the tool only reads it.
   get_agent_budget: 'read',
   // #231 — read-only on purpose: the rules that refuse an agent's writes are not the agent's to change (see coverage.ts).
@@ -7411,6 +7415,24 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       const ws = await resolveWorkspace(client, workspace);
       const res = await unwrap<unknown>(
         client.POST('/api/v1/workspaces/{ws}/runs/{id}/rerun', { params: { path: { ws: ws.id, id: run } } as never }),
+      );
+      return text(res);
+    }),
+  );
+
+  reg(
+    'stop_agent_run',
+    {
+      title: 'Stop an agent run',
+      short: 'Stop an unfinished agent run, naming what it changed.',
+      description:
+        "Stop an agent run that has not finished. `run` = the Run's id or number (run_id in list_agent_wakes). Allowed: whoever can edit the record the run is on, the agent's manager, admins (a run on no record: manager and admins); never a guest. A run you may not see answers not-found, like an unknown id. Not started: CANCELLED, nothing ran (action canceled). A Runner working: action stopping, told within ~30 s, what it changed stays. Returns changed (false + state done|failed|canceled = already over, safe to repeat), stopped_by, stopped_at and already_changed: what the run changed, only what you may open (visibility 'limited' = more you may not read; never a count).",
+      inputSchema: { workspace: z.string(), run: z.string().describe("The Run record's id or public number.") },
+    },
+    handle<{ workspace: string; run: string }>(async ({ workspace, run }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const res = await unwrap<unknown>(
+        client.POST('/api/v1/workspaces/{ws}/agent-runs/{run}/stop', { params: { path: { ws: ws.id, run } } } as never),
       );
       return text(res);
     }),
