@@ -397,6 +397,7 @@ export const FANOUT_CONSUMERS: Record<string, FanoutEntry> = {
   'activity/activity-retention.service.ts': { verdict: 'none', why: 'an hourly purge of old activity_events rows (#1024): deletes rows inside StoryOS; sends nothing, and no agent or run credential is ever the actor' },
   'workspaces/onboarding-nudge.service.ts': { verdict: 'none', why: 'a timer nudge to members, not caused by an agent write' },
   'integrations/github.service.ts': { verdict: 'none', why: 'inbound GitHub sync on a timer; not caused by an agent write' },
+  'airtable-import/airtable-import.service.ts': { verdict: 'none', why: 'ticket #548: a 60-second timer that finishes an Airtable import whose process died; it only READS from api.airtable.com (GET, the connection\'s own token) and writes StoryOS records, and it sends nothing outward. A person starts a run (admin only, never an agent run); the timer resumes only a run an admin started' },
   'integrations/linear.service.ts': { verdict: 'none', why: 'inbound Linear import on a timer; writes only StoryOS records' },
   'sources/sources.service.ts': { verdict: 'none', why: 'inbound source sync on a timer; pushes are write-back.subscriber.ts' },
   'connections/connections.service.ts': { verdict: 'none', why: 'token refresh on a timer; not caused by an agent write' },

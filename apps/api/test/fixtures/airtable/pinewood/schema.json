@@ -1,0 +1,390 @@
+{
+ "tables": [
+  {
+   "id": "tblClients0000001",
+   "name": "Clients",
+   "primaryFieldId": "fldCname000000000",
+   "fields": [
+    {
+     "id": "fldCname000000000",
+     "name": "Name",
+     "type": "singleLineText"
+    },
+    {
+     "id": "fldCnotes00000000",
+     "name": "Notes",
+     "type": "richText"
+    },
+    {
+     "id": "fldCrating0000000",
+     "name": "Rating",
+     "type": "rating",
+     "options": {
+      "max": 5,
+      "icon": "star",
+      "color": "yellowBright"
+     }
+    },
+    {
+     "id": "fldCbudget0000000",
+     "name": "Budget",
+     "type": "currency",
+     "options": {
+      "precision": 2,
+      "symbol": "$"
+     }
+    },
+    {
+     "id": "fldCcompletion000",
+     "name": "Completion",
+     "type": "percent",
+     "options": {
+      "precision": 0
+     }
+    },
+    {
+     "id": "fldCstart00000000",
+     "name": "Start date",
+     "type": "date",
+     "options": {
+      "dateFormat": {
+       "name": "iso",
+       "format": "YYYY-MM-DD"
+      }
+     }
+    },
+    {
+     "id": "fldCactive0000000",
+     "name": "Active",
+     "type": "checkbox",
+     "options": {
+      "icon": "check",
+      "color": "greenBright"
+     }
+    },
+    {
+     "id": "fldCphone00000000",
+     "name": "Phone",
+     "type": "phoneNumber"
+    },
+    {
+     "id": "fldCemail00000000",
+     "name": "Email",
+     "type": "email"
+    },
+    {
+     "id": "fldCwebsite000000",
+     "name": "Website",
+     "type": "url"
+    },
+    {
+     "id": "fldCprojects00000",
+     "name": "Projects",
+     "type": "multipleRecordLinks",
+     "options": {
+      "linkedTableId": "tblProjects000001",
+      "inverseLinkFieldId": "fldPclient0000000",
+      "isReversed": false,
+      "prefersSingleRecordLink": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "tblProjects000001",
+   "name": "Projects",
+   "primaryFieldId": "fldPname000000000",
+   "fields": [
+    {
+     "id": "fldPname000000000",
+     "name": "Name",
+     "type": "singleLineText"
+    },
+    {
+     "id": "fldPstatus0000000",
+     "name": "Status",
+     "type": "singleSelect",
+     "options": {
+      "choices": [
+       {
+        "id": "selPlanned0000000",
+        "name": "Planned",
+        "color": "blueLight2"
+       },
+       {
+        "id": "selActive00000000",
+        "name": "Active",
+        "color": "cyanLight2"
+       },
+       {
+        "id": "selBlocked0000000",
+        "name": "Blocked",
+        "color": "tealLight2"
+       },
+       {
+        "id": "selDone0000000000",
+        "name": "Done",
+        "color": "greenLight2"
+       }
+      ]
+     }
+    },
+    {
+     "id": "fldPtags000000000",
+     "name": "Tags",
+     "type": "multipleSelects",
+     "options": {
+      "choices": [
+       {
+        "id": "selResidential000",
+        "name": "Residential",
+        "color": "greenLight2"
+       },
+       {
+        "id": "selCommercial0000",
+        "name": "Commercial",
+        "color": "yellowLight2"
+       },
+       {
+        "id": "selUrgent00000000",
+        "name": "Urgent",
+        "color": "orangeLight2"
+       },
+       {
+        "id": "selWarranty000000",
+        "name": "Warranty",
+        "color": "redLight2"
+       },
+       {
+        "id": "selInspection0000",
+        "name": "Inspection",
+        "color": "pinkLight2"
+       },
+       {
+        "id": "selPermit00000000",
+        "name": "Permit",
+        "color": "purpleLight2"
+       }
+      ]
+     }
+    },
+    {
+     "id": "fldPclient0000000",
+     "name": "Client",
+     "type": "multipleRecordLinks",
+     "options": {
+      "linkedTableId": "tblClients0000001",
+      "inverseLinkFieldId": "fldCprojects00000",
+      "isReversed": false,
+      "prefersSingleRecordLink": true
+     }
+    },
+    {
+     "id": "fldPdepends000000",
+     "name": "Depends on",
+     "type": "multipleRecordLinks",
+     "options": {
+      "linkedTableId": "tblProjects000001",
+      "inverseLinkFieldId": "fldPblocks0000000",
+      "isReversed": false,
+      "prefersSingleRecordLink": false
+     }
+    },
+    {
+     "id": "fldPblocks0000000",
+     "name": "Blocks",
+     "type": "multipleRecordLinks",
+     "options": {
+      "linkedTableId": "tblProjects000001",
+      "inverseLinkFieldId": "fldPdepends000000",
+      "isReversed": false,
+      "prefersSingleRecordLink": false
+     }
+    },
+    {
+     "id": "fldPhours00000000",
+     "name": "Hours estimate",
+     "type": "number",
+     "options": {
+      "precision": 0
+     }
+    },
+    {
+     "id": "fldPowner00000000",
+     "name": "Owner",
+     "type": "singleCollaborator"
+    },
+    {
+     "id": "fldPfiles00000000",
+     "name": "Files",
+     "type": "multipleAttachments",
+     "options": {
+      "isReversed": false
+     }
+    },
+    {
+     "id": "fldPlabel00000000",
+     "name": "Label",
+     "type": "formula",
+     "options": {
+      "formula": "{Name} & \" (\" & {Status} & \")\"",
+      "isValid": true,
+      "referencedFieldIds": [
+       "fldPname000000000",
+       "fldPstatus0000000"
+      ],
+      "result": {
+       "type": "singleLineText"
+      }
+     }
+    },
+    {
+     "id": "fldPclientemail00",
+     "name": "Client email",
+     "type": "multipleLookupValues",
+     "options": {
+      "isValid": true,
+      "recordLinkFieldId": "fldPclient0000000",
+      "fieldIdInLinkedTable": "fldCemail00000000",
+      "result": {
+       "type": "multipleLookupValues",
+       "options": {
+        "result": {
+         "type": "email"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "fldPtaskhours0000",
+     "name": "Task hours",
+     "type": "rollup",
+     "options": {
+      "isValid": true,
+      "recordLinkFieldId": "fldPtasks00000000",
+      "fieldIdInLinkedTable": "fldThours00000000",
+      "referencedFieldIds": [
+       "fldPtasks00000000",
+       "fldThours00000000"
+      ],
+      "result": {
+       "type": "number",
+       "options": {
+        "precision": 1
+       }
+      }
+     }
+    },
+    {
+     "id": "fldPtaskcount0000",
+     "name": "Task count",
+     "type": "count",
+     "options": {
+      "isValid": true,
+      "recordLinkFieldId": "fldPtasks00000000"
+     }
+    },
+    {
+     "id": "fldPnumber0000000",
+     "name": "Number",
+     "type": "autoNumber"
+    },
+    {
+     "id": "fldPcreated000000",
+     "name": "Created",
+     "type": "createdTime",
+     "options": {
+      "result": {
+       "type": "dateTime",
+       "options": {
+        "dateFormat": {
+         "name": "iso"
+        },
+        "timeFormat": {
+         "name": "24hour"
+        },
+        "timeZone": "utc"
+       }
+      }
+     }
+    },
+    {
+     "id": "fldPcode000000000",
+     "name": "Code",
+     "type": "barcode"
+    },
+    {
+     "id": "fldPbutton0000000",
+     "name": "Open",
+     "type": "button"
+    },
+    {
+     "id": "fldPsummary000000",
+     "name": "Summary",
+     "type": "aiText",
+     "options": {
+      "prompt": [
+       "Summarise ",
+       {
+        "field": {
+         "fieldId": "fldPname000000000"
+        }
+       }
+      ],
+      "referencedFieldIds": [
+       "fldPname000000000"
+      ]
+     }
+    },
+    {
+     "id": "fldPtasks00000000",
+     "name": "Tasks",
+     "type": "multipleRecordLinks",
+     "options": {
+      "linkedTableId": "tblTasks00000001",
+      "inverseLinkFieldId": "fldTproject000000",
+      "isReversed": false,
+      "prefersSingleRecordLink": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "tblTasks00000001",
+   "name": "Tasks",
+   "primaryFieldId": "fldTname000000000",
+   "fields": [
+    {
+     "id": "fldTname000000000",
+     "name": "Name",
+     "type": "singleLineText"
+    },
+    {
+     "id": "fldTproject000000",
+     "name": "Project",
+     "type": "multipleRecordLinks",
+     "options": {
+      "linkedTableId": "tblProjects000001",
+      "inverseLinkFieldId": "fldPtasks00000000",
+      "isReversed": false,
+      "prefersSingleRecordLink": false
+     }
+    },
+    {
+     "id": "fldThours00000000",
+     "name": "Hours",
+     "type": "number",
+     "options": {
+      "precision": 1
+     }
+    },
+    {
+     "id": "fldTnotes00000000",
+     "name": "Notes",
+     "type": "multilineText"
+    }
+   ]
+  }
+ ]
+}

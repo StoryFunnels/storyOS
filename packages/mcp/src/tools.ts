@@ -186,7 +186,7 @@ export const toolNotesPointer = (tool: string): string => ` [Full notes: get_sta
  * as its TOOL NOTES section. One tool for every source, so a source added later needs no new tool.
  */
 const IMPORT_FROM_TOOL_NOTES = [
-  'Moves work in from another tool (Linear today; a source added later is reached through this same tool). One `action` per call:',
+  'Moves work in from another tool (Linear and Airtable; a source added later is reached through this same tool). One `action` per call:',
   '- sources: the tools that can be moved from, whether the caller may use each, and whether it is connected. A tool that is not connected carries connect_url, the StoryOS page where a person connects it.',
   '- list: what can be imported from one source (`source`): boards, bases, lists or teams, with the counts the source gives.',
   '- preview: `source` (+ `items` from list, + `options`) returns how it maps, how many records, what will not come across, and a preview_id valid for 30 minutes. Writes nothing.',
@@ -194,8 +194,9 @@ const IMPORT_FROM_TOOL_NOTES = [
   '- status: `source` + `run_id` returns running, done or failed, with progress.',
   '- report: `source` + `run_id` returns what was created, what did not come across and why, and any problems.',
   'No key, token or password is accepted by any argument or returned in any answer; a source is connected by a person on its StoryOS settings page. `invite_people` names people the preview found, each by name; an import invites nobody otherwise.',
-  'The caller needs the role the source\'s own screen needs (Linear: workspace admin) and gets that screen\'s refusal otherwise; an agent run cannot list, preview or start.',
+  'The caller needs the role the source\'s own screen needs (Linear and Airtable: workspace admin) and gets that screen\'s refusal otherwise; an agent run cannot list, preview or start.',
   'Linear imports the teams chosen in its settings, so `items` stays empty; its options are scope (open_and_recent or all) and include_history (true or false).',
+  'Airtable takes `items`: base ids from list. Its options are count_rows (false previews the schema alone, one Airtable call per base) and max_api_calls (the run stops before passing it and carries on when started again). The preview names every field that will not come across and counts the Airtable API calls; the token is entered on the Airtable page in StoryOS Settings, never here. A collaborator is matched to an existing member by email, nobody is invited.',
 ].join('\n');
 
 export const FILTERS_SECTION = 'FILTERS';
@@ -3498,7 +3499,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Move from another tool',
       description: IMPORT_FROM_TOOL_NOTES,
-      short: 'Move work in from another tool (Linear, more later): action sources, list, preview, start, status or report. Preview first. No key is ever sent.',
+      short: 'Move work in from another tool (Linear, Airtable): action sources, list, preview, start, status or report. Preview first. No key is ever sent.',
       inputSchema: {
         workspace: z.string(),
         action: z.enum(['sources', 'list', 'preview', 'start', 'status', 'report']),

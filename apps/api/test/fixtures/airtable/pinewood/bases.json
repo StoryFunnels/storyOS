@@ -1,0 +1,9 @@
+{
+ "bases": [
+  {
+   "id": "appPinewood00001",
+   "name": "Pinewood Import Test",
+   "permissionLevel": "read"
+  }
+ ]
+}

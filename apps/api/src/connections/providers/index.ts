@@ -1,3 +1,4 @@
+import { airtableProvider } from './airtable';
 import { apifyProvider } from './apify';
 import { googleProvider } from './google';
 import { googleCalendarProvider } from './google-calendar';
@@ -16,6 +17,8 @@ import type { ProviderDescriptor } from './types';
 export * from './types';
 export { availabilityFor } from './availability';
 export type { AvailabilityContext } from './availability';
+export { airtableProvider, AIRTABLE_API_HOST } from './airtable';
+export type { AirtableAuth } from './airtable';
 export { apifyProvider } from './apify';
 export type { ApifyAuth } from './apify';
 export { resendProvider } from './resend';
@@ -50,6 +53,7 @@ export type { YoutubeAuth } from './youtube';
 export const PROVIDER_REGISTRY: ReadonlyMap<string, ProviderDescriptor> = new Map(
   [
     apifyProvider,
+    airtableProvider,
     resendProvider,
     googleProvider,
     googleCalendarProvider,

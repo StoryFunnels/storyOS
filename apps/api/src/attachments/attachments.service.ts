@@ -13,7 +13,7 @@ import { AgentDeleteHoldService } from '../action-gates/agent-delete-hold.servic
 import type { Readable } from 'node:stream';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { activityEvents, attachments, fields, records } from '../db/schema';
+import { activityEvents, attachments, fields, records, workspaceFiles } from '../db/schema';
 import type { ChangeSource } from '../db/schema';
 import { env } from '../config/env';
 import { DomainEventsService } from '../events/domain-events.service';
@@ -236,6 +236,71 @@ export class AttachmentsService implements OnModuleInit {
       has_thumbnail: Boolean(thumbKey),
       created_at: updated!.createdAt,
     };
+  }
+
+  /**
+   * Ticket #548 - take a file an IMPORTER already fetched and stored (`FilesService.storeImportedFile`: streamed, size-limited, the type
+   * decided by the bytes against the allow-list) and make it an ATTACHMENT of one record's attachment field. The bytes are copied to
+   * the attachment's own storage key by stream (never shared with the editor file: removing either must not break the other), a picture
+   * gets its thumbnail, and the editor-file row and object are removed once the attachment exists. Nothing is left half-made: on any
+   * failure the attachment row and its objects are removed, and so is the editor file (an import that cannot adopt a file does not leave
+   * it behind).
+   */
+  async adoptImportedFile(
+    workspaceId: string,
+    recordId: string,
+    fieldId: string,
+    fileId: string,
+    actorId: string | null,
+    source: ChangeSource = 'import',
+  ) {
+    const file = await this.db.query.workspaceFiles.findFirst({ where: and(eq(workspaceFiles.id, fileId), eq(workspaceFiles.workspaceId, workspaceId)) });
+    if (!file) throw new NotFoundException('File not found');
+    const storage = getStorage();
+    const discardFile = async () => {
+      await this.db.delete(workspaceFiles).where(eq(workspaceFiles.id, file.id)).catch(() => undefined);
+      await storage.delete(file.storageKey).catch(() => undefined);
+    };
+    let rowId: string | null = null;
+    const keys: string[] = [];
+    try {
+      await this.assertAttachmentField(recordId, fieldId);
+      if (file.size > env().ATTACHMENT_MAX_BYTES) {
+        throw new UnprocessableEntityException(`File exceeds the ${Math.round(env().ATTACHMENT_MAX_BYTES / 1024 / 1024)}MB limit`);
+      }
+      const [row] = await this.db
+        .insert(attachments)
+        .values({ recordId, fieldId, filename: file.filename.slice(0, 255), size: file.size, mime: file.mime, storageKey: 'pending', uploadedBy: actorId })
+        .returning();
+      rowId = row!.id;
+      const key = `${recordId}/${row!.id}/original`;
+      keys.push(key);
+      await storage.putStream(key, await storage.getStream(file.storageKey), file.mime);
+      let thumbKey: string | null = null;
+      if (file.mime.startsWith('image/') && file.mime !== 'image/svg+xml') {
+        try {
+          const thumb = await sharp(await streamToBuffer(await storage.getStream(key))).resize({ width: THUMB_WIDTH }).jpeg({ quality: 75 }).toBuffer();
+          thumbKey = `${recordId}/${row!.id}/thumb`;
+          keys.push(thumbKey);
+          await storage.put(thumbKey, thumb, 'image/jpeg');
+        } catch {
+          thumbKey = null; // an exotic image: the original is still attached
+        }
+      }
+      const [updated] = await this.db.update(attachments).set({ storageKey: key, thumbKey }).where(eq(attachments.id, row!.id)).returning();
+      await this.appendToField(workspaceId, recordId, fieldId, updated!.id, actorId);
+      await this.db.insert(activityEvents).values({
+        workspaceId, recordId, actorId, type: 'attachment.added',
+        payload: { filename: file.filename, size: file.size, field_id: fieldId }, source,
+      });
+      await discardFile();
+      return { id: updated!.id, filename: updated!.filename, size: updated!.size, mime: updated!.mime, field_id: updated!.fieldId, has_thumbnail: Boolean(thumbKey) };
+    } catch (error) {
+      if (rowId) await this.db.delete(attachments).where(eq(attachments.id, rowId)).catch(() => undefined);
+      for (const key of keys) await storage.delete(key).catch(() => undefined);
+      await discardFile();
+      throw error;
+    }
   }
 
   /** The target must be an `attachment` field on THIS record's database. */

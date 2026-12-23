@@ -1,0 +1,359 @@
+[
+ {
+  "id": "recC0000000000001",
+  "createdTime": "2025-01-01T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Alder Row Developments",
+   "fldCnotes00000000": "# Alder Row\n**Key contact:** site lead\n- Phase 1: shell and core\n- Phase 2: fit-out\nSee [project page](https://example.com/alder-row)",
+   "fldCrating0000000": 1,
+   "fldCbudget0000000": 54000.0,
+   "fldCcompletion000": 0.04,
+   "fldCstart00000000": "2025-01-01",
+   "fldCphone00000000": "+44 20 7946 1000",
+   "fldCemail00000000": "office@alderrow.example.com",
+   "fldCwebsite000000": "https://www.alderrow.example.com",
+   "fldCprojects00000": [
+    "recP0000000000013",
+    "recP0000000000035",
+    "recP0000000000038",
+    "recP0000000000050",
+    "recP0000000000051",
+    "recP0000000000071",
+    "recP0000000000073",
+    "recP0000000000116",
+    "recP0000000000128",
+    "recP0000000000135",
+    "recP0000000000141",
+    "recP0000000000147",
+    "recP0000000000149",
+    "recP0000000000155"
+   ],
+   "fldCactive0000000": true
+  }
+ },
+ {
+  "id": "recC0000000000002",
+  "createdTime": "2025-01-02T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Birchwood Holdings",
+   "fldCnotes00000000": "## Birchwood\n**Priority client**\n- Quarterly review\n- Pays in 30 days\n[Terms](https://example.com/birchwood-terms)",
+   "fldCrating0000000": 2,
+   "fldCbudget0000000": 537000.0,
+   "fldCcompletion000": 0.18,
+   "fldCstart00000000": "2025-02-03",
+   "fldCphone00000000": "+44 20 7946 1037",
+   "fldCemail00000000": "office@birchwood.example.com",
+   "fldCwebsite000000": "https://www.birchwood.example.com",
+   "fldCprojects00000": [
+    "recP0000000000061",
+    "recP0000000000068",
+    "recP0000000000084",
+    "recP0000000000089",
+    "recP0000000000136"
+   ],
+   "fldCactive0000000": true
+  }
+ },
+ {
+  "id": "recC0000000000003",
+  "createdTime": "2025-01-03T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Copperline Estates",
+   "fldCnotes00000000": "# Copperline\nLong-running estate work.\n- **Roofing** every spring\n- Gutters in autumn\nMore: https://example.com/copperline",
+   "fldCrating0000000": 3,
+   "fldCbudget0000000": 792000.0,
+   "fldCcompletion000": 0.1,
+   "fldCstart00000000": "2025-03-05",
+   "fldCphone00000000": "+44 20 7946 1074",
+   "fldCemail00000000": "office@copperline.example.com",
+   "fldCwebsite000000": "https://www.copperline.example.com",
+   "fldCprojects00000": [
+    "recP0000000000012",
+    "recP0000000000041",
+    "recP0000000000067",
+    "recP0000000000070",
+    "recP0000000000088",
+    "recP0000000000122",
+    "recP0000000000134",
+    "recP0000000000138",
+    "recP0000000000145"
+   ]
+  }
+ },
+ {
+  "id": "recC0000000000004",
+  "createdTime": "2025-01-04T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Dunmore Retail Group",
+   "fldCnotes00000000": "## Dunmore\n**Retail units**, nine sites.\n- Night work only\n- Keys held by security\n[Site map](https://example.com/dunmore-map)",
+   "fldCrating0000000": 4,
+   "fldCbudget0000000": 422000.0,
+   "fldCcompletion000": 0.64,
+   "fldCstart00000000": "2025-04-07",
+   "fldCphone00000000": "+44 20 7946 1111",
+   "fldCemail00000000": "office@dunmore.example.com",
+   "fldCwebsite000000": "https://www.dunmore.example.com",
+   "fldCprojects00000": [
+    "recP0000000000007",
+    "recP0000000000018",
+    "recP0000000000022",
+    "recP0000000000023",
+    "recP0000000000064",
+    "recP0000000000083",
+    "recP0000000000097",
+    "recP0000000000106",
+    "recP0000000000132",
+    "recP0000000000144",
+    "recP0000000000146",
+    "recP0000000000151",
+    "recP0000000000154"
+   ],
+   "fldCactive0000000": true
+  }
+ },
+ {
+  "id": "recC0000000000005",
+  "createdTime": "2025-01-05T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Elmstead Care Homes",
+   "fldCnotes00000000": "# Elmstead\n**Care sector**: infection-control finishes required.\n- Wipe-clean walls\n- Quiet hours 1pm-3pm",
+   "fldCrating0000000": 5,
+   "fldCbudget0000000": 643000.0,
+   "fldCcompletion000": 0.8,
+   "fldCstart00000000": "2025-05-09",
+   "fldCphone00000000": "+44 20 7946 1148",
+   "fldCemail00000000": "office@elmstead.example.com",
+   "fldCwebsite000000": "https://www.elmstead.example.com",
+   "fldCprojects00000": [
+    "recP0000000000017",
+    "recP0000000000033",
+    "recP0000000000045",
+    "recP0000000000047",
+    "recP0000000000052",
+    "recP0000000000058",
+    "recP0000000000080",
+    "recP0000000000090",
+    "recP0000000000099",
+    "recP0000000000105",
+    "recP0000000000115",
+    "recP0000000000125",
+    "recP0000000000127",
+    "recP0000000000131",
+    "recP0000000000148"
+   ],
+   "fldCactive0000000": true
+  }
+ },
+ {
+  "id": "recC0000000000006",
+  "createdTime": "2025-01-06T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Fairhaven Schools Trust",
+   "fldCrating0000000": 1,
+   "fldCbudget0000000": 190000.0,
+   "fldCcompletion000": 0.62,
+   "fldCstart00000000": "2025-06-11",
+   "fldCphone00000000": "+44 20 7946 1185",
+   "fldCemail00000000": "office@fairhaven.example.com",
+   "fldCwebsite000000": "https://www.fairhaven.example.com",
+   "fldCprojects00000": [
+    "recP0000000000008",
+    "recP0000000000009",
+    "recP0000000000010",
+    "recP0000000000032",
+    "recP0000000000036",
+    "recP0000000000049",
+    "recP0000000000066",
+    "recP0000000000075",
+    "recP0000000000114",
+    "recP0000000000124",
+    "recP0000000000129"
+   ]
+  }
+ },
+ {
+  "id": "recC0000000000007",
+  "createdTime": "2025-01-07T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Greyfriars Hotels",
+   "fldCnotes00000000": "## Greyfriars\n**Hotel refurbishment**\n- 42 rooms\n- Lobby last\n[Brief](https://example.com/greyfriars-brief)",
+   "fldCrating0000000": 2,
+   "fldCbudget0000000": 750000.0,
+   "fldCcompletion000": 0.34,
+   "fldCstart00000000": "2025-07-13",
+   "fldCphone00000000": "+44 20 7946 1222",
+   "fldCemail00000000": "office@greyfriars.example.com",
+   "fldCwebsite000000": "https://www.greyfriars.example.com",
+   "fldCprojects00000": [
+    "recP0000000000001",
+    "recP0000000000002",
+    "recP0000000000003",
+    "recP0000000000011",
+    "recP0000000000015",
+    "recP0000000000037",
+    "recP0000000000060",
+    "recP0000000000072",
+    "recP0000000000079",
+    "recP0000000000087",
+    "recP0000000000091",
+    "recP0000000000096",
+    "recP0000000000104",
+    "recP0000000000123",
+    "recP0000000000130",
+    "recP0000000000137",
+    "recP0000000000153"
+   ],
+   "fldCactive0000000": true
+  }
+ },
+ {
+  "id": "recC0000000000008",
+  "createdTime": "2025-01-08T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Hollin Park Housing",
+   "fldCnotes00000000": "# Hollin Park\nSocial housing refits.\n- **Kitchens** first\n- Bathrooms second",
+   "fldCrating0000000": 3,
+   "fldCbudget0000000": 93000.0,
+   "fldCcompletion000": 0.11,
+   "fldCstart00000000": "2025-08-15",
+   "fldCphone00000000": "+44 20 7946 1259",
+   "fldCemail00000000": "office@hollinpark.example.com",
+   "fldCwebsite000000": "https://www.hollinpark.example.com",
+   "fldCprojects00000": [
+    "recP0000000000005",
+    "recP0000000000020",
+    "recP0000000000030",
+    "recP0000000000055",
+    "recP0000000000059",
+    "recP0000000000065",
+    "recP0000000000069",
+    "recP0000000000076",
+    "recP0000000000077",
+    "recP0000000000103",
+    "recP0000000000112",
+    "recP0000000000119",
+    "recP0000000000143"
+   ],
+   "fldCactive0000000": true
+  }
+ },
+ {
+  "id": "recC0000000000009",
+  "createdTime": "2025-01-09T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Ironbridge Logistics",
+   "fldCnotes00000000": "## Ironbridge\n**Warehouse mezzanine**\n- Load test booked\n- Fire stopping signed off",
+   "fldCrating0000000": 4,
+   "fldCbudget0000000": 208000.0,
+   "fldCcompletion000": 0.55,
+   "fldCstart00000000": "2025-09-17",
+   "fldCphone00000000": "+44 20 7946 1296",
+   "fldCemail00000000": "office@ironbridge.example.com",
+   "fldCwebsite000000": "https://www.ironbridge.example.com",
+   "fldCprojects00000": [
+    "recP0000000000021",
+    "recP0000000000034",
+    "recP0000000000043",
+    "recP0000000000046",
+    "recP0000000000053",
+    "recP0000000000057",
+    "recP0000000000062",
+    "recP0000000000094",
+    "recP0000000000109",
+    "recP0000000000117",
+    "recP0000000000126",
+    "recP0000000000142"
+   ]
+  }
+ },
+ {
+  "id": "recC0000000000010",
+  "createdTime": "2025-01-01T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Juniper Lane Dental",
+   "fldCnotes00000000": "# Juniper Lane\nSmall dental practice.\n- **Evening** access only\n[Floor plan](https://example.com/juniper-plan)",
+   "fldCrating0000000": 5,
+   "fldCbudget0000000": 89000.0,
+   "fldCcompletion000": 0.76,
+   "fldCstart00000000": "2025-10-19",
+   "fldCphone00000000": "+44 20 7946 1333",
+   "fldCemail00000000": "office@juniperlane.example.com",
+   "fldCwebsite000000": "https://www.juniperlane.example.com",
+   "fldCprojects00000": [
+    "recP0000000000004",
+    "recP0000000000014",
+    "recP0000000000016",
+    "recP0000000000031",
+    "recP0000000000042",
+    "recP0000000000048",
+    "recP0000000000092",
+    "recP0000000000093",
+    "recP0000000000095",
+    "recP0000000000111"
+   ],
+   "fldCactive0000000": true
+  }
+ },
+ {
+  "id": "recC0000000000011",
+  "createdTime": "2025-01-02T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Kestrel Offices",
+   "fldCrating0000000": 1,
+   "fldCbudget0000000": 369000.0,
+   "fldCcompletion000": 0.01,
+   "fldCstart00000000": "2025-11-21",
+   "fldCphone00000000": "+44 20 7946 1370",
+   "fldCemail00000000": "office@kestrel.example.com",
+   "fldCwebsite000000": "https://www.kestrel.example.com",
+   "fldCprojects00000": [
+    "recP0000000000024",
+    "recP0000000000027",
+    "recP0000000000040",
+    "recP0000000000054",
+    "recP0000000000074",
+    "recP0000000000078",
+    "recP0000000000102",
+    "recP0000000000107",
+    "recP0000000000108",
+    "recP0000000000133",
+    "recP0000000000140"
+   ],
+   "fldCactive0000000": true
+  }
+ },
+ {
+  "id": "recC0000000000012",
+  "createdTime": "2025-01-03T09:00:00.000Z",
+  "fields": {
+   "fldCname000000000": "Larchmont Leisure",
+   "fldCnotes00000000": "## Larchmont\n**Leisure centre** roof and pool hall\n- Pool drained in March\n- Contact the duty manager",
+   "fldCrating0000000": 2,
+   "fldCbudget0000000": 540000.0,
+   "fldCcompletion000": 0.01,
+   "fldCstart00000000": "2025-12-23",
+   "fldCphone00000000": "+44 20 7946 1407",
+   "fldCemail00000000": "office@larchmont.example.com",
+   "fldCwebsite000000": "https://www.larchmont.example.com",
+   "fldCprojects00000": [
+    "recP0000000000019",
+    "recP0000000000026",
+    "recP0000000000028",
+    "recP0000000000029",
+    "recP0000000000039",
+    "recP0000000000056",
+    "recP0000000000081",
+    "recP0000000000085",
+    "recP0000000000086",
+    "recP0000000000098",
+    "recP0000000000100",
+    "recP0000000000110",
+    "recP0000000000113",
+    "recP0000000000118",
+    "recP0000000000121",
+    "recP0000000000150",
+    "recP0000000000152"
+   ]
+  }
+ }
+]
