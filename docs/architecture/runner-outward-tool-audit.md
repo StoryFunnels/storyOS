@@ -38,7 +38,7 @@ Six findings were OUTWARD AND UNGATED when this audit started and are counted ab
 | `no_run_credential` (20) | a route marked `@NoRunCredential()` (#1135); only a run credential carries the run stamp | marker `apps/api/src/auth/token-scope.guard.ts:33`; check `apps/api/src/auth/auth.guard.ts:218` |
 | `run_button_flag` (1) | the credential is minted with `allowRunButton: false` | mint `apps/api/src/tokens/run-credentials.service.ts:100`; check `apps/api/src/auth/auth.guard.ts:147` |
 | `platform_admin_session` (11, `/admin`) | platform admin routes need a signed-in session | `apps/api/src/admin/platform-admin.guard.ts:22` |
-| `runner_token_only` (4, `/runner/v1/*`) | an `mn_run_` token only; a `mn_pat_` credential is a 401 | `apps/api/src/runners/runner-auth.guard.ts:25`; `apps/api/src/auth/auth.guard.ts:188` |
+| `runner_token_only` (5, `/runner/v1/*`) | an `mn_run_` token only; a `mn_pat_` credential is a 401 | `apps/api/src/runners/runner-auth.guard.ts:25`; `apps/api/src/auth/auth.guard.ts:188` |
 | self-guarded in the handler (12) | `assertPerson` (Runner pairing, assignment) and `assertSession` (token management), `/oauth/consent` | `apps/api/src/runners/runners.controller.ts:20`; `apps/api/src/tokens/tokens.controller.ts:36` |
 | approvals decide | approve / reject are admin-scoped AND `assertHumanSource` (a run credential's source is `agent`) | `apps/api/src/automations/approvals.controller.ts:73`; `apps/api/src/auth/assert-human-source.ts:14` |
 
@@ -253,6 +253,7 @@ Verdict is taken from the routes the tool calls that are not a plain GET (a tool
 | `get_relation` | unreachable | `GET /workspaces/:p/relations/:p` (unreach:scope_admin) |
 | `get_run` | internal | `GET /workspaces/:p/runs/:p` (internal) |
 | `get_run_quota` | internal | `GET /workspaces/:p/runs/quota` (internal) |
+| `get_run_steps` | internal | `GET /workspaces/:p/agent-wakes/:p/steps` (internal) |
 | `get_runs` | internal | `GET /workspaces/:p/runs` (internal) |
 | `get_skill` | internal | `GET /workspaces/:p/skills/:p` (internal) |
 | `get_staged_action` | unreachable | `GET /workspaces/:p/agents/runs/:p/staged` (unreach:scope_admin) |
@@ -383,4 +384,4 @@ Verdict is taken from the routes the tool calls that are not a plain GET (a tool
 
 ## Appendix B: routes by verdict
 
-Every route is in `apps/api/test/helpers/outward-audit.ts` (explicit entries) or derived from its guards. Counts at this commit: gated 30 (27 are record-write routes whose fan-out is staged or logged by origin, #1174), internal 124, public 23, self_guarded 12, unreachable:no_run_credential 20, unreachable:platform_admin_session 11, unreachable:run_button_flag 1, unreachable:runner_token_only 4, unreachable:scope_admin 147, unreachable:session_only 10.
+Every route is in `apps/api/test/helpers/outward-audit.ts` (explicit entries) or derived from its guards. Counts at this commit: gated 30 (27 are record-write routes whose fan-out is staged or logged by origin, #1174), internal 125, public 23, self_guarded 12, unreachable:no_run_credential 20, unreachable:platform_admin_session 11, unreachable:run_button_flag 1, unreachable:runner_token_only 5, unreachable:scope_admin 147, unreachable:session_only 10.

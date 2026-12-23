@@ -9,9 +9,11 @@ day the change reached the product.
 
 ## Week of 21 December 2026
 
+- **23 Dec** — **Stripe** is a source: connect with a read-only restricted key, choose what to bring in, and customers, subscriptions, invoices, payments and refunds arrive as linked databases that refresh on a schedule you can change in the Sources dialog. Customers can be matched onto the ones you already have, and an admin can **Replace key** without losing the sources. [Stripe](/guides/stripe/) · [Replace the key](/guides/stripe/#replace-the-key)
 - **23 Dec** — Copying the link to a document in your **Personal** space now says only you can open it and offers to move it to a shared space first. A link someone can't open suggests asking the sender. [Sending a link to a personal document](/concepts/personal-space/#sending-a-link-to-a-personal-document)
 - **23 Dec** — When one GitHub App installation is connected in several workspaces, an event for a repository only a later workspace watches now reaches that workspace too. [Several workspaces](/guides/github/#one-github-app-installation-in-several-workspaces)
 - **23 Dec** — An admin can copy the images still held in Linear into StoryOS with an API call, before the team leaves Linear. No button yet. [Copying Linear-hosted images](/guides/migrate-from-linear/#copying-linear-hosted-images-into-storyos)
+- **23 Dec** — Filtering by identifier (`ISSUE-5921`) now finds every record of a database with an identifier prefix, including the ones created in StoryOS after a Linear cut-over, in the app, over the API and over MCP. [Filter by identifier](/concepts/record-identifiers/#filter-by-identifier)
 - **21 Dec** — **Teams** can be created, renamed and deleted in **Settings → Teams**, with no API call. Deleting asks first and says how many people lose access and to how many spaces. [Teams](/guides/teams/#make-and-manage-a-team)
 - **21 Dec** — Time off: teammates see each other's real kind of leave, a sick day as sick, instead of "Away". Balances, approvers and notes stay private. [Time off](/guides/time-off/#what-your-teammates-see)
 - **21 Dec** — Time off: press **Subscribe** in the Time off header for a private calendar address (Google Calendar, Apple Calendar, Outlook), and an admin can switch on a morning **Who's out** message in Time off settings. [Calendar feed](/guides/time-off/#the-calendar-feed)

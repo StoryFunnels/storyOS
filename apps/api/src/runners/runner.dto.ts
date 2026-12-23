@@ -80,3 +80,6 @@ export type WakeClaimInput = z.infer<typeof wakeClaimSchema>;
 export type WakeCompleteInput = z.infer<typeof wakeCompleteSchema>;
 export type RunnerReport = z.infer<typeof runnerReportSchema>;
 export type RunnerPairInput = z.infer<typeof runnerPairSchema>;
+
+// ticket #1497: the step endpoint's body and the reader's query live with the allow-list (run-steps.ts), re-exported here with the other Runner DTOs.
+export { wakeStepsSchema } from './run-steps';

@@ -217,7 +217,7 @@ describe('ticket #1262 - a short description carries its pointer, and the gramma
     const full = customer.notes.get('get_agent_usage')!;
     expect(full).toMatch(/NOT a bill/);
     expect(full).toMatch(/estimate at API prices/i);
-    expect(full).toMatch(/say \\?"at least\\?"/);
+    expect(full).toMatch(/\\?"at least\\?"/);
     expect(full).toMatch(/customer's own AI account/);
     expect(full).toMatch(/runs_without_cost/);
     expect(full).toMatch(/exactly as the tool reported it, version included/);

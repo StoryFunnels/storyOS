@@ -4,7 +4,7 @@ import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { codeAriaLabel, displayCode } from '@/lib/runners/pairing';
-import { COPY, NOT_PUBLISHED_YET } from '@/lib/runners/words';
+import { COPY } from '@/lib/runners/words';
 
 /**
  * Ticket #1209: ONE copy control for everything copyable in "Add a Runner" (the command and the pairing code), so the two
@@ -32,7 +32,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** Step 1: the command, with Copy, and (until ticket #1140 clears) the one muted line for people the package is not on npm for yet. */
+/** Step 1: the command, with Copy. (@storyos/runner is on npm since 0.1.1, ticket #1309: no "not published yet" line.) */
 export function CommandBlock() {
   return (
     <>
@@ -40,24 +40,7 @@ export function CommandBlock() {
         <span className="flex-1 overflow-x-auto whitespace-nowrap">{COPY.command}</span>
         <CopyButton text={COPY.command} label={COPY.command} />
       </div>
-      <NotPublishedLine />
     </>
-  );
-}
-
-/**
- * REMOVE WHEN ticket #1140 (publish @storyos/runner to npm) clears: delete this component, its one use in CommandBlock and
- * NOT_PUBLISHED_YET in words.ts. Nothing else refers to them.
- */
-export function NotPublishedLine() {
-  return (
-    <p className="text-label text-muted" data-testid="not-published-line">
-      {NOT_PUBLISHED_YET.before}{' '}
-      <a href={NOT_PUBLISHED_YET.href} target="_blank" rel="noreferrer" className="text-primary-text underline">
-        {NOT_PUBLISHED_YET.linkText}
-      </a>
-      .
-    </p>
   );
 }
 

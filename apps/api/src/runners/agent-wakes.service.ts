@@ -804,6 +804,16 @@ export class AgentWakesService {
     return { wake_id: row.id, lease_expires_at: lease, lease_seconds: WAKE_LEASE_SECONDS };
   }
 
+  /**
+   * ticket #1497: the wake this Runner holds under this nonce, or `409 lease_lost` (the same answer, for the same reasons, as a
+   * heartbeat). Reporting steps for a wake you do not hold must look exactly like reporting for one that does not exist.
+   */
+  async assertOwnClaim(runner: RunnerRow, wakeId: string, nonce: string): Promise<WakeRow> {
+    const wake = await this.ownClaim(runner, wakeId, nonce);
+    if (!wake) throw this.leaseLost(wakeId);
+    return wake;
+  }
+
   private leaseLost(wakeId: string) {
     return codedException(409, 'lease_lost', 'This Runner no longer holds that wake (the lease lapsed, the run was cancelled or the wake was taken back). Stop the session and discard its result.', {
       wake_id: wakeId,
@@ -1224,6 +1234,26 @@ export class AgentWakesService {
         expires_at: w.expiresAt,
       };
     });
+  }
+
+  /**
+   * ticket #1497: ONE wake, by its own id or by the id of its Run, as THIS viewer may see it: the same door as the queue (the Agents
+   * database readable AND the wake's record readable, `partition`), the same derived `run_state` the queue shows, masked for a guest
+   * the same way. `null` (the caller 404s) for a wake that does not exist, is not in this workspace, or sits behind a door the viewer
+   * cannot open: the answers are the same, so a 404 never says which.
+   */
+  async readableWake(membership: Membership, idOrRunId: string, now = new Date()) {
+    if (!/^[0-9a-f-]{36}$/i.test(idOrRunId)) return null;
+    const [byId] = await this.db.select().from(agentWakes).where(and(eq(agentWakes.workspaceId, membership.workspaceId), eq(agentWakes.id, idOrRunId))).limit(1);
+    const wake =
+      byId ??
+      (await this.db.select().from(agentWakes).where(and(eq(agentWakes.workspaceId, membership.workspaceId), eq(agentWakes.runId, idOrRunId))).orderBy(desc(agentWakes.createdAt)).limit(1))[0];
+    if (!wake) return null;
+    const { visible } = await this.partition(membership, [wake]);
+    if (visible.length === 0) return null;
+    const [row] = await this.presentRows(membership.workspaceId, [wake], now);
+    if (!row) return null;
+    return { wake, row: membership.role === 'guest' ? { ...row, run_state: maskRunState(row.run_state) } : row };
   }
 
   /** Can this viewer read the Runs database (the source of every usage number in a budget)? A guest with only an Agents grant cannot. */

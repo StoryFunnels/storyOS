@@ -873,6 +873,7 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   list_runners: 'read',
   // #1130 — the wake queue, read-only on purpose: waking, claiming and finishing a wake are things that HAPPEN in the workspace or are done by a Runner program (see coverage.ts).
   list_agent_wakes: 'read',
+  get_run_steps: 'read',
   get_agent_wake_summary: 'read',
   // #1138 — read-only on purpose: an agent's budget is set by the person who manages it (the API refuses an agent writing its own), so the tool only reads it.
   get_agent_budget: 'read',
@@ -1644,12 +1645,14 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'dashboard column count, rather than calling count_records once per value or grouping query_records ' +
         'results yourself (query_records is paginated, so a client-side group-by undercounts every value that ' +
         "didn't fit on the page it saw). group_by can be: select, workflow, multi_select, checkbox, a " +
-        'single-person user field, a date field (with group_by_granularity), a number field with configured ' +
+        'single-person user field, a date field or the created_at / updated_at timestamps (both with group_by_granularity, buckets in UTC, weeks start Monday), a number field with configured ' +
         'bins, the single side of a one-to-many relation, text, or lookup. TWO THINGS THAT DIFFER FROM A ' +
         'BOARD COLUMN: a multi_select counts a record in EVERY one of its options, so the group counts can ' +
         'add up to MORE than the number of records (a record with no option is in the `null` group); and a ' +
         'checkbox has keys "true" and "false", with a record that never had it set in `null`. Group keys are ' +
-        'raw (an option id, not its label). Same filter AST and label resolution as count_records/query_records.',
+        'raw ids and stay so, and each group ALSO carries what the id stands for: `label` (plus `category` for ' +
+        'a state) for an option, `name` for a person or a linked record (a guest gets no person names, and a ' +
+        'deleted option or removed user has none). Same filter AST and label resolution as count_records/query_records.',
       inputSchema: {
         workspace: z.string(),
         database: z.string().describe('Database name, api slug, or id.'),
@@ -1657,7 +1660,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         group_by_granularity: z
           .enum(['week', 'month', 'quarter', 'year'])
           .optional()
-          .describe('Required when group_by is a date field; ignored otherwise. Each group\'s key is that bucket\'s start date.'),
+          .describe('Required when group_by is a date field or created_at/updated_at; ignored otherwise. Each group\'s key is that bucket\'s start date.'),
         op: z
           .enum(['count', 'sum', 'avg', 'min', 'max'])
           .optional()
@@ -1706,8 +1709,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'List/filter/sort records in a database. filter is the structured AST (See also: get_started section "FILTERS" for the ' +
         'full op cheat-sheet). Both a grouped filter — { "and": [{ "field": "priority", "op": "eq", ' +
         '"value": "Urgent" }] } — and a bare single condition — { "field": "priority", "op": "eq", ' +
-        '"value": "Urgent" } — are accepted; no group wrapper is required for one condition. Returns ' +
-        'compact records + next_cursor for pagination.',
+        '"value": "Urgent" } — are accepted; no group wrapper is required for one condition. A database with an ' +
+        'identifier_prefix (describe_database shows it) answers { "field": "identifier", "op": "eq", "value": "ISSUE-5201" } for every ' +
+        'record, however it was created. Returns compact records + next_cursor for pagination.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),
@@ -3256,17 +3260,26 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'time_off_requests',
     {
       title: 'Time off requests',
-      description: 'Time off requests: list yours and those waiting for you; approve/decline (approver or admin).',
+      description: 'Time off requests: list yours and those waiting for you; decided = past decisions; approve/decline (approver or admin).',
       inputSchema: {
         workspace: z.string(),
-        action: z.enum(['list', 'approve', 'decline']).optional().describe('list (default): waiting_for_me, and mine (pending or declined, with the note).'),
+        action: z.enum(['list', 'decided', 'approve', 'decline']).optional().describe('list (default): waiting_for_me, and mine (pending or declined, with the note). decided: past decisions, newest first.'),
         booking: z.string().optional().describe('approve/decline: the request id from list.'),
         note: z.string().max(500).optional().describe('approve/decline: optional note, shown to the person.'),
+        view: z.enum(['mine', 'approver']).optional().describe('decided: mine (default) = decisions on your own requests; approver = decisions you made (an admin: everyone\'s).'),
+        status: z.enum(['approved', 'declined']).optional().describe('decided: only these.'),
+        from: z.string().optional().describe('decided: first day decided, YYYY-MM-DD (default: 12 months before `to`, or before today).'),
+        to: z.string().optional().describe('decided: last day decided, YYYY-MM-DD, inclusive.'),
+        limit: z.number().int().min(1).max(100).optional().describe('decided: page size (default 50).'),
+        cursor: z.string().optional().describe('decided: next_cursor of the previous page.'),
       },
     },
-    handle<{ workspace: string; action?: 'list' | 'approve' | 'decline'; booking?: string; note?: string }>(async ({ workspace, action = 'list', booking, note }) => {
+    handle<{ workspace: string; action?: 'list' | 'decided' | 'approve' | 'decline'; booking?: string; note?: string; view?: 'mine' | 'approver'; status?: 'approved' | 'declined'; from?: string; to?: string; limit?: number; cursor?: string }>(async ({ workspace, action = 'list', booking, note, view, status, from, to, limit, cursor }) => {
       const ws = await resolveWorkspace(client, workspace);
       const path = { ws: ws.id };
+      if (action === 'decided') {
+        return text(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/time-off/requests/decided', { params: { path, query: { view, status, from, to, limit, cursor } } } as never)));
+      }
       if (action === 'list') return text(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/time-off/requests', { params: { path } } as never)));
       if (!booking) throw new Error(`${action} needs \`booking\`: the request id from action "list". Nothing was sent.`);
       const args = { params: { path: { ...path, booking } }, body: note ? { note } : {} } as never;
@@ -8796,6 +8809,32 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
   );
 
   reg(
+    'get_run_steps',
+    {
+      title: "What an agent did during a run",
+      short:
+        'One run, step by step. [Full notes: get_started section "TOOL NOTES get_run_steps"]',
+      description:
+        'The steps of one agent run, in order: each a `verb` in the agent tool list\'s own words ("Read a record", "Comment") and a `target` {kind, id, name, label, readable}. A step carries NO reasoning, search text or file contents, only what was used and on what. `run` is the wake id or the Run record\'s id (from list_agent_wakes: `id` / `run_id`). A target you cannot open comes back with `id` and `name` null and `label` like "a document you can\'t open": say that, never guess what it was. To watch a run that is still going, call again with `after_seq` = the previous `next_after_seq` while `run.run_state.state` is running (there is no push). `capped: true` means the run hit its step cap, so the list is a floor. Steps are kept 30 days, then gone. A run you cannot see is not found, the same as one that does not exist.',
+      inputSchema: {
+        workspace: z.string(),
+        run: z.string().describe("The wake id or the Run record's id (list_agent_wakes: id, run_id)."),
+        after_seq: z.number().int().min(0).optional().describe('Only steps after this seq: pass the previous next_after_seq to poll a run that is still going.'),
+        limit: z.number().int().min(1).max(200).optional().describe('Page size, default 100.'),
+      },
+    },
+    handle<{ workspace: string; run: string; after_seq?: number; limit?: number }>(async ({ workspace, run, after_seq, limit }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const res = await unwrap<unknown>(
+        client.GET('/api/v1/workspaces/{ws}/agent-wakes/{id}/steps', {
+          params: { path: { ws: ws.id, id: run }, query: { ...(after_seq !== undefined ? { after_seq } : {}), ...(limit !== undefined ? { limit } : {}) } },
+        } as never),
+      );
+      return text(res);
+    }),
+  );
+
+  reg(
     'get_agent_wake_summary',
     {
       title: 'Agent wake counts',
@@ -8839,7 +8878,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "An agent's monthly budget and usage",
       short:
-        "One agent's monthly token budget and run cap and what it has used this UTC month, counted from its Run records (state: unlimited, ok, warning, paused, not_measured). `tokens.used` is null, never 0, when the runs' tool reported no usage, and a partial total is a lower bound (\"at least\"). A budget is raised with update_record on the agent's record (a person can; an agent cannot change its own). [Full notes: get_started section \"TOOL NOTES get_agent_budget\"]",
+        "One agent's monthly token budget and run cap and what it has used this UTC month, counted from its Run records (state: unlimited, ok, warning, paused, not_measured). `tokens.used` is null, never 0, when the runs' tool reported no usage, and a partial total is a lower bound (\"at least\"). [Full notes: get_started section \"TOOL NOTES get_agent_budget\"]",
       description:
         "One agent's monthly budget (tokens, and a cap on runs) and what it has used this UTC calendar month, counted from its Run records. `limits` are the two number fields on the agent's record (`Monthly token budget`, `Monthly run cap`; null = no limit). `tokens` and `runs` each carry limit, used, percent (whole number, rounded down) and state: unlimited, ok, warning (80% or more: its manager was told once), paused (100%: the agent is not given new work until the budget is raised or the month resets, and its queued work waits) or not_measured. READ `tokens.used` CAREFULLY: it is null, never 0, when the finished runs' tool did not report token usage (the Claude Code CLI may not), and `tokens.measurement` (full, partial, not_reported, no_finished_runs) with `unmeasured_runs` says how much of the total is real. A partial total is a lower bound: say \"at least\". `tokens.used` also includes the tokens AI fields used when THIS agent's write caused the recompute (`tokens.ai_field`: tokens (null when the calls finished and the vendor reported none), calls, unmeasured_calls); a person's write and another agent's are not counted, and a call that failed is not counted. `state` is the worst of the two, `paused_reason` names which, and `resumes_at` is the month reset. To SET or RAISE a budget, update those fields on the agent's record with update_record (a person can; the API refuses an agent changing its own budget, so do not try to raise yours). You can read it only if you can read both the Agents and the Runs databases. Quote these numbers, never estimate them.",
       inputSchema: { workspace: z.string(), agent: z.string().describe("The agent record's uuid (from the Agents database; list_agent_wakes and get_agent_wake_summary show it).") },
@@ -8858,7 +8897,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       short:
         'Estimated usage by agent/model/week; not a bill. [Full notes: get_started section "TOOL NOTES get_agent_usage"]',
       description:
-        "What your agents used, in ONE read: `totals`, `by_agent`, `by_model` and `by_week`, each bucket {runs, tokens_in, tokens_out, estimated_cost_usd, runs_without_cost, runs_without_tokens, runs_unfinished}. `period`: this_month (default), last_month or last_12_weeks (twelve ISO weeks ending with the current, part-way week). Months are UTC calendar months and weeks start on MONDAY, UTC; `period.to` is exclusive. A run counts in the period its Run record was created in, and only a run a Runner started counts: the same rule as get_agent_budget, so the two agree. `agent` narrows it to one agent (its record uuid). READ THE COST CAREFULLY: `estimated_cost_usd` is an ESTIMATE at API prices, from what each tool reported. It is NOT a bill: on a subscription nobody is charged it, and StoryOS does not charge for it; the usage is on the customer's own AI account. Say 'estimated' or 'at API prices', never 'cost you' or 'spent'. It is null, never 0, in a bucket where no run reported a cost, and `runs_without_cost` counts the runs that have none (an older Runner, a tool that did not say, or a run still in progress; `runs_unfinished` is the in-progress part). While runs_without_cost is above 0 the figure is a lower bound: say \"at least\" and name that number. The same holds for tokens (`runs_without_tokens`). `by_model` groups by the model name exactly as the tool reported it, version included (for example claude-sonnet-5-6 and claude-sonnet-5-6[1m] are two rows): quote the name as given, never shorten or map it; `model: null` is the runs that did not say. `by_week` lists every week of the period, weeks with no runs included (runs 0, the rest null). `by_agent` and `by_model` come most estimated cost first. You see only what you may read: you need access to both the Agents and the Runs databases, else the answer is the 404 a missing agent gets. Quote these numbers, never estimate them.",
+        "What your agents used, in ONE read: `totals`, `by_agent`, `by_model` and `by_week`, each bucket {runs, tokens_in, tokens_out, estimated_cost_usd, runs_without_cost, runs_without_tokens, runs_unfinished}. `period`: this_month (default), last_month or last_12_weeks (twelve ISO weeks ending with the current, part-way week). Months are UTC calendar months and weeks start on MONDAY, UTC; `period.to` is exclusive. A run counts in the period its Run record was created in, and only a run a Runner started counts: the same rule as get_agent_budget, so the two agree. `agent` narrows it to one agent (its record uuid). READ THE COST CAREFULLY: `estimated_cost_usd` is an ESTIMATE at API prices, from what each tool reported. It is NOT a bill: on a subscription nobody is charged it, and StoryOS does not charge for it; the usage is on the customer's own AI account. It is an estimate, not an amount spent. It is null, never 0, in a bucket where no run reported a cost, and `runs_without_cost` counts the runs that have none (an older Runner, a tool that did not say, or a run still in progress; `runs_unfinished` is the in-progress part). While runs_without_cost is above 0 the figure is a lower bound (\"at least\"), and that number says how many runs are missing. The same holds for tokens (`runs_without_tokens`). `by_model` groups by the model name exactly as the tool reported it, version included (for example claude-sonnet-5-6 and claude-sonnet-5-6[1m] are two rows), never shortened or mapped; `model: null` is the runs that did not say. `by_week` lists every week of the period, weeks with no runs included (runs 0, the rest null). `by_agent` and `by_model` come most estimated cost first. You see only what you may read: you need access to both the Agents and the Runs databases, else the answer is the 404 a missing agent gets. These are measured counts from the Run records.",
       inputSchema: {
         workspace: z.string(),
         period: z.enum(['this_month', 'last_month', 'last_12_weeks']).optional().describe('Default this_month. last_12_weeks is twelve ISO weeks (Monday start, UTC) ending with the current one.'),

@@ -180,9 +180,27 @@ export const REQUEST_CONTRACT = {
     required: ['nonce'],
     optional: [],
   },
+  WakeStepsDto: {
+    path: '/api/v1/runner/v1/wakes/{id}/steps',
+    required: ['nonce', 'steps'],
+    optional: [],
+  },
   WakeCompleteDto: {
     path: '/api/v1/runner/v1/wakes/{id}/complete',
     required: ['nonce', 'exit'],
     optional: ['usage', 'estimated_cost_usd', 'model', 'session_id', 'summary', 'error', 'limit_reached_until', 'tool_version'],
   },
 } as const;
+
+/** `POST /wakes/{id}/steps` (ticket #1497): a verb and a target reference per step, and nothing else. */
+export interface StepsRequest {
+  nonce: string;
+  steps: Array<{ seq: number; tool: string; target?: { kind: 'record' | 'document' | 'database'; id: string } }>;
+}
+
+export interface StepsResponse {
+  accepted: number;
+  duplicate: number;
+  dropped: number;
+  capped: boolean;
+}

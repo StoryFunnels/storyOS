@@ -12,7 +12,7 @@ members) and **Webhooks** (admins). See [Settings](/settings/overview/) for who 
 
 **Settings → Integrations** lists what is connected to the workspace, with anything that needs
 attention first, and an **Add a connection** list of the rest. Each row opens that provider's page. The
-pages are: GitHub, Linear, Slack, YouTube, Google Calendar, Shopify, Email, Custom API, Meta, X,
+pages are: GitHub, Linear, Slack, YouTube, Google Calendar, Shopify, Stripe, Email, Custom API, Meta, X,
 LinkedIn, Apify, OpenAI, and Delegate to agent.
 
 There used to be a separate **Connections** page that held the saved credentials. It is gone; every

@@ -2,9 +2,10 @@
 // who may decide, and what a decision does to the balance, are never worked out here.
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TimeOffRequests } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
+import type { DecidedPage } from '@/lib/time-off-decided';
 
 const BASE = '/api/v1/workspaces/{ws}/time-off/requests';
 export const REQUESTS_KEY = (ws: string) => ['time-off-requests', ws];
@@ -31,6 +32,7 @@ export function useDecide(ws: string) {
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: REQUESTS_KEY(ws) });
+      void qc.invalidateQueries({ queryKey: ['time-off-decided', ws] }); // a decision moves a request from Waiting to Decided
       void qc.invalidateQueries({ queryKey: ['time-off', ws] });
     },
   });
@@ -42,3 +44,21 @@ export function pendingCountOf(e: unknown): number | null {
   const body = x?.error ?? x;
   return body?.code === 'time_off_pending_confirm' && typeof body.meta?.pending_count === 'number' ? body.meta.pending_count : null;
 }
+
+/**
+ * Ticket #1451: the decisions list (GET …/time-off/requests/decided, newest decision first, last 12 months unless the server is told otherwise).
+ * `mine` = decisions on my own requests; `approver` = decisions I made (an admin: everyone's). Pages by the server's `next_cursor`.
+ * Who may see what is the server's: this only asks and draws.
+ */
+export const useDecidedRequests = (ws: string, view: 'mine' | 'approver', status?: 'approved' | 'declined', enabled = true) =>
+  useInfiniteQuery({
+    queryKey: ['time-off-decided', ws, view, status ?? 'all'],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: DecidedPage) => last.next_cursor ?? undefined,
+    queryFn: async ({ pageParam }) => {
+      const { data, error } = await api.GET(`${BASE}/decided` as never, { params: { path: { ws }, query: { view, ...(status ? { status } : {}), limit: 20, ...(pageParam ? { cursor: pageParam } : {}) } } } as never);
+      if (error) throw new Error(apiErrorMessage(error, 'Could not load the decisions'));
+      return data as unknown as DecidedPage;
+    },
+  });

@@ -3,9 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { canOpenSettingsPage, settingsFlags, settingsNavGroups, SETTINGS_PAGES } from './settings-nav';
 import { githubFacts, linearFacts, slackFacts } from './integration-facts';
+import type { GithubSync } from './github-sync-status';
 
 /** Ticket #1188 AC3 — Webhooks and API tokens are in the nav for the right roles, member and guest included. */
 const WS = 'ws';
+/** A sync verdict of "working" (ticket #1477): the card says Working only when the server does. */
+const WORKING = { status: 'working' as const, working: true, tracked: 1, synced: 1, last_event_at: null, last_sync_finished_at: null, prs_written: 0, reason: null, repos: [] } satisfies GithubSync;
 const links = (role: string) =>
   settingsNavGroups(WS, role, settingsFlags(role, false, false)).flatMap((g) => g.links.map((l) => ({ group: g.id, id: l.id, href: l.href })));
 const ids = (role: string) => links(role).map((l) => l.id);
@@ -62,16 +65,18 @@ describe('the health the card reports comes from the server’s own verdicts', (
   });
 
   it('GitHub: repositories that are not tracked but still send events are the problem, counted from the API’s own list', () => {
-    const f = githubFacts({ connected: true, has_token: false, repos: ['a/b'], ignored_deliveries: { repos: [{ repo: 'x/y', count: 3 }, { repo: 'x/z', count: 1 }], other_count: 9 } });
+    const f = githubFacts({ connected: true, has_token: false, repos: ['a/b'], sync: WORKING, ignored_deliveries: { repos: [{ repo: 'x/y', count: 3 }, { repo: 'x/z', count: 1 }], other_count: 9 } });
     expect(f.connected).toBe(true);
     expect(f.problem).toBe('11 repositories you don’t track are still sending events.');
     expect(f.detail).toBe('1 repository tracked');
-    expect(githubFacts({ connected: true, has_token: false, repos: ['a/b'], ignored_deliveries: { repos: [{ repo: 'x/y', count: 1 }], other_count: 0 } }).problem).toBe('1 repository you don’t track is still sending events.');
+    expect(githubFacts({ connected: true, has_token: false, repos: ['a/b'], sync: WORKING, ignored_deliveries: { repos: [{ repo: 'x/y', count: 1 }], other_count: 0 } }).problem).toBe('1 repository you don’t track is still sending events.');
   });
 
   it('GitHub: nothing ignored is no problem; a token alone counts as connected; nothing at all is not connected', () => {
     expect(githubFacts({ connected: false, has_token: true, repos: [] }).connected).toBe(true);
-    expect(githubFacts({ connected: true, has_token: false, repos: [], ignored_deliveries: { repos: [], other_count: 0 } }).problem).toBeNull();
+    expect(githubFacts({ connected: true, has_token: false, repos: ['a/b'], sync: WORKING, ignored_deliveries: { repos: [], other_count: 0 } }).problem).toBeNull();
+    // Ticket #1477: connected with nothing tracked is not "working" either: there is nothing to sync (this used to read as no problem).
+    expect(githubFacts({ connected: true, has_token: false, repos: [] }).problem).toContain('No repositories are selected');
     expect(githubFacts({ connected: false, has_token: false, repos: [], ignored_deliveries: { repos: [{ repo: 'a/b', count: 1 }], other_count: 0 } })).toMatchObject({ connected: false, problem: null });
   });
 

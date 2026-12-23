@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-A source is a scheduled sync: StoryOS pulls from an external provider — YouTube, Shopify, Apify,
+A source is a scheduled sync: StoryOS pulls from an external provider — YouTube, Shopify, Stripe, Apify,
 or a social platform's engagement — and upserts the result into one of your databases, on its own
 schedule, without a rule or a script.
 
@@ -39,7 +39,7 @@ Database `⋯` menu → **Sync from…**.
 - **Deleting a source does not delete the records it created.** It stops the sync; what already
   landed in the database stays.
 
-## Three providers worth knowing in more detail
+## Four providers worth knowing in more detail
 
 **YouTube** is template-first: Settings → Integrations → YouTube offers three ready-made
 databases (Videos, Comments, Metrics) instead of asking you to build one and map fields by hand.
@@ -59,6 +59,10 @@ scalars — title, status, vendor, product type, tags — push back out. **Varia
 inventory) don't push yet**; they're a separate Shopify resource and a deliberate follow-up, not an
 oversight. A rejected write lands as an errored source run naming Shopify's own error, and never
 rolls back your StoryOS-side edit — a retry re-pushes it.
+
+**Stripe** is read-only and set up by a guided form, not by mapping fields: it creates seven linked
+databases (customers, products, prices, subscriptions, invoices, payments, refunds) and a source for each,
+and can match customers onto a database you already have. See [Stripe](/guides/stripe/).
 
 **Social engagement** (Meta Page comments, X mentions, LinkedIn organization engagement) pulls
 comments and mentions from those platforms into a database on the same schedule as any other

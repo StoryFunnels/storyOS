@@ -3,6 +3,7 @@ import { AgentScopeService } from '../agents/agent-scope';
 import { RecordsModule } from '../records/records.module';
 import { AgentWakesController } from './agent-wakes.controller';
 import { AgentWakesService } from './agent-wakes.service';
+import { RunStepsService } from './run-steps.service';
 import { AgentCatchUpService } from './agent-catch-up.service';
 import { AgentBudgetService } from './agent-budget.service';
 import { AgentUsageController } from './agent-usage.controller';
@@ -22,7 +23,7 @@ import { RunnersService } from './runners.service';
 @Module({
   imports: [RecordsModule, SkillsModule],
   controllers: [RunnersController, RunnerApiController, AgentWakesController, AgentUsageController],
-  providers: [AgentScopeService, RunnersService, AgentWakesService, AgentCatchUpService, AgentBudgetService, AgentUsageService, RunnerAuthGuard, RunnerSweeperService],
+  providers: [AgentScopeService, RunnersService, AgentWakesService, AgentCatchUpService, RunStepsService, AgentBudgetService, AgentUsageService, RunnerAuthGuard, RunnerSweeperService],
   exports: [RunnersService, AgentWakesService, AgentBudgetService],
 })
 export class RunnersModule {}
