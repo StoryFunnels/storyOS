@@ -65,6 +65,7 @@ export * from './sign-requests';
 export * from './workflow-nomination';
 export * from './agent-candidates';
 export * from './agent-personality';
+export * from './agent-contract';
 export * from './agent-tools';
 export * from './agents';
 export * from './linear-import';

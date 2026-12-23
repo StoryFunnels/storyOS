@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import type { DatabaseDetail } from '../table-view/use-table-data';
+import { applyViewMoves } from './view-order';
 import { activeFilterNode, andFilterNodes, filterConditions } from './filter-config';
 import type { FilterGroup, FilterNode } from './filter-config';
 import type { NullsPlacement, SortSpec } from './sort-config';
@@ -510,8 +511,19 @@ export function useViewMutations(ws: string, db: string) {
           if (error) throw error;
         }
       },
+      // Ticket #1527 — the list moves the instant it is dropped, not after the writes and the refetch; a refused or failed
+      // write puts the old order back and says so.
+      onMutate: async (moves) => {
+        await qc.cancelQueries({ queryKey: ['database', ws, db] });
+        const before = qc.getQueryData<DatabaseDetail>(['database', ws, db]);
+        if (before) qc.setQueryData<DatabaseDetail>(['database', ws, db], { ...before, views: applyViewMoves(before.views as never, moves) as never });
+        return { before };
+      },
       onSettled: invalidate,
-      onError: () => toast.error('Could not reorder the views'),
+      onError: (_e, _moves, ctx) => {
+        if (ctx?.before) qc.setQueryData(['database', ws, db], ctx.before);
+        toast.error('Could not reorder the views');
+      },
     }),
   };
 }

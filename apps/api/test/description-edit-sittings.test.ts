@@ -190,14 +190,30 @@ describe('ticket #1483: one person, one sitting, one entry', () => {
     expect(rows[0]!.payload.started_at).toBe(rows[0]!.createdAt.toISOString().replace(/\.(\d{3})\d*Z$/, '.$1Z'));
   });
 
-  it('saves at the same moment do not each insert: eight at once are one row (HTTP path)', async () => {
+  it('saves at the same moment: eight with one expected_version, exactly one wins, seven get 409, and the sitting is one row (HTTP path)', async () => {
+    // Ticket #1529. This test used to expect eight 200s, which held only when every request read the version before any committed (a lost
+    // update) and failed with "current version is 2" whenever one committed first. The contract is optimistic locking: for one
+    // expected_version exactly ONE save wins. (mutations: version check outside the lock -> a second 200 or a 500; no check -> eight 200s;
+    // always-insert -> 8 rows.)
     const rec = await newRecord('ISSUE concurrent http');
     const version = await save(admin.token, rec.id, 0, 'first');
     const results = await Promise.all(Array.from({ length: 8 }, (_, i) => as(admin.token, 'PUT', docUrl(rec.id), { content: text(`racing ${i}`), expected_version: version })));
-    for (const r of results) expect(r.statusCode, r.body).toBe(200);
+    expect(results.map((r) => r.statusCode).sort(), results.map((r) => r.body).join('\n')).toEqual([200, 409, 409, 409, 409, 409, 409, 409]);
+    for (const r of results.filter((x) => x.statusCode === 409)) expect(r.json().error.details[0].message).toBe(`current version is ${version + 1}`);
+    expect((await as(admin.token, 'GET', docUrl(rec.id))).json().version).toBe(version + 1);
     const rows = await edits(rec.id);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.payload.edit_count).toBe(9);
+    // the first save plus the one winner: a rejected save is not an edit
+    expect(rows[0]!.payload.edit_count).toBe(2);
+  });
+
+  it('eight FIRST saves at once (expected_version 0): one creates the document, the rest get 409, never a 500', async () => {
+    const rec = await newRecord('ISSUE concurrent first');
+    const results = await Promise.all(Array.from({ length: 8 }, (_, i) => as(admin.token, 'PUT', docUrl(rec.id), { content: text(`first ${i}`), expected_version: 0 })));
+    expect(results.map((r) => r.statusCode).sort(), results.map((r) => r.body).join('\n')).toEqual([200, 409, 409, 409, 409, 409, 409, 409]);
+    const rows = await edits(rec.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.payload.edit_count).toBe(1);
   });
 
   it('the per-record lock is what stops two writers both finding "no sitting yet" (mutation: remove the advisory lock -> 8 rows)', async () => {

@@ -5137,6 +5137,74 @@ export interface paths {
         patch: operations["AgentPersonalityController_patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/agents/{agent}/contract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An agent's contract: `state` (`unsigned`: nobody signed one, the agent runs on its live settings as ever; `signed`; `draft`: a change needs a signature and runs keep using the last signed version for it), the last signed version, the agent's settings now (`live`), what runs use right now (`in_force`), every difference with whether it `tightens` (in force at once), `widens` or `changes` (held until a person signs), and the `review_hash` to send when signing. */
+        get: operations["AgentContractController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/agents/{agent}/contract/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every signed version of an agent's contract, newest first, with who signed it and when (no snapshots: read one version for that). */
+        get: operations["AgentContractController_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/agents/{agent}/contract/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One signed version: its full snapshot, who signed it and when, and which settings it changed from the version before. */
+        get: operations["AgentContractController_version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/agents/{agent}/contract/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign the agent's settings as they are now, as the next version. Only the agent's manager or a workspace admin, in a signed-in session: an API token, an AI connection, an MCP session, an agent and a Runner's run credential are all refused (403). Send the `review_hash` of the contract you read; if anything changed since, 409 `draft_changed` and nothing is signed. 409 `nothing_to_sign` when the settings already match the signed version. */
+        post: operations["AgentContractController_sign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/agent-runs/{run}/stop": {
         parameters: {
             query?: never;
@@ -9280,6 +9348,7 @@ export interface components {
             revision: number;
             updated_at: string | null;
             updated_by: string | null;
+            awaiting_signature: boolean;
             prompt_block: {
                 text: string | null;
                 chars: number;
@@ -9323,6 +9392,230 @@ export interface components {
                 /** Format: uuid */
                 file_id: string;
             }) | null;
+        };
+        AgentContractResponseDto: {
+            /** Format: uuid */
+            agent_id: string;
+            /** @enum {string} */
+            state: "unsigned" | "signed" | "draft";
+            current: {
+                /** Format: uuid */
+                agent_id: string;
+                version: number;
+                /** @enum {string} */
+                status: "signed" | "superseded";
+                hash: string;
+                signed_by: {
+                    id: string;
+                    name: string | null;
+                };
+                signed_at: string;
+                snapshot: {
+                    /** @enum {number} */
+                    shape: 1;
+                    role: {
+                        goal: (unknown[] | string) | null;
+                        instructions: (unknown[] | string) | null;
+                    };
+                    access: {
+                        /** @enum {string} */
+                        level: "read" | "write" | "admin";
+                        databases: string[];
+                        spaces: string[];
+                    };
+                    budget: {
+                        monthly_token_budget: number | null;
+                        monthly_run_cap: number | null;
+                    };
+                    approvals: {
+                        ask_first: ("delete" | "webhook" | "email" | "run_button" | "outward")[];
+                    };
+                    personality: {
+                        traits: {
+                            /** @description 0 = warm, 100 = formal */
+                            formality?: number;
+                            /** @description 0 = brief, 100 = thorough */
+                            detail?: number;
+                            /** @description 0 = asks first, 100 = decides on its own */
+                            initiative?: number;
+                        };
+                        voice: string;
+                        always: string[];
+                        never: string[];
+                    };
+                };
+                changed_from_previous: {
+                    /** @enum {string} */
+                    section: "role" | "access" | "budget" | "approvals" | "personality";
+                    setting: string;
+                }[];
+            } | null;
+            live: {
+                /** @enum {number} */
+                shape: 1;
+                role: {
+                    goal: (unknown[] | string) | null;
+                    instructions: (unknown[] | string) | null;
+                };
+                access: {
+                    /** @enum {string} */
+                    level: "read" | "write" | "admin";
+                    databases: string[];
+                    spaces: string[];
+                };
+                budget: {
+                    monthly_token_budget: number | null;
+                    monthly_run_cap: number | null;
+                };
+                approvals: {
+                    ask_first: ("delete" | "webhook" | "email" | "run_button" | "outward")[];
+                };
+                personality: {
+                    traits: {
+                        /** @description 0 = warm, 100 = formal */
+                        formality?: number;
+                        /** @description 0 = brief, 100 = thorough */
+                        detail?: number;
+                        /** @description 0 = asks first, 100 = decides on its own */
+                        initiative?: number;
+                    };
+                    voice: string;
+                    always: string[];
+                    never: string[];
+                };
+            };
+            in_force: {
+                /** @enum {number} */
+                shape: 1;
+                role: {
+                    goal: (unknown[] | string) | null;
+                    instructions: (unknown[] | string) | null;
+                };
+                access: {
+                    /** @enum {string} */
+                    level: "read" | "write" | "admin";
+                    databases: string[];
+                    spaces: string[];
+                    bound: boolean;
+                };
+                budget: {
+                    monthly_token_budget: number | null;
+                    monthly_run_cap: number | null;
+                };
+                approvals: {
+                    ask_first: ("delete" | "webhook" | "email" | "run_button" | "outward")[];
+                };
+                personality: {
+                    traits: {
+                        /** @description 0 = warm, 100 = formal */
+                        formality?: number;
+                        /** @description 0 = brief, 100 = thorough */
+                        detail?: number;
+                        /** @description 0 = asks first, 100 = decides on its own */
+                        initiative?: number;
+                    };
+                    voice: string;
+                    always: string[];
+                    never: string[];
+                };
+            };
+            changes: {
+                /** @enum {string} */
+                section: "role" | "access" | "budget" | "approvals" | "personality";
+                setting: string;
+                label: string;
+                /** @enum {string} */
+                kind: "tightens" | "widens" | "mixed" | "changes";
+                signed: unknown;
+                live: unknown;
+                added?: string[];
+                removed?: string[];
+                in_force: unknown;
+                needs_signature: boolean;
+            }[];
+            needs_signature: boolean;
+            signable: boolean;
+            review_hash: string;
+            can_sign: boolean;
+            versions_count: number;
+        };
+        AgentContractVersionsResponseDto: {
+            /** Format: uuid */
+            agent_id: string;
+            versions: {
+                /** Format: uuid */
+                agent_id: string;
+                version: number;
+                /** @enum {string} */
+                status: "signed" | "superseded";
+                hash: string;
+                signed_by: {
+                    id: string;
+                    name: string | null;
+                };
+                signed_at: string;
+                changed_from_previous: {
+                    /** @enum {string} */
+                    section: "role" | "access" | "budget" | "approvals" | "personality";
+                    setting: string;
+                }[];
+            }[];
+        };
+        AgentContractVersionDto: {
+            /** Format: uuid */
+            agent_id: string;
+            version: number;
+            /** @enum {string} */
+            status: "signed" | "superseded";
+            hash: string;
+            signed_by: {
+                id: string;
+                name: string | null;
+            };
+            signed_at: string;
+            snapshot: {
+                /** @enum {number} */
+                shape: 1;
+                role: {
+                    goal: (unknown[] | string) | null;
+                    instructions: (unknown[] | string) | null;
+                };
+                access: {
+                    /** @enum {string} */
+                    level: "read" | "write" | "admin";
+                    databases: string[];
+                    spaces: string[];
+                };
+                budget: {
+                    monthly_token_budget: number | null;
+                    monthly_run_cap: number | null;
+                };
+                approvals: {
+                    ask_first: ("delete" | "webhook" | "email" | "run_button" | "outward")[];
+                };
+                personality: {
+                    traits: {
+                        /** @description 0 = warm, 100 = formal */
+                        formality?: number;
+                        /** @description 0 = brief, 100 = thorough */
+                        detail?: number;
+                        /** @description 0 = asks first, 100 = decides on its own */
+                        initiative?: number;
+                    };
+                    voice: string;
+                    always: string[];
+                    never: string[];
+                };
+            };
+            changed_from_previous: {
+                /** @enum {string} */
+                section: "role" | "access" | "budget" | "approvals" | "personality";
+                setting: string;
+            }[];
+        };
+        SignAgentContractDto: {
+            /** @description The `review_hash` of the GET /contract the person looked at. */
+            review_hash: string;
         };
         ProposeDto: {
             goal: string;
@@ -17745,6 +18038,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentPersonalityResponseDto"];
+                };
+            };
+        };
+    };
+    AgentContractController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent record's uuid or public number */
+                agent: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentContractResponseDto"];
+                };
+            };
+        };
+    };
+    AgentContractController_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent record's uuid or public number */
+                agent: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentContractVersionsResponseDto"];
+                };
+            };
+        };
+    };
+    AgentContractController_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent record's uuid or public number */
+                agent: string;
+                /** @description The version number (1 is the first signature) */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentContractVersionDto"];
+                };
+            };
+        };
+    };
+    AgentContractController_sign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent record's uuid or public number */
+                agent: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignAgentContractDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentContractResponseDto"];
                 };
             };
         };

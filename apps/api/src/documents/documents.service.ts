@@ -94,11 +94,16 @@ export class DocumentsService {
    * The webhook dispatcher reads this table as an outbox: whoever adds a document event type to it must decide again whether the later
    * saves of a sitting are delivered, because today none can be.
    */
+  /** The per-record lock both the version check and the sitting fold take; transaction-scoped and re-entrant within one transaction. */
+  private async lockDescription(tx: Parameters<Parameters<Db['transaction']>[0]>[0], recordId: string): Promise<void> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`description-edit:${recordId}`}))`);
+  }
+
   private async recordDescriptionEdit(
     tx: Parameters<Parameters<Db['transaction']>[0]>[0],
     entry: { workspaceId: string; recordId: string; actorId: string; source: ChangeSource; agentId?: string; agentName?: string },
   ): Promise<void> {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`description-edit:${entry.recordId}`}))`);
+    await this.lockDescription(tx, entry.recordId);
     const folded = await tx
       .update(activityEvents)
       .set({
@@ -172,17 +177,6 @@ export class DocumentsService {
     }
 
     const contentText = extractText(content);
-    const existing = await this.db.query.documents.findFirst({
-      where: eq(documents.recordId, recordId),
-    });
-    const currentVersion = existing?.version ?? 0;
-
-    if (expectedVersion !== currentVersion) {
-      throw new ConflictException({
-        message: 'Document was edited elsewhere',
-        details: [{ path: 'expected_version', message: `current version is ${currentVersion}` }],
-      });
-    }
 
     // #677 (Gap 2) — resolved OUTSIDE the transaction, same "a plan lookup
     // must not hold a row lock" reasoning RecordsService.update() already
@@ -192,6 +186,19 @@ export class DocumentsService {
     const { historyRetentionDays: historyDays } = await this.entitlements.getLimits(workspaceId);
 
     const result = await this.db.transaction(async (tx) => {
+      // Ticket #1529 - the version check is made HERE, under the record's lock, and not before the transaction. It used to read the row
+      // first and write unconditionally later, so eight saves of one expected_version could all pass the check (a lost update: all 200) or,
+      // when one committed in between, see the new version and get a 409: which outcome depended on timing. The contract is the one the
+      // 409 message already states: for one expected_version exactly ONE save wins and every other gets 409 with the current version.
+      await this.lockDescription(tx, recordId);
+      const existing = await tx.query.documents.findFirst({ where: eq(documents.recordId, recordId) });
+      const currentVersion = existing?.version ?? 0;
+      if (expectedVersion !== currentVersion) {
+        throw new ConflictException({
+          message: 'Document was edited elsewhere',
+          details: [{ path: 'expected_version', message: `current version is ${currentVersion}` }],
+        });
+      }
       let saved;
       if (existing) {
         // #677 (Gap 2) — snapshot the FULL prior content (+ the version

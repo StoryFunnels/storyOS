@@ -6,6 +6,9 @@ import { coveredByWholeSpaceGrant } from '../common/system-databases';
 import { DB } from '../db/db.module';
 import { databases, fields, memberships, records, spaces } from '../db/schema';
 import { resolveAgentIdentity } from './agent-identity';
+import { effectiveTargets } from './agent-contract.logic';
+import { loadSignedSnapshot } from './agent-contract.store';
+import { parseTargetList } from './agent-contract.targets';
 
 /**
  * Ticket #1195 — an agent's scope is its databases PLUS its spaces, and a space resolves to its databases AT CALL TIME.
@@ -30,19 +33,7 @@ import { resolveAgentIdentity } from './agent-identity';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** One entry of a "Works in" list: a name or an id, comma or newline separated, blanks ignored, duplicates dropped. */
-export function parseTargetList(raw: unknown): string[] {
-  if (typeof raw !== 'string') return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const part of raw.split(/[,\n]/)) {
-    const v = part.trim();
-    if (!v || seen.has(v.toLowerCase())) continue;
-    seen.add(v.toLowerCase());
-    out.push(v);
-  }
-  return out;
-}
+export { parseTargetList };
 
 export interface ScopeDatabase {
   id: string;
@@ -73,9 +64,18 @@ export interface ResolvedAgentScope {
 interface AgentTargets {
   databases: string[];
   spaces: string[];
+  /**
+   * True when the agent's reach is bound to these lists. With no signed contract that is "names at least one"; with one it is also
+   * true when the signed version bound it and the live settings unbound it (an unbinding is a widening, so it waits for a signature).
+   */
+  bound: boolean;
 }
 
-/** The agent's two "Works in" lists, read off its record by field api_name. Null when the agent does not exist. */
+/**
+ * The agent's two "Works in" lists, read off its record by field api_name, NARROWED by its signed contract (ticket #1517): an entry
+ * works only if the signed version names it too, and removing every entry never unbinds a signed agent until a person signs. No
+ * signed contract = the live lists exactly as before. Null when the agent does not exist.
+ */
 export async function readAgentTargets(db: Db, workspaceId: string, agentId: string): Promise<AgentTargets | null> {
   const agentsDb = await db.query.databases.findFirst({
     where: and(eq(databases.workspaceId, workspaceId), eq(databases.isSystem, true), eq(databases.systemKey, 'agents'), isNull(databases.deletedAt)),
@@ -96,7 +96,9 @@ export async function readAgentTargets(db: Db, workspaceId: string, agentId: str
     const f = fieldRows.find((r) => r.apiName === apiName);
     return f ? parseTargetList(values[f.id]) : [];
   };
-  return { databases: read('target_databases'), spaces: read('target_spaces') };
+  const live = { databases: read('target_databases'), spaces: read('target_spaces') };
+  const signed = await loadSignedSnapshot(db, workspaceId, agentId);
+  return effectiveTargets(live, signed?.access ?? null);
 }
 
 /** Resolve names/ids against live rows. Pure, so the matching rule is testable and identical on every surface. */
@@ -184,7 +186,7 @@ export async function resolveAgentScope(db: Db, workspaceId: string, agentId: st
   return {
     // Tickets #1195 / #1330 — an agent that names a space OR databases has a scope, and a scope is a boundary: its credential reaches exactly
     // what `databases` lists (and, for a space, whatever is added to it later). Only an agent that names nothing at all is unbound.
-    enforced: targets.spaces.length > 0 || targets.databases.length > 0,
+    enforced: targets.bound,
     spaces: spaceMatch.hits,
     databases: [...out.values()].sort((a, b) => a.name.localeCompare(b.name)),
     unresolved: [...spaceMatch.missed, ...missedDbs],

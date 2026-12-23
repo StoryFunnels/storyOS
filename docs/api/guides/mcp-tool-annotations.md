@@ -7,7 +7,7 @@ whether it only reads (`readOnlyHint`), whether it can delete or overwrite (`des
 (`idempotentHint`, stated only where it is true) and whether it can reach outside the workspace (`openWorldHint`). Claude and ChatGPT use them to decide what to
 run without asking, and both directories require them.
 
-For the 235 tools a customer connection is offered: 106 only read, 75 may delete or overwrite, 17 can reach outside StoryOS.
+For the 236 tools a customer connection is offered: 107 only read, 75 may delete or overwrite, 17 can reach outside StoryOS.
 
 **How to read the columns**
 
@@ -88,6 +88,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `fix_select_drift` | Fix select↔relation drift | no | yes |  | no |
 | `get_activity_event` | Get one past action and its credential | yes | no |  | no |
 | `get_agent_budget` | An agent's monthly budget and usage | yes | no |  | no |
+| `get_agent_contract` | An agent's contract and its versions | yes | no |  | no |
 | `get_agent_personality` | An agent's personality and avatar | yes | no |  | no |
 | `get_agent_scope` | Where an agent works | yes | no |  | no |
 | `get_agent_usage` | What agents used: runs, tokens and estimated cost | yes | no |  | no |

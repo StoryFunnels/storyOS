@@ -87,6 +87,7 @@ export const MCP_TOOL_NAMES: readonly string[] = [
   'fix_select_drift',
   'get_activity_event',
   'get_agent_budget',
+  'get_agent_contract',
   'get_agent_personality',
   'get_agent_usage',
   'get_agent_scope',

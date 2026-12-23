@@ -21,7 +21,9 @@ import { isSafeImageMime, SAFE_IMAGE_MIMES } from '../files/image-sniff';
 import type { Membership } from '../workspaces/workspace-access.guard';
 import { presentAvatar } from './agent-avatar';
 import { AgentPersonalityStore, type StoredAgentPersonality } from './agent-personality.store';
-import { PERSONALITY_BLOCK_CAP, personalityBlock } from './agent-runtime';
+import { PERSONALITY_BLOCK_CAP } from './agent-runtime';
+import { canonicalJson } from './agent-contract.logic';
+import { loadSignedSnapshot } from './agent-contract.store';
 import { AgentsService } from './agents.service';
 
 /** The 403 an agent credential gets, on its own agent or any other. Exported so the tests quote the sentence, not a copy of it. */
@@ -119,7 +121,10 @@ export class AgentPersonalityService {
   private async present(workspaceId: string, agentId: string): Promise<AgentPersonalityResponse> {
     const stored = await this.store.get(workspaceId, agentId);
     const personality = stored?.personality ?? EMPTY_AGENT_PERSONALITY;
-    const block = personalityBlock(personality);
+    // The block the NEXT run is handed: with a signed contract (ticket #1517) the signed dials, voice, Always and Never, the live examples.
+    const block = await this.store.blockFor(workspaceId, agentId);
+    const signed = await loadSignedSnapshot(this.db, workspaceId, agentId);
+    const awaiting = !!signed && canonicalJson({ t: personality.traits, v: personality.voice.trim(), a: personality.always, n: personality.never }) !== canonicalJson({ t: signed.personality.traits, v: signed.personality.voice, a: signed.personality.always, n: signed.personality.never });
     return {
       agent_id: agentId,
       personality,
@@ -128,6 +133,7 @@ export class AgentPersonalityService {
       revision: stored?.revision ?? 0,
       updated_at: stored?.updatedAt.toISOString() ?? null,
       updated_by: stored?.updatedBy ?? null,
+      awaiting_signature: awaiting,
       prompt_block: { text: block?.text ?? null, chars: block?.text.length ?? 0, dropped_chars: block?.droppedChars ?? 0, cap_chars: PERSONALITY_BLOCK_CAP },
       builtin_avatars: [...AGENT_AVATAR_KEYS],
     };

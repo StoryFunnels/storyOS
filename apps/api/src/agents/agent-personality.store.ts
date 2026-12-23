@@ -5,6 +5,8 @@ import type { Db } from '../db/client';
 import { DB } from '../db/db.module';
 import { agentPersonalities } from '../db/schema';
 import { personalityBlock, type PersonalityBlock } from './agent-runtime';
+import { effectivePersonality } from './agent-contract.logic';
+import { loadSignedSnapshot } from './agent-contract.store';
 
 /** One agent's stored personality row, with the personality already parsed through the schema (never the raw jsonb). */
 export interface StoredAgentPersonality {
@@ -46,10 +48,16 @@ export class AgentPersonalityStore {
     };
   }
 
-  /** The block the NEXT run of this agent is handed (null = no personality, so no section), read fresh. */
+  /**
+   * The block the NEXT run of this agent is handed (null = no personality, so no section), read fresh. With a signed contract
+   * (ticket #1517) the dials, voice, Always and Never are the SIGNED ones until a person signs again, and the examples stay live.
+   * This is the one place a run's personality is chosen: the server-run dispatch and the Runner claim both call it.
+   */
   async blockFor(workspaceId: string, agentId: string): Promise<PersonalityBlock | null> {
     const stored = await this.get(workspaceId, agentId);
-    return stored ? personalityBlock(stored.personality) : null;
+    const signed = await loadSignedSnapshot(this.db, workspaceId, agentId);
+    if (!signed) return stored ? personalityBlock(stored.personality) : null;
+    return personalityBlock(effectivePersonality(stored?.personality ?? EMPTY_AGENT_PERSONALITY, signed.personality));
   }
 
   /** Insert or replace the row (`revision` counts the saves). `avatar` undefined keeps the stored one; null removes it. */

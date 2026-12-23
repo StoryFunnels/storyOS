@@ -494,6 +494,10 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'GET /api/v1/workspaces/:ws/agents/:agent/personality': scoped('effectiveForDatabase', 'agents/agent-personality.service.ts'), // ticket #1515: needs access to the Agents database, else the 404 an unknown agent gets
   'PATCH /api/v1/workspaces/:ws/agents/:agent/personality': workspaceLevel('an admin or the agent\'s manager only (403 otherwise), never an agent credential; returns the personality the caller just set'),
   'DELETE /api/v1/workspaces/:ws/agents/:agent/personality': workspaceLevel('an admin or the agent\'s manager only (403 otherwise), never an agent credential; returns the emptied personality'),
+  'GET /api/v1/workspaces/:ws/agents/:agent/contract': scoped('effectiveForDatabase', 'agents/agent-contract.service.ts'), // ticket #1517: needs access to the Agents database, else the 404 an unknown agent gets
+  'GET /api/v1/workspaces/:ws/agents/:agent/contract/versions': scoped('effectiveForDatabase', 'agents/agent-contract.service.ts'), // ticket #1517: same rule
+  'GET /api/v1/workspaces/:ws/agents/:agent/contract/versions/:version': scoped('effectiveForDatabase', 'agents/agent-contract.service.ts'), // ticket #1517: same rule
+  'POST /api/v1/workspaces/:ws/agents/:agent/contract/sign': workspaceLevel('the agent\'s manager or an admin, in a signed-in session only (403 for a token, an agent or a run credential); returns the contract the caller just signed'),
   'GET /api/v1/workspaces/:ws/agents/:agent/wake-sources': scoped('effectiveForDatabases', 'agents/agent-wake-sources.ts'), // manager or admin; a source on a database the CALLER cannot open is counted, never named (ticket #1289)
   'GET /api/v1/workspaces/:ws/agents/:agent/scope': adminOnly(), // class-level @MinRole('admin'); lists database names, narrowed to what the agent's manager can open
   'GET /api/v1/workspaces/:ws/agents/:agent/budget': scoped('effectiveForDatabase', 'runners/agent-wakes.service.ts'), // budgetFor: the Agents database AND (mayReadRuns) the Runs database; anything else is the same 404 as an unknown agent
