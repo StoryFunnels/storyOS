@@ -3,8 +3,6 @@
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
-import { HireDialog } from '@/components/runners/hire-dialog';
 import { StatusMark } from '@/components/runners/status-mark';
 import { AgentAvatar } from '@/components/tyron/agent-avatar';
 import { Button } from '@/components/ui/button';
@@ -38,7 +36,6 @@ export default function AgentsIndexPage() {
   const lastRunData = useLastRuns(ws);
   const lastRuns = lastRunsByAgent(agents.map((a) => a.id), lastRunData.wakes, lastRunData.runs);
   const directory = useMembersDirectory(ws, needsDirectory(agents, members.data));
-  const [hireOpen, setHireOpen] = useState(false);
   const setup = useSetupAgents(ws);
   const workspace = useWorkspace(ws).data;
   const role = workspace?.role;
@@ -46,6 +43,8 @@ export default function AgentsIndexPage() {
   const now = new Date();
   // Ticket #1502: Agents | Usage. The tab is in the address (?tab=usage) so the budget card can link to it and a reload keeps it.
   const router = useRouter();
+  // Ticket #1519: hiring is a page now, not a dialog.
+  const goHire = () => router.push(`/w/${ws}/agents/hire`);
   const tab: 'agents' | 'usage' = useSearchParams().get('tab') === 'usage' ? 'usage' : 'agents';
   const setTab = (next: 'agents' | 'usage') => router.replace(next === 'usage' ? `/w/${ws}/agents?tab=usage` : `/w/${ws}/agents`);
 
@@ -60,7 +59,7 @@ export default function AgentsIndexPage() {
         </div>
         {/* With no agents the empty state below carries the ONE action, so the header's button is not a second one. */}
         {dbId && canHireAgents(role) && agents.length > 0 && (
-          <Button type="button" size="sm" onClick={() => setHireOpen(true)}>
+          <Button type="button" size="sm" onClick={goHire}>
             <Plus className="h-[13px] w-[13px]" aria-hidden />
             Hire an agent
           </Button>
@@ -94,7 +93,7 @@ export default function AgentsIndexPage() {
             <AgentsEmpty
               role={role}
               hasAgentsDb={Boolean(dbId)}
-              onHire={() => setHireOpen(true)}
+              onHire={goHire}
               onSetup={() => setup.mutate()}
               setupPending={setup.isPending}
               setupError={setup.isError ? apiErrorMessage(setup.error, 'Could not set up agents. Nothing was created. Try again.') : null}
@@ -149,7 +148,6 @@ export default function AgentsIndexPage() {
           </>
         )}
       </div>
-      {dbId && canHireAgents(role) && <HireDialog ws={ws} agentsDbId={dbId} open={hireOpen} onOpenChange={setHireOpen} />}
     </div>
   );
 }

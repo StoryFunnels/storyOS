@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * (This reads source on purpose: the claim is "these files draw no native picker", which is what source can say; the live check
  * is recorded on the PR.)
  */
-const FILES = ['hire-dialog.tsx', 'wake-rules-editor.tsx', 'works-in-picker.tsx'];
+const FILES = ['hire-page.tsx', 'wake-rules-editor.tsx', 'works-in-picker.tsx'];
 const read = (f: string) => readFileSync(join(__dirname, f), 'utf8');
 
 describe('the hire card draws no native picker', () => {

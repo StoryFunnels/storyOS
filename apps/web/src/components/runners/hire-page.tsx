@@ -4,9 +4,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { AgentAvatar } from '@/components/tyron/agent-avatar';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Dial } from '@/components/ui/dial';
+import Link from 'next/link';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useDatabase } from '@/components/table-view/use-table-data';
@@ -18,10 +18,17 @@ import { canDeclareWriteGates, canSetupAgents } from '@/lib/runners/access';
 import { HIRE_API_CAPABILITIES } from '@/lib/runners/hire-capabilities';
 import type { Caps } from '@/lib/runners/hire-capabilities';
 import { watchableDatabases } from '@/lib/runners/works-in';
-import { runnerKeys, useDatabaseFields, useMyUserId, useRunnerMutations, useRunners } from '@/lib/runners/queries';
+import { runnerKeys, useAgents, useDatabaseFields, useMyUserId, useRunnerMutations, useRunners } from '@/lib/runners/queries';
 import { hireState, ownerRunners } from '@/lib/runners/runs-on';
 import { browserTimeZone, rebaseRules } from '@/lib/runners/wake-rules';
 import type { WakeRule } from '@/lib/runners/wake-rules';
+import { DIALS, dialWord, draftFrom, patchFrom } from '@/lib/runners/personality';
+import type { AgentAvatarValue } from '@/lib/runners/personality';
+import { uploadAgentAvatar } from '@/lib/runners/personality-queries';
+import { canHireAgents } from '@/lib/runners/access';
+import { AgentMark } from './agent-mark';
+import { AvatarPicker } from './avatar-picker';
+import type { AvatarChoice } from './avatar-picker';
 import { RunsOnLine } from './runs-on-line';
 import { WakeRulesEditor } from './wake-rules-editor';
 import { WorksInPicker } from './works-in-picker';
@@ -32,24 +39,49 @@ function unwrap(result: { data?: unknown; error?: unknown }): unknown {
 }
 
 /**
- * Tickets #1139 AC3 and #1196 — the hire card. EVERYTHING is on this one screen (no "Change details"): the name, its job, when it
- * wakes, where it works, what it asks before, and where it runs. It shows the same "Runs on" line as the agent page and, with no
- * Runner, says so in a sentence and carries on: hiring is NEVER blocked by the lack of a Runner (the agent waits). What the card
- * offers is what the API accepts today (`hire-capabilities.ts`), and what Hire does is `executeHire` (`lib/runners/hire.ts`):
- * if a step after the agent exists fails, the toast names exactly which settings did not apply.
+ * Tickets #1139 AC3 and #1196, now a PAGE (ticket #1519, the design's "Adjust"): the name, its picture, its job, how it comes across (three
+ * dials and a few words), when it wakes, where it works, what it asks before, and where it runs, all on one screen, ending in Hire. It
+ * shows the same "Runs on" line as the agent page and, with no Runner, says so in a sentence and carries on: hiring is NEVER blocked by
+ * the lack of a Runner (the agent waits). What the page offers is what the API accepts today (`hire-capabilities.ts`), and what Hire does
+ * is `executeHire` (`lib/runners/hire.ts`) and then, when a picture or a personality was set, one personality save: if a step after the
+ * agent exists fails, the toast names exactly which settings did not apply.
+ *
+ * Pick (choosing a candidate) and Sign (the contract) come with their own APIs (tickets #1526 and #1517); until they exist people come
+ * straight here, and hiring ends as it always did.
  */
-export function HireDialog({ ws, agentsDbId, open, onOpenChange }: { ws: string; agentsDbId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function HirePage({ ws }: { ws: string }) {
+  const role = useWorkspace(ws).data?.role;
+  const { dbId, loading } = useAgents(ws);
+  const back = (
+    <Link href={`/w/${ws}/agents`} className="w-fit text-label font-semibold text-primary-text hover:underline" data-testid="hire-back">
+      ← Agents
+    </Link>
+  );
+  if (loading || role === undefined) return <p className="p-6 text-body text-muted">Loading…</p>;
+  // Nobody a guest or viewer: the same predicate as the button that leads here. And no Agents database yet means the list's own setup comes first.
+  if (!canHireAgents(role) || !dbId) {
+    return (
+      <div className="mx-auto flex max-w-[780px] flex-col gap-3 p-4 sm:px-7 sm:py-8">
+        {back}
+        <p className="m-0 text-body text-muted" data-testid="hire-unavailable">
+          {!canHireAgents(role) ? 'Hiring an agent is for members. Ask an admin to hire one for you.' : 'Agents are not set up in this workspace. Set them up from the Agents page first.'}
+        </p>
+      </div>
+    );
+  }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Hire an agent" titleClassName="mb-3 text-prose font-bold" className="max-h-[calc(100dvh-32px)] max-w-[520px] overflow-y-auto p-[18px] pb-3.5">
-        {/* Mounted only while open, so every opening starts from the defaults. */}
-        {open && <HireCard ws={ws} agentsDbId={agentsDbId} onClose={() => onOpenChange(false)} />}
-      </DialogContent>
-    </Dialog>
+    <div className="mx-auto flex max-w-[780px] flex-col gap-[18px] p-4 sm:px-7 sm:py-8" data-testid="hire-page">
+      {back}
+      <div>
+        <h1 className="m-0 text-[20px] font-bold leading-[24px] tracking-[-0.02em] text-ink">Hire an agent</h1>
+        <p className="mt-0.5 text-body leading-normal text-muted">Shape who they are and how they work. Everything here can be changed on their page later.</p>
+      </div>
+      <HireCard ws={ws} agentsDbId={dbId} />
+    </div>
   );
 }
 
-function HireCard({ ws, agentsDbId, onClose }: { ws: string; agentsDbId: string; onClose: () => void }) {
+function HireCard({ ws, agentsDbId }: { ws: string; agentsDbId: string }) {
   const router = useRouter();
   const qc = useQueryClient();
   const me = useMyUserId();
@@ -69,6 +101,10 @@ function HireCard({ ws, agentsDbId, onClose }: { ws: string; agentsDbId: string;
   const [asks, setAsks] = useState<Record<AskKey, boolean>>(initial.asks);
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  // Ticket #1519: the picture and how it comes across. Nothing here is required: an untouched dial is absent, never 50.
+  const [avatar, setAvatar] = useState<AvatarChoice | null>(null);
+  const [look, setLook] = useState(() => draftFrom(undefined));
+  const onClose = () => router.push(`/w/${ws}/agents`);
 
   // The person hiring becomes the agent's owner, so the menu is exactly their own Runners.
   const mine = ownerRunners(runners.data ?? [], me, me);
@@ -114,6 +150,16 @@ function HireCard({ ws, agentsDbId, onClose }: { ws: string; agentsDbId: string;
     describe: (e) => apiErrorMessage(e, 'it was refused'),
   };
 
+  /** Only what was chosen: an untouched dial is absent, a blank box says nothing. null when there is nothing to save. */
+  function personalityBody() {
+    const p = patchFrom(look);
+    const body: Record<string, unknown> = {};
+    if (Object.keys(p.traits).length > 0) body.traits = p.traits;
+    if (p.voice !== '') body.voice = p.voice;
+    if (avatar) body.avatar = avatar.kind === 'builtin' ? { kind: 'builtin', key: avatar.key } : { kind: 'upload', file_id: avatar.file_id };
+    return Object.keys(body).length > 0 ? body : null;
+  }
+
   async function hire() {
     setBusy(true);
     try {
@@ -124,12 +170,21 @@ function HireCard({ ws, agentsDbId, onClose }: { ws: string; agentsDbId: string;
         await qc.invalidateQueries({ queryKey: ['database', ws, agentsDbId] });
       }
       const outcome = await executeHire(draft, ctx, io);
+      // Ticket #1519: the picture and personality are saved once the agent exists (the route needs its id). A failure here is named like
+      // any other setting that did not apply, never a reason to undo a hire that worked.
+      const body = personalityBody();
+      if (body) {
+        try {
+          unwrap(await api.PATCH('/api/v1/workspaces/{ws}/agents/{agent}/personality', { params: { path: { ws, agent: outcome.agentId } }, body } as never));
+        } catch (e) {
+          outcome.failed.push({ what: 'Picture and personality', reason: apiErrorMessage(e, 'it was refused') });
+        }
+      }
       await qc.invalidateQueries({ queryKey: runnerKeys.agents(ws) });
       await qc.invalidateQueries({ queryKey: runnerKeys.summary(ws) });
       const message = hireOutcomeMessage(name, outcome);
       if (outcome.failed.length === 0) toast.success(message);
       else toast.warning(message, { duration: 20_000 });
-      onClose();
       router.push(`/w/${ws}/agents/${outcome.agentId}`);
     } catch (e) {
       // Only the record itself throws: nothing was created.
@@ -140,22 +195,72 @@ function HireCard({ ws, agentsDbId, onClose }: { ws: string; agentsDbId: string;
   }
 
   return (
-    <div className="flex flex-col gap-2.5" data-testid="hire-card">
-      <div className="flex items-center gap-3">
-        <AgentAvatar name={name.trim() || 'New agent'} size="lg" shape="circle" />
-        <div className="min-w-0 flex-1">
-          <label htmlFor="hire-name" className="text-body text-ink">
-            Name
-          </label>
-          <Input id="hire-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Sales assistant" autoFocus />
+    <div className="flex flex-col gap-[18px]" data-testid="hire-card">
+      <section className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-border-default bg-card p-3.5" aria-label="Who they are">
+        <div className="flex items-start gap-3">
+          <AgentMark name={name.trim() || 'New agent'} avatar={avatar as AgentAvatarValue | null} size="lg" />
+          <div className="min-w-0 flex-1">
+            <label htmlFor="hire-name" className="text-body text-ink">
+              Name
+            </label>
+            <Input id="hire-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Sales assistant" autoFocus />
+          </div>
         </div>
-      </div>
-      <div>
-        <label htmlFor="hire-job" className="text-body text-ink">
-          Its job
-        </label>
-        <Textarea id="hire-job" rows={2} className="min-h-[52px]" value={job} onChange={(e) => setJob(e.target.value)} placeholder="Follow up on deals that went quiet and draft the next email for me" />
-      </div>
+        <div>
+          <h2 className="m-0 mb-1.5 text-label font-semibold text-muted">Picture</h2>
+          <AvatarPicker
+            name={name.trim() || 'New agent'}
+            value={avatar}
+            onPick={setAvatar}
+            onUpload={async (f) => {
+              const id = await uploadAgentAvatar(ws, f);
+              return { kind: 'upload', file_id: id, url: URL.createObjectURL(f) };
+            }}
+          />
+        </div>
+        <div>
+          <label htmlFor="hire-job" className="text-body text-ink">
+            Its job
+          </label>
+          <Textarea id="hire-job" rows={2} className="min-h-[52px]" value={job} onChange={(e) => setJob(e.target.value)} placeholder="Follow up on deals that went quiet and draft the next email for me" />
+        </div>
+        <div>
+          <h2 className="m-0 mb-1 text-label font-semibold text-muted">How they come across</h2>
+          <div className="flex flex-col gap-1.5">
+            {DIALS.map((d) => (
+              <div key={d.key} className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <Dial low={d.low} high={d.high} label={d.label} value={look.traits[d.key]} onChange={(v) => setLook((s) => ({ ...s, traits: { ...s.traits, [d.key]: v } }))} valueText={dialWord(d, look.traits[d.key])} />
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={look.traits[d.key] === undefined}
+                  aria-label={`Clear ${d.label}`}
+                  onClick={() =>
+                    setLook((s) => {
+                      const traits = { ...s.traits };
+                      delete traits[d.key];
+                      return { ...s, traits };
+                    })
+                  }
+                >
+                  Clear
+                </Button>
+              </div>
+            ))}
+          </div>
+          <p className="m-0 mt-1 text-label text-muted">A dial you leave alone is not said to them at all.</p>
+        </div>
+        <div>
+          <label htmlFor="hire-voice" className="mb-1 block text-label font-semibold text-muted">
+            How they work, in their own words
+          </label>
+          <Textarea id="hire-voice" rows={3} value={look.voice} onChange={(e) => setLook((s) => ({ ...s, voice: e.target.value }))} placeholder="I keep follow-ups to three lines. I never promise a start date." />
+        </div>
+      </section>
+      <section className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-border-default bg-card p-3.5" aria-label="When and where">
       <div>
         <div className="mb-1 text-body text-ink">Wakes when</div>
         <WakeRulesEditor
@@ -193,12 +298,12 @@ function HireCard({ ws, agentsDbId, onClose }: { ws: string; agentsDbId: string;
           now={new Date()}
           onPick={(id) => setPicked(id)}
           onAdd={() => {
-            onClose();
             router.push(`/w/${ws}/settings/runners?add=1`);
           }}
         />
         {state.note && <p className="mb-0 mt-1.5 text-label text-muted">{state.note}</p>}
       </div>
+      </section>
       {problem && (
         <p role="status" className="m-0 text-label text-warning-text" data-testid="hire-problem">
           {problem}
