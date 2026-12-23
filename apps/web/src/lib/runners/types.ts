@@ -139,6 +139,8 @@ export interface WakeDto {
   status: 'queued' | 'claimed' | 'done' | 'failed' | 'canceled';
   run_id: string | null;
   run_state: RunState;
+  /** Ticket #1498: true only while the wake is queued or claimed AND the server's own rule lets THIS viewer stop it. Absent (an older API, a guest) = no button. */
+  can_stop?: boolean;
   created_at: string;
   finished_at: string | null;
 }

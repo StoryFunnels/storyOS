@@ -286,7 +286,7 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
           runWithoutAi={mayRunWithoutAi ? { onSwitch: runWithoutAi, pending: aiMode.switchBack.isPending } : undefined}
         />
       )}
-      <RunList budgetHref={budget.data ? '#budget' : undefined} masked={masked} limited={isLimited(wakes.data?.visibility)} agentName={agent.name} ws={ws} notStarted={catchUp !== null && offersCatchUp({ usesRunner, hasRunner: Boolean(assigned), mayLearnMachine: !masked, count: catchUp }) ? waitingList : null} notStartedWords={catchUpWords} wakes={wakes.data?.data ?? []} more={Boolean(wakes.data?.next_cursor)} loading={wakes.isPending} error={wakes.isError} />
+      <RunList watch budgetHref={budget.data ? '#budget' : undefined} masked={masked} limited={isLimited(wakes.data?.visibility)} agentName={agent.name} ws={ws} notStarted={catchUp !== null && offersCatchUp({ usesRunner, hasRunner: Boolean(assigned), mayLearnMachine: !masked, count: catchUp }) ? waitingList : null} notStartedWords={catchUpWords} wakes={wakes.data?.data ?? []} more={Boolean(wakes.data?.next_cursor)} loading={wakes.isPending} error={wakes.isError} />
       <SystemTables ws={ws} databases={databases.data ?? []} />
     </div>
   );

@@ -1,5 +1,6 @@
 'use client';
 
+import { RunWatchFeed } from '@/components/runners/run-watch';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -524,6 +525,8 @@ export function ActivityPanel({ ws, db, rec }: { ws: string; db: string; rec: st
 
   return (
     <div className="flex flex-col gap-2">
+      {/* Ticket #1499: an agent working on this record, live, and its recent runs folded. Nothing when no agent has. */}
+      <RunWatchFeed ws={ws} rec={rec} />
       {(activity.data ?? []).map((event) => (
         <div key={event.id} className="flex items-baseline gap-2 text-label">
           <span className="whitespace-nowrap text-muted">
