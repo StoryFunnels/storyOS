@@ -112,14 +112,27 @@ type PhraseFn = (payload: Record<string, unknown>) => AuditSentence;
 
 /**
  * Ticket #1483 - one entry per sitting: the autosaves of one person editing one description are ONE row whose payload carries
- * `started_at`, `ended_at` and `edit_count`. Names the span ("12 saves, 15:35 to 15:47 UTC"); a lone save, or a row written before this change
- * (empty payload), has none and reads as before.
+ * `started_at`, `ended_at` and `edit_count`. Names the span; a lone save, or a row written before this change (empty payload), has
+ * none and reads as before.
+ *
+ * Ticket #1524: the audit log has no reader zone to speak of and says UTC ("12 saves, 15:35 to 15:47 UTC"); the record's Activity panel
+ * passes `local` so the same span reads in the viewer's own zone and clock preference ("12 saves, 16:35 to 16:47"), with no zone word
+ * because it is the reader's own time. A sitting that crosses midnight (in the reader's zone) names the end's day.
  */
-function editingSpan(p: Record<string, unknown>): string | null {
+export type SpanClock = { date: (iso: string) => string; time: (iso: string) => string; dateTime: (iso: string) => string };
+
+export function editingSpan(p: Record<string, unknown>, local?: SpanClock): string | null {
   const count = typeof p.edit_count === 'number' ? p.edit_count : 1;
   const from = str(p.started_at);
   const to = str(p.ended_at);
   if (count < 2 || !from || !to) return null;
+  if (local) {
+    const start = local.time(from);
+    const stop = local.time(to);
+    // An unreadable stamp is no span, never "12 saves,  to ".
+    if (!start || !stop) return null;
+    return `${count} saves, ${start} to ${local.date(from) === local.date(to) ? stop : local.dateTime(to)}`;
+  }
   const day = (iso: string) => iso.slice(0, 10);
   const clock = (iso: string) => iso.slice(11, 16);
   const end = day(from) === day(to) ? clock(to) : `${day(to)} ${clock(to)}`;
