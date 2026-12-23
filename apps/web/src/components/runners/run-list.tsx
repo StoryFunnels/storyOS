@@ -3,6 +3,8 @@ import { describeRun, isFinishedRun } from '@/lib/runners/status';
 import type { TimeOpts } from '@/lib/runners/words';
 import type { WakeDto } from '@/lib/runners/types';
 import { StatusMark } from './status-mark';
+import { RunWatchCard } from './run-watch';
+import { isLiveWake } from '@/lib/runners/run-watch';
 import { Quill, QuillBeside } from '@/components/quill/quill';
 import { EmptyState } from '@/components/ui/empty-state';
 import { firstSuccessfulRunId, runQuill } from '@/lib/quill/run-outcome';
@@ -34,6 +36,7 @@ export function RunList({
   agentName = 'This agent',
   notStarted = null,
   notStartedWords = null,
+  watch = false,
 }: {
   ws: string;
   wakes: readonly WakeDto[];
@@ -58,6 +61,8 @@ export function RunList({
    */
   notStarted?: WaitingList | null;
   notStartedWords?: ScopeWords | null;
+  /** Ticket #1499: draw a live run as the watch block (its steps and Stop). The agent page sets it; a plain list (and its tests) keeps the row. */
+  watch?: boolean;
 }) {
   const waitingRows = notStarted?.items ?? [];
   const tail = notStarted && notStartedWords ? notStartedTail(notStarted, waitingRows.length, notStartedWords) : [];
@@ -123,6 +128,14 @@ export function RunList({
             const line = describeRun(w, { ...tz, masked });
             const href = w.record?.database_id ? `/w/${ws}/d/${w.record.database_id}/r/${w.record.id}` : null;
             const title = w.record?.title || (w.record ? 'Untitled' : 'No record');
+            // Ticket #1499: a run that is live is the watch block (its steps and Stop), the same one the record shows; the row is for history.
+            if (watch && isLiveWake(w)) {
+              return (
+                <li key={w.id} className="border-t border-border-default p-2.5 first:border-t-0" data-testid="live-run">
+                  <RunWatchCard ws={ws} wake={w} masked={masked} title={{ text: w.record?.number ? `#${w.record.number} ${title}` : title, href }} />
+                </li>
+              );
+            }
             return (
               <RunRowFrame key={w.id} title={title} href={href} sub={line.sub}>
                 <StatusMark tone={line.tone}>{line.label}</StatusMark>

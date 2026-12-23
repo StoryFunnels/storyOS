@@ -62,6 +62,7 @@ import { commentDrafts } from '@/components/entity/comment-draft';
 import type { RecordPanelTab } from '@/components/entity/record-layout';
 import { useMediaQuery } from '@/lib/use-media-query';
 import type { PeekTab } from '@/components/entity/peek-tabs';
+import { RunWatchLine } from '@/components/runners/run-watch';
 import { AboutPanel, ActivityPanel, AttachmentsStrip, CommentsPanel, useWatchers } from '@/components/entity/panels';
 import { SignaturesPanel } from '@/components/sign/signatures-panel';
 import { Segmented } from '@/components/ui/segmented';
@@ -1086,6 +1087,19 @@ export function RecordDetail({
                 </>
               )}
             </div>
+          )}
+
+          {/* Ticket #1499: while an agent works on this record, one quiet line says so; "See its steps" opens the Activity tab on the live block. The peek has no Activity tab, so no line there. */}
+          {!peek && (
+            <RunWatchLine
+              ws={ws}
+              rec={recordId}
+              onSeeSteps={() => {
+                setTab('activity');
+                setSidePanelCollapsed(false);
+                window.setTimeout(() => document.getElementById('run-watch')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60);
+              }}
+            />
           )}
 
           {/* #780 Rule 2 — a relation field with more than 12 links leaves the
