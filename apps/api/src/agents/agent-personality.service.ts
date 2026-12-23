@@ -19,6 +19,7 @@ import { databases, workspaceFiles } from '../db/schema';
 import { AccessService } from '../access/access.service';
 import { isSafeImageMime, SAFE_IMAGE_MIMES } from '../files/image-sniff';
 import type { Membership } from '../workspaces/workspace-access.guard';
+import { presentAvatar } from './agent-avatar';
 import { AgentPersonalityStore, type StoredAgentPersonality } from './agent-personality.store';
 import { PERSONALITY_BLOCK_CAP, personalityBlock } from './agent-runtime';
 import { AgentsService } from './agents.service';
@@ -119,11 +120,10 @@ export class AgentPersonalityService {
     const stored = await this.store.get(workspaceId, agentId);
     const personality = stored?.personality ?? EMPTY_AGENT_PERSONALITY;
     const block = personalityBlock(personality);
-    const a = stored?.avatar ?? null;
     return {
       agent_id: agentId,
       personality,
-      avatar: !a ? null : a.kind === 'builtin' ? { kind: 'builtin', key: a.key as (typeof AGENT_AVATAR_KEYS)[number] } : { kind: 'upload', file_id: a.file_id, url: `/api/v1/files/${a.file_id}` },
+      avatar: presentAvatar(stored?.avatar ?? null), // ticket #1525: the one presenter every place that names an agent uses
       has_personality: !isEmptyPersonality(personality),
       revision: stored?.revision ?? 0,
       updated_at: stored?.updatedAt.toISOString() ?? null,

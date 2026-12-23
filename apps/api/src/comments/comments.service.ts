@@ -20,6 +20,7 @@ import { EmailService } from '../mail/email.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MentionsService, collectMentions } from '../mentions/mentions.service';
 import { AgentWakesService } from '../runners/agent-wakes.service';
+import { agentsDatabaseOf, avatarsForViewer, mayReadAgents } from '../agents/agent-avatar';
 import { maskRunnerStamp } from '../runners/runner-identity';
 import type { Membership } from '../workspaces/workspace-access.guard';
 import { PreferencesService } from '../users/preferences.service';
@@ -198,8 +199,19 @@ export class CommentsService implements OnModuleInit {
       .select({ total: sql<number>`count(*)::int` })
       .from(comments)
       .where(and(eq(comments.recordId, recordId), isNull(comments.deletedAt)));
+    // ticket #1525: the avatar of every agent this page names (a comment an agent wrote, an agent a comment @mentions), in ONE statement and
+    // only for a viewer who may read the Agents database: someone who cannot see an agent gets no more about it than the name it always had.
+    const mentionedAgentIds = new Set<string>();
+    for (const c of rows) for (const id of collectMentions(c.body).agentIds) mentionedAgentIds.add(id);
+    const seesAgents = Boolean(membership) && (await mayReadAgents(this.db, this.access, membership!));
+    const avatars = await avatarsForViewer(this.db, this.access, membership, [...rows.map((c) => c.agentId).filter((id): id is string => Boolean(id)), ...mentionedAgentIds]);
+    const mentionedAgents = seesAgents && mentionedAgentIds.size
+      ? (await this.db.select({ id: records.id, title: records.title }).from(records).where(and(inArray(records.id, [...mentionedAgentIds]), eq(records.databaseId, (await agentsDatabaseOf(this.db, membership!.workspaceId))!.id), isNull(records.deletedAt)))).map((a) => ({ id: a.id, name: a.title, avatar: avatars.get(a.id) ?? null }))
+      : [];
     return {
       total,
+      // The agents the comments on this page @mention, each with its avatar, so a mention chip can show it without a request per chip. Absent for an internal read.
+      ...(membership ? { mentioned_agents: mentionedAgents } : {}),
       data: rows.map((c) => maskRunnerStamp({
         id: c.id,
         body: c.body,
@@ -214,6 +226,8 @@ export class CommentsService implements OnModuleInit {
         source: c.source,
         agent_id: c.agentId,
         agent_name: c.agentName,
+        // ticket #1525: the avatar of the agent that wrote this comment (null: not an agent's comment, no avatar, or you may not see agents).
+        avatar: c.agentId ? (avatars.get(c.agentId) ?? null) : null,
         run_id: c.runId, // ticket #1132
         runner_id: c.runnerId,
         runner_name: c.runnerName,

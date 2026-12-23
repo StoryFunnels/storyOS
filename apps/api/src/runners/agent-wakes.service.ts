@@ -1,6 +1,7 @@
+import { loadAgentAvatars } from '../agents/agent-avatar';
 import { parseSkillRefs, skillLabelsText, skillRefDisplay } from '../skills/skill-refs';
 import { AGENT_TOOLS_ALL, MCP_TOOL_NAMES, parseAgentTools, validateAgentSettings } from '@storyos/schemas';
-import type { TokenScope } from '@storyos/schemas';
+import type { AgentAvatar, TokenScope } from '@storyos/schemas';
 import { RunCredentialsService } from '../tokens/run-credentials.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
@@ -1288,6 +1289,9 @@ export class AgentWakesService {
     const agentIds = [...new Set(rows.map((r) => r.agentId))];
     const agents = agentIds.length ? await this.db.select({ id: records.id, title: records.title }).from(records).where(inArray(records.id, agentIds)) : [];
     const agentName = new Map(agents.map((a) => [a.id, a.title]));
+    // ticket #1525: every agent on the page, avatars in ONE statement. The queue's own door (the Agents database readable) already stood
+    // before this ran, so the avatar is shown to exactly the viewer who is shown the agent's name.
+    const avatars = await loadAgentAvatars(this.db, workspaceId, agentIds);
     const recIds = [...new Set(rows.map((r) => r.recordId).filter((id): id is string => Boolean(id)))];
     const recs = recIds.length ? await this.db.select({ id: records.id, title: records.title, number: records.number }).from(records).where(inArray(records.id, recIds)) : [];
     const recById = new Map(recs.map((r) => [r.id, r]));
@@ -1318,7 +1322,7 @@ export class AgentWakesService {
       const rec = w.recordId ? recById.get(w.recordId) : undefined;
       return {
         id: w.id,
-        agent: { id: w.agentId, name: agentName.get(w.agentId) ?? null },
+        agent: { id: w.agentId, name: agentName.get(w.agentId) ?? null, avatar: avatars.get(w.agentId) ?? null },
         record: w.recordId ? { id: w.recordId, database_id: w.databaseId, title: rec?.title ?? null, number: rec?.number ?? null } : null,
         reason: w.reason,
         reasons: w.reasons as WakeReasonEntry[],
@@ -1381,13 +1385,13 @@ export class AgentWakesService {
     const agent = await this.db.query.records.findFirst({ where: and(eq(records.id, agentId), eq(records.databaseId, info.id), isNull(records.deletedAt)), columns: { id: true, title: true } });
     if (!agent) return null;
     const b = await this.budgets.statusFor(membership.workspaceId, agentId, now);
-    return b ? { agent: { id: agent.id, name: agent.title }, limits: b.limits, ...b.status } : null;
+    return b ? { agent: { id: agent.id, name: agent.title, avatar: (await loadAgentAvatars(this.db, membership.workspaceId, [agent.id])).get(agent.id) ?? null }, limits: b.limits, ...b.status } : null;
   }
 
   /** The waiting counts the web and MCP show ("N waiting", the sidebar number). Hidden wakes are not counted. */
   async summary(membership: Membership) {
     const info = await this.agentsDbInfo(membership.workspaceId);
-    const empty = { agents: [] as Array<{ agent_id: string; name: string; runner: { id: string | null; name: string } | null; can_run: boolean; waiting: number; waiting_visibility: WakeVisibility; budget: BudgetStatus | null }>, waiting_total: 0, agents_that_cannot_run: 0, visibility: 'limited' as WakeVisibility };
+    const empty = { agents: [] as Array<{ agent_id: string; name: string; avatar: AgentAvatar | null; runner: { id: string | null; name: string } | null; can_run: boolean; waiting: number; waiting_visibility: WakeVisibility; budget: BudgetStatus | null }>, waiting_total: 0, agents_that_cannot_run: 0, visibility: 'limited' as WakeVisibility };
     if (!info || (await this.access.effectiveForDatabase(membership, { id: info.id, spaceId: info.spaceId })) === null) return empty;
     const allQueued = await this.db.select().from(agentWakes).where(and(eq(agentWakes.workspaceId, membership.workspaceId), eq(agentWakes.status, 'queued')));
     const { visible: queued } = await this.partition(membership, allQueued);
@@ -1400,6 +1404,8 @@ export class AgentWakesService {
     const assigned = await this.assignments(membership.workspaceId);
     const out = [];
     let cannot = 0;
+    // ticket #1525: one statement for every agent listed (the Agents database was checked readable at the top of this method).
+    const avatars = await loadAgentAvatars(this.db, membership.workspaceId, agentRows.map((a) => a.id));
     // ticket #1138: each agent's month so far, for the ones that HAVE a budget (null = none set; the page shows usage via GET /agents/{agent}/budget).
     // Usage is counted from the Runs database, so a viewer who cannot read it is not shown numbers derived from it (null, as for a count they could not see).
     const budgets = (await this.mayReadRuns(membership))
@@ -1414,7 +1420,7 @@ export class AgentWakesService {
       if (facts.enabled && facts.ownAi && !canRun) cannot++;
       // ticket #1215: a guest learns that the agent HAS a Runner (so "can it run" still reads right), not whose machine it is.
       const shownRunner = runner ? (membership.role === 'guest' ? { id: null, name: MASKED_RUNNER_NAME } : { id: runner.id, name: runner.name }) : null;
-      out.push({ agent_id: a.id, name: a.title, runner: shownRunner, can_run: canRun, waiting: w, waiting_visibility: (limitedAgents.has(a.id) ? 'limited' : 'full') as WakeVisibility, budget: budgets.get(a.id)?.status ?? null });
+      out.push({ agent_id: a.id, name: a.title, avatar: avatars.get(a.id) ?? null, runner: shownRunner, can_run: canRun, waiting: w, waiting_visibility: (limitedAgents.has(a.id) ? 'limited' : 'full') as WakeVisibility, budget: budgets.get(a.id)?.status ?? null });
     }
     return { agents: out, waiting_total: queued.length, agents_that_cannot_run: cannot, visibility: (limitedAgents.size > 0 ? 'limited' : 'full') as WakeVisibility };
   }

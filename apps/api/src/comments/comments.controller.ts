@@ -73,7 +73,7 @@ export class CommentsController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Comments, newest first' })
+  @ApiOperation({ summary: 'Comments, newest first. A comment an agent wrote carries `avatar` (null or {kind, key} / {kind, file_id, url}) and the response carries `mentioned_agents` [{id, name, avatar}] for the agents the comments @mention; both are empty for a viewer who cannot read the Agents database (ticket #1525)' })
   async list(
     @Req() req: WorkspaceRequest,
     @Param('db') databaseId: string,

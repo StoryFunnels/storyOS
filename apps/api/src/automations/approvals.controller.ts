@@ -36,7 +36,7 @@ export class ApprovalsController {
 
   @Get()
   @RequiresScope('read')
-  @ApiOperation({ summary: 'List approvals for this workspace, optionally filtered by status' })
+  @ApiOperation({ summary: 'List approvals for this workspace, optionally filtered by status. An approval an agent caused carries `agent` {id, name, avatar} (avatar null for a viewer who cannot read the Agents database; ticket #1525)' })
   list(@Req() req: WorkspaceRequest, @Query('status') status?: string) {
     return this.approvals.list(req.membership, status);
   }
