@@ -2,7 +2,6 @@ import { createElement, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { NOT_PUBLISHED_YET } from '@/lib/runners/words';
 import { CommandBlock, CopyButton, PairingCode } from './pairing-blocks';
 
 /**
@@ -75,20 +74,9 @@ describe('the command block', () => {
     expect(button(a)).toBe(button(b));
   });
 
-  it('carries the "not published yet" line, muted, linking to the Runner guide', () => {
+  it('says nothing about the package being unpublished (it is on npm, ticket #1309)', () => {
     const out = renderToStaticMarkup(createElement(CommandBlock));
-    expect(out).toContain('data-testid="not-published-line"');
-    expect(out).toContain('Not published yet? Run it from the repo: see the <a');
-    expect(out).toContain(`href="${NOT_PUBLISHED_YET.href}"`);
-    expect(out).toContain('>Runner guide</a>.');
-    expect(out).toMatch(/<p class="[^"]*text-muted[^"]*" data-testid="not-published-line"/);
-  });
-
-  it('points at a page that exists in the docs site', async () => {
-    const { existsSync } = await import('node:fs');
-    const { fileURLToPath } = await import('node:url');
-    const slug = new URL(NOT_PUBLISHED_YET.href).pathname.replace(/^\/|\/$/g, '');
-    const file = fileURLToPath(new URL(`../../../../docs/src/content/docs/${slug}.md`, import.meta.url));
-    expect(existsSync(file)).toBe(true);
+    expect(out).not.toContain('not-published-line');
+    expect(out).not.toMatch(/not published|run it from the repo/i);
   });
 });

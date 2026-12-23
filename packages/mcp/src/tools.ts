@@ -1706,8 +1706,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'List/filter/sort records in a database. filter is the structured AST (See also: get_started section "FILTERS" for the ' +
         'full op cheat-sheet). Both a grouped filter — { "and": [{ "field": "priority", "op": "eq", ' +
         '"value": "Urgent" }] } — and a bare single condition — { "field": "priority", "op": "eq", ' +
-        '"value": "Urgent" } — are accepted; no group wrapper is required for one condition. Returns ' +
-        'compact records + next_cursor for pagination.',
+        '"value": "Urgent" } — are accepted; no group wrapper is required for one condition. A database with an ' +
+        'identifier_prefix (describe_database shows it) answers { "field": "identifier", "op": "eq", "value": "ISSUE-5201" } for every ' +
+        'record, however it was created. Returns compact records + next_cursor for pagination.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),
@@ -3264,17 +3265,26 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'time_off_requests',
     {
       title: 'Time off requests',
-      description: 'Time off requests: list yours and those waiting for you; approve/decline (approver or admin).',
+      description: 'Time off requests: list yours and those waiting for you; decided = past decisions; approve/decline (approver or admin).',
       inputSchema: {
         workspace: z.string(),
-        action: z.enum(['list', 'approve', 'decline']).optional().describe('list (default): waiting_for_me, and mine (pending or declined, with the note).'),
+        action: z.enum(['list', 'decided', 'approve', 'decline']).optional().describe('list (default): waiting_for_me, and mine (pending or declined, with the note). decided: past decisions, newest first.'),
         booking: z.string().optional().describe('approve/decline: the request id from list.'),
         note: z.string().max(500).optional().describe('approve/decline: optional note, shown to the person.'),
+        view: z.enum(['mine', 'approver']).optional().describe('decided: mine (default) = decisions on your own requests; approver = decisions you made (an admin: everyone\'s).'),
+        status: z.enum(['approved', 'declined']).optional().describe('decided: only these.'),
+        from: z.string().optional().describe('decided: first day decided, YYYY-MM-DD (default: 12 months before `to`, or before today).'),
+        to: z.string().optional().describe('decided: last day decided, YYYY-MM-DD, inclusive.'),
+        limit: z.number().int().min(1).max(100).optional().describe('decided: page size (default 50).'),
+        cursor: z.string().optional().describe('decided: next_cursor of the previous page.'),
       },
     },
-    handle<{ workspace: string; action?: 'list' | 'approve' | 'decline'; booking?: string; note?: string }>(async ({ workspace, action = 'list', booking, note }) => {
+    handle<{ workspace: string; action?: 'list' | 'decided' | 'approve' | 'decline'; booking?: string; note?: string; view?: 'mine' | 'approver'; status?: 'approved' | 'declined'; from?: string; to?: string; limit?: number; cursor?: string }>(async ({ workspace, action = 'list', booking, note, view, status, from, to, limit, cursor }) => {
       const ws = await resolveWorkspace(client, workspace);
       const path = { ws: ws.id };
+      if (action === 'decided') {
+        return text(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/time-off/requests/decided', { params: { path, query: { view, status, from, to, limit, cursor } } } as never)));
+      }
       if (action === 'list') return text(await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/time-off/requests', { params: { path } } as never)));
       if (!booking) throw new Error(`${action} needs \`booking\`: the request id from action "list". Nothing was sent.`);
       const args = { params: { path: { ...path, booking } }, body: note ? { note } : {} } as never;

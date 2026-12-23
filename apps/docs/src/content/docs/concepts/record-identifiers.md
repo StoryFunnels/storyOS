@@ -55,6 +55,23 @@ grants), a number that does not exist, and a record in the trash all give the **
 bound to specific databases gets its usual boundary refusal for all of them. So the lookup cannot be
 used to find out which prefixes the workspace has.
 
+## Filter by identifier
+
+In a database that has a prefix **and** a field named `identifier` (a database imported from Linear
+has one), a filter on `identifier` finds **every** record, however it was created:
+`{ "field": "identifier", "op": "eq", "value": "ISSUE-5921" }` in the app's filter, in `query_records`
+and in the API. `contains`, `not_contains` and `neq` work the same way, and the column itself now
+reads the record's real identifier.
+
+That field used to be plain text that an import filled in, so records created in StoryOS, which never
+had the text, were missed. The filter now answers from the prefix and the record's number and never
+from the stored text. If the two ever disagree, the number wins: a record whose old text says
+`ISSUE-2` but whose number is 3 is `ISSUE-3`. `eq` is exact, so it matches `ISSUE-5921` and not
+`issue-5921`; `contains` ignores case. Nothing was changed in your data, so nothing needs backfilling.
+
+A database with no `identifier` field filters on `number` instead (`ISSUE-5921` is number 5921), and
+the error you get from a filter on `identifier` says so. A database with no prefix has no identifier.
+
 ## Numbers, and records that came from another tool
 
 New records take the next number as always. An **import** that already knows each record's number

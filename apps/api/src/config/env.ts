@@ -328,8 +328,11 @@ export const envSchema = z.object({
    * forwards the signer's own IP and user agent (`X-Signer-IP`, `X-Signer-User-Agent`) and proves it is the web server by sending
    * this value in `X-Web-Forward-Secret`. Only then does the signer audit trail record those values; with it unset (the default)
    * the forwarded headers are ignored and the trail records the connection's own address. Set the SAME value on the web server.
+   * Ticket #1500: docker-compose.yml passes this through as `${WEB_FORWARD_SECRET:-}`, so an operator who never set it hands the
+   * container an EMPTY string. Empty means unset (a bare `min(16)` would refuse to boot on it); a non-empty value shorter than 16
+   * characters is still rejected loudly, because a short secret the operator believes is protecting something is worse than a refusal.
    */
-  WEB_FORWARD_SECRET: z.string().min(16).optional(),
+  WEB_FORWARD_SECRET: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(16).optional()),
   /**
    * MN-263 — self-host escape hatch: comma-separated CIDRs allowed to bypass
    * net-guard's private-address refusal, but ONLY on the http_request

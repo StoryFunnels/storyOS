@@ -216,6 +216,22 @@ export class CommentsService implements OnModuleInit {
     };
   }
 
+  /** The comment an importer already wrote for this original link (the link is its key), or undefined. */
+  private async findExternal(recordId: string, originalUrl: string) {
+    const key = [{ type: 'paragraph', content: [{ type: 'link', href: originalUrl }] }];
+    const [existing] = await this.db
+      .select({ id: comments.id, authorId: comments.authorId })
+      .from(comments)
+      .where(and(eq(comments.recordId, recordId), sql`${comments.body} @> ${JSON.stringify({ format: 'blocknote', doc: key })}::jsonb`))
+      .limit(1);
+    return existing;
+  }
+
+  /** Ticket #1478 - whether `importExternal` would find this comment already imported (so a caller can skip work it would throw away). */
+  async hasExternal(recordId: string, originalUrl: string): Promise<boolean> {
+    return Boolean(await this.findExternal(recordId, originalUrl));
+  }
+
   /**
    * #903 — write ONE comment that was authored somewhere else (the Linear migration), exactly as it was: its original
    * time, no notification to anyone, no mention resync, no activity event. Calling `create` would have e-mailed and
@@ -242,12 +258,7 @@ export class CommentsService implements OnModuleInit {
      */
     memberAuthorId: string | null = null,
   ): Promise<'created' | 'exists' | 'reauthored'> {
-    const key = [{ type: 'paragraph', content: [{ type: 'link', href: originalUrl }] }];
-    const [existing] = await this.db
-      .select({ id: comments.id, authorId: comments.authorId })
-      .from(comments)
-      .where(and(eq(comments.recordId, recordId), sql`${comments.body} @> ${JSON.stringify({ format: 'blocknote', doc: key })}::jsonb`))
-      .limit(1);
+    const existing = await this.findExternal(recordId, originalUrl);
     if (existing) {
       if (memberAuthorId && existing.authorId !== memberAuthorId) {
         await this.db.update(comments).set({ authorId: memberAuthorId }).where(eq(comments.id, existing.id));

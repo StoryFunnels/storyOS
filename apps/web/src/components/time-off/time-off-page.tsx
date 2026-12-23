@@ -2,14 +2,16 @@
 'use client';
 
 import { useMemo } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { CalendarDays, Moon, Settings, Sun } from 'lucide-react';
 import type { TimeOffCalendar } from '@storyos/schemas';
 import { Button } from '@/components/ui/button';
+import { Segmented } from '@/components/ui/segmented';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useTheme } from '@/lib/theme';
 import { CalendarView, SHOWN_DAYS } from './calendar-view';
+import { TeamTimeline } from './team-timeline';
 import { SOFT_ICON } from './month-grid';
 import { FeedDialog } from './feed-dialog';
 import { YEAR, fromBookings } from './model';
@@ -33,6 +35,11 @@ export function TimeOffPage() {
   // The app's own theme (the same setting as Preferences), switchable right here to look at both (Anton, 2026-12-01).
   const { resolved, setPreference } = useTheme();
   const dark = resolved === 'dark';
+  // Ticket #1447: Month | Team. The choice lives in the address (?view=team), so a reload or a shared link opens the same view.
+  const router = useRouter();
+  const pathname = usePathname();
+  const view: 'month' | 'team' = useSearchParams()?.get('view') === 'team' ? 'team' : 'month';
+  const setView = (v: 'month' | 'team') => router.replace(v === 'team' ? `${pathname}?view=team` : pathname);
 
   return (
     <div className="flex h-full flex-col">
@@ -40,6 +47,19 @@ export function TimeOffPage() {
         <CalendarDays className="h-4 w-4 shrink-0 text-muted" />
         <h1 className="shrink-0 text-sm font-semibold text-ink">Time off</h1>
         <div className="ml-auto flex items-center gap-1">
+          {calendar.data && (
+            <Segmented
+              label="Calendar view"
+              size="sm"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'month', label: 'Month' },
+                { value: 'team', label: 'Team' },
+              ]}
+              className="mr-1"
+            />
+          )}
           <ApprovalLinks ws={ws} />
           <Button
             variant="ghost"
@@ -54,7 +74,7 @@ export function TimeOffPage() {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {calendar.data ? (
-          <Loaded ws={ws} data={calendar.data} />
+          <Loaded ws={ws} data={calendar.data} view={view} onAdd={() => setView('month')} />
         ) : calendar.error instanceof TimeOffUnavailable ? (
           <EmptyState
             variant="big"
@@ -108,7 +128,7 @@ function ApprovalLinks({ ws }: { ws: string }) {
   );
 }
 
-function Loaded({ ws, data }: { ws: string; data: TimeOffCalendar }) {
+function Loaded({ ws, data, view, onAdd }: { ws: string; data: TimeOffCalendar; view: 'month' | 'team'; onAdd: () => void }) {
   const entries = useMemo(() => fromBookings(data.bookings), [data.bookings]);
   const people = useMemo(() => peopleOf(data), [data]);
   const years = [YEAR - 1, YEAR, YEAR + 1];
@@ -135,7 +155,7 @@ function Loaded({ ws, data }: { ws: string; data: TimeOffCalendar }) {
   const commit = useCommit(ws, data.me, entries);
   return (
     <TimeOffContext.Provider value={ctx}>
-      <CalendarView entries={entries} commit={commit} />
+      {view === 'team' ? <TeamTimeline entries={entries} onAdd={onAdd} /> : <CalendarView entries={entries} commit={commit} />}
     </TimeOffContext.Provider>
   );
 }
