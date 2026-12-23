@@ -1345,7 +1345,7 @@ export class AgentWakesService {
     if (!wake) return null;
     const { visible } = await this.partition(membership, [wake]);
     if (visible.length === 0) return null;
-    const [row] = await this.presentRows(membership.workspaceId, [wake], now);
+    const [row] = await this.presentRows(membership, [wake], now);
     if (!row) return null;
     return { wake, row: membership.role === 'guest' ? { ...row, run_state: maskRunState(row.run_state) } : row };
   }
