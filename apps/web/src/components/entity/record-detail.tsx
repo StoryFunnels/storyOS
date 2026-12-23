@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { backOrParent } from '@/lib/nav-trail';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode, RefObject } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode, RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { DndContext, closestCenter } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
@@ -22,7 +22,6 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   ChevronDown,
   ChevronRight,
-  GripVertical,
   ArrowLeft,
   Maximize2,
   Minimize2,
@@ -40,6 +39,7 @@ import {
   useDatabase,
   useMembers,
   useRecordMutations,
+  useReorderFields,
   useUpdateDescriptionPlacement,
 } from '@/components/table-view/use-table-data';
 import type { Field } from '@/components/table-view/use-table-data';
@@ -112,6 +112,8 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { DragPreview, useDragPresentation, vacatedSlotClass } from '@/components/ui/drag-presentation';
+import { DragGrip } from '@/components/ui/drag-grip';
+import { recordFieldDragPlan } from './record-field-drag';
 import type { RecordRow } from '@/components/table-view/use-table-data';
 import { useSortableSensors } from '@/components/ui/drag-presentation';
 import { AI_POLL_MS, recordHasPendingAi } from '@/lib/ai-field-state';
@@ -387,6 +389,7 @@ export function RecordDetail({
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
 
   const setFieldConfig = useSetFieldConfig(ws, db);
+  const reorderFieldPositions = useReorderFields(ws, db);
   const sensors = useSortableSensors();
 
   /**
@@ -410,6 +413,16 @@ export function RecordDetail({
         setFieldConfig.mutate({ fieldId: f.id, config: { entity_order: i } });
       }
     });
+  }
+
+  /**
+   * Ticket #1528 — a field dropped on another in the same group: the Display menu's own order (`position`, through
+   * `useReorderFields`), plus the record's own order for any field in the group that has one. See `recordFieldDragPlan`.
+   */
+  function dropField(group: Field[], activeId: string, overId: string) {
+    const plan = recordFieldDragPlan(database.data?.fields ?? [], group.map((f) => f.id), activeId, overId);
+    if (plan.moves.length) reorderFieldPositions.mutate(plan.moves);
+    for (const o of plan.entityOrder) setFieldConfig.mutate({ fieldId: o.fieldId, config: { entity_order: o.order } });
   }
 
   function reorderWithin(list: Field[], event: DragEndEvent) {
@@ -1004,9 +1017,8 @@ export function RecordDetail({
               sidebar zone renders here now, grouped Details/Links/Computed/
               System per the design artifact's own grouping. Body fields
               (collections, rich text) are unaffected — see the DndContext
-              below, unchanged. No drag handle here: reordering within these
-              groups is flagged on the ticket as a separate, un-ruled-on
-              question, not assumed to survive the zoning-UI hide. */}
+              below, unchanged. Ticket #1528 answered the question #780 left open here: a field can be
+              dragged into order within its group (see PropertyGroupRows), by the same grip the body uses. */}
           {groupedFields.map(([group, fields]) => (
             <div key={group} className="mb-1.5">
               <button
@@ -1022,11 +1034,13 @@ export function RecordDetail({
                 <span className="h-px flex-1 bg-border-default" aria-hidden />
               </button>
               <CollapsibleBody collapsed={groupSection[group].collapsed}>
-                <div className="flex flex-col">
-                  {fields.map((field) => (
-                    <UnifiedFieldRow key={field.id} field={field} {...vp} />
-                  ))}
-                </div>
+                <PropertyGroupRows
+                  fields={fields}
+                  // Ticket #1528 — inside its group only, and never the fixed System group; the right is the one the Display menu needs.
+                  draggable={schemaEditable && group !== 'System'}
+                  onDrop={(activeId, overId) => dropField(fields, activeId, overId)}
+                  vp={vp}
+                />
               </CollapsibleBody>
             </div>
           ))}
@@ -1451,6 +1465,86 @@ const SELF_EVIDENT_IN_STRIP = new Set(['workflow', 'user', 'created_by']);
 const SHOW_LEGACY_ZONING_UI = false;
 
 /**
+ * Ticket #1528 — one group of properties (Properties, Links, Computed), draggable within itself.
+ *
+ * Its own `DndContext` per group: a drag cannot be dropped in another group, and a row of one group never slides to make
+ * room in another. The grip sits where the body rows' does (outside the row, so nothing moves at rest), is the drag handle
+ * (not the row, so editing a value is never a drag), and works from the keyboard as the sidebar's does. Whoever may not
+ * change the database gets no grip and the rows exactly as they were.
+ */
+function PropertyGroupRows({
+  fields,
+  draggable,
+  onDrop,
+  vp,
+}: {
+  fields: Field[];
+  draggable: boolean;
+  onDrop: (activeId: string, overId: string) => void;
+  vp: Omit<ComponentProps<typeof UnifiedFieldRow>, 'field'>;
+}) {
+  const sensors = useSortableSensors();
+  const names = useMemo(() => new Map(fields.map((f) => [f.id, f.displayName])), [fields]);
+  const ids = useMemo(() => fields.map((f) => f.id), [fields]);
+  const drag = useDragPresentation((id) => names.get(id), {
+    onDragEnd: (e: DragEndEvent) => {
+      if (e.over && e.active.id !== e.over.id) onDrop(String(e.active.id), String(e.over.id));
+    },
+  }, ids);
+  const rows = (
+    <div className="flex flex-col">
+      {fields.map((field) => (
+        <PropertyRow key={field.id} field={field} draggable={draggable} vp={vp} />
+      ))}
+    </div>
+  );
+  if (!draggable) return rows;
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} {...drag.contextProps}>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        {rows}
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+function PropertyRow({
+  field,
+  draggable,
+  vp,
+}: {
+  field: Field;
+  draggable: boolean;
+  vp: Omit<ComponentProps<typeof UnifiedFieldRow>, 'field'>;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: field.id,
+    disabled: !draggable,
+  });
+  if (!draggable) return <UnifiedFieldRow field={field} {...vp} />;
+  return (
+    <div
+      ref={setNodeRef}
+      // Vertical only: the group is one column.
+      style={{ transform: CSS.Transform.toString(transform && { ...transform, x: 0 }), transition }}
+      className={cn('group/proprow relative', isDragging && 'z-10 rounded-[var(--radius-control)] bg-card opacity-80 shadow-sm')}
+    >
+      <DragGrip
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        label={`Drag ${field.displayName} to reorder`}
+        hoverClass="group-hover/proprow:opacity-100"
+        dragging={isDragging}
+        iconClass="h-4 w-4"
+        className="absolute -left-6 top-0.5 h-6 w-5 hover:bg-hover hover:text-muted sm:-left-7"
+      />
+      <UnifiedFieldRow field={field} {...vp} />
+    </div>
+  );
+}
+
+/**
  * Sortable wrapper for a body field. Reorder is driven by a hover-revealed grab
  * handle only (never the row body) so field content/editing is never disturbed.
  * `draggable={false}` (rich-text sections) marks the row non-sortable — no handle,
@@ -1485,21 +1579,16 @@ function BodyRow({
     >
       {draggable && (
         <Tooltip label="Drag" side="left">
-        <button
-          type="button"
-          aria-label="Drag to reorder"
-          className={cn(
-            // #706 — KEEPS faint: the handle's only content is a drag glyph, a
-            // non-text graphic at 3:1. Its accessible name is the aria-label.
-            'absolute -left-6 top-0.5 flex h-6 w-5 touch-none items-center justify-center rounded text-faint opacity-0 transition-opacity hover:bg-hover hover:text-muted group-hover/bodyrow:opacity-100 sm:-left-7',
-            sortable.isDragging ? 'cursor-grabbing' : 'cursor-grab',
-          )}
-          {...sortable.attributes}
-          {...sortable.listeners}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <GripVertical className="h-4 w-4" />
-        </button>
+          <DragGrip
+            {...sortable.attributes}
+            {...sortable.listeners}
+            label="Drag to reorder"
+            hoverClass="group-hover/bodyrow:opacity-100"
+            dragging={sortable.isDragging}
+            iconClass="h-4 w-4"
+            className="absolute -left-6 top-0.5 h-6 w-5 hover:bg-hover hover:text-muted sm:-left-7"
+            onClick={(e) => e.stopPropagation()}
+          />
         </Tooltip>
       )}
       {children}

@@ -79,13 +79,18 @@ describe('ticket #1527 — what the switcher offers, and to whom', () => {
     // The shared drop is refused on the client too, not only left to the API's 403.
     expect(src).toContain('if (!canReorder || !e.over');
   });
-  it('uses the sidebar\'s grip icon, size and colour, shown on hover (the global touch rule keeps it on a phone)', () => {
-    expect(src).toContain('<GripVertical className="h-3 w-3" />');
-    expect(src).toMatch(/text-faint opacity-0[^"]*group-hover:opacity-100/);
+  it('uses the one shared grip (the sidebar\'s icon, size and colour), shown on hover; the global touch rule keeps it on a phone', () => {
+    expect(src).toContain("import { DragGrip } from '@/components/ui/drag-grip'");
+    expect(src).toContain('hoverClass="group-hover:opacity-100"');
     expect(src).not.toContain('data-hint-only'); // that opt-out is what would HIDE it on a phone
+    const grip = readFileSync(fileURLToPath(new URL('../ui/drag-grip.tsx', import.meta.url)), 'utf8');
+    expect(grip).toContain('<GripVertical className={iconClass} />');
+    expect(grip).toContain("iconClass = 'h-3 w-3'");
+    expect(grip).toContain('text-faint opacity-0');
   });
   it('is the grip that lifts a row, not the whole row, so scrolling the list with a finger never moves a view', () => {
     expect(src).toMatch(/ref=\{setActivatorNodeRef\}\s*\{\.\.\.attributes\}\s*\{\.\.\.listeners\}/);
-    expect(src).toContain('touch-none');
+    const grip = readFileSync(fileURLToPath(new URL('../ui/drag-grip.tsx', import.meta.url)), 'utf8');
+    expect(grip).toContain('touch-none');
   });
 });

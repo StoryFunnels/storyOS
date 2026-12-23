@@ -233,8 +233,26 @@ export function useReorderFields(ws: string, db: string) {
         if (error) throw error;
       }
     },
+    // Ticket #1528 — a drag on a record and one in the Display menu both end here: the list moves the instant it is dropped
+    // (not after the writes and the refetch), and a failed write puts the old order back.
+    onMutate: async (moves) => {
+      await qc.cancelQueries({ queryKey: ['database', ws, db] });
+      const before = qc.getQueryData<DatabaseDetail>(['database', ws, db]);
+      if (before) {
+        const to = new Map(moves.map((m) => [m.fieldId, m.position]));
+        const at = new Map(before.fields.map((f, i) => [f.id, i]));
+        const fields = before.fields
+          .slice()
+          .sort((a, b) => (to.get(a.id) ?? at.get(a.id)!) - (to.get(b.id) ?? at.get(b.id)!) || at.get(a.id)! - at.get(b.id)!);
+        qc.setQueryData<DatabaseDetail>(['database', ws, db], { ...before, fields });
+      }
+      return { before };
+    },
     onSettled: () => void qc.invalidateQueries({ queryKey: ['database', ws, db] }),
-    onError: () => toast.error('Could not reorder the fields'),
+    onError: (_e, _moves, ctx) => {
+      if (ctx?.before) qc.setQueryData(['database', ws, db], ctx.before);
+      toast.error('Could not reorder the fields');
+    },
   });
 }
 
