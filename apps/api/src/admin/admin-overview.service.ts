@@ -5,6 +5,7 @@ import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
 import { billingSubscriptions, databases, records, user, workspaces } from '../db/schema';
 import { AccessService } from '../access/access.service';
+import { StatusHistoryBackfillService, type BackfillStatus } from '../status-history/backfill-runner';
 import { PLANS, seatOverage, SEAT_PRICE_USD, type PlanId } from '../billing/plans';
 
 /** Exclude system-database records (Members, the Agentic OS pack) from operator
@@ -22,6 +23,11 @@ export interface AdminOverview {
    * actual invoiced total (proration/timing can differ) — an operator-facing
    * estimate, not an accounting figure. */
   estimatedMrrUsd: number;
+  /**
+   * Ticket #1521: whether the one-time status-history backfill has finished on this installation, with counts only. While it has not,
+   * the activity and version-history purges delete nothing (`purgesHeld`). Platform admins only: this is the operator overview.
+   */
+  statusHistoryBackfill: BackfillStatus;
 }
 
 export interface AdminWorkspaceSummary {
@@ -49,6 +55,7 @@ export class AdminOverviewService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly access: AccessService,
+    private readonly statusHistoryBackfill: StatusHistoryBackfillService,
   ) {}
 
   private async recordCountByWorkspace(): Promise<Map<string, number>> {
@@ -110,7 +117,7 @@ export class AdminOverviewService {
       estimatedMrrUsd += PLANS[plan].priceUsd + seatOverage(plan, billable) * SEAT_PRICE_USD;
     }
 
-    return { totalWorkspaces, totalUsers, totalRecords, workspacesByPlan, estimatedMrrUsd };
+    return { totalWorkspaces, totalUsers, totalRecords, workspacesByPlan, estimatedMrrUsd, statusHistoryBackfill: await this.statusHistoryBackfill.status() };
   }
 
   async listWorkspaces(): Promise<AdminWorkspaceSummary[]> {

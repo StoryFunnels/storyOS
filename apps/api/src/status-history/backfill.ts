@@ -31,6 +31,10 @@ import type { Db } from '../db/client';
  * (created_at, id) keyset pointer; the returned/printed cursor can be passed back in.
  *
  * Logs counts, never row data.
+ *
+ * HOW IT RUNS (ticket #1521): by itself, once per installation, in the background after the server has started listening
+ * (`StatusHistoryBackfillService`, backfill-runner.ts: position saved after every batch, one node at a time, finished-at remembered, the
+ * two purges held until it has finished). This file stays the walk itself; `backfill-cli.ts` is the operator's way to run it by hand.
  */
 
 /** The SQL twin of `isStateField` (state-field.ts): a workflow with options, or a select whose every option carries a category. A test runs both over the same fields. */
@@ -55,7 +59,8 @@ export type BackfillOptions = {
   from?: BackfillCursor;
   /** Run the whole walk inside one transaction and roll it back: how many rows WOULD be written (exact, not an upper bound). */
   dryRun?: boolean;
-  onBatch?: (progress: BackfillProgress) => void;
+  /** Called after every batch, awaited: the automatic runner saves its position here (ticket #1521), so a throw here stops the walk cleanly. */
+  onBatch?: (progress: BackfillProgress) => void | Promise<void>;
 };
 export type BackfillProgress = { phase: BackfillPhase; batch: number; matched: number; inserted: number; skippedUnusable: number; cursor: BackfillCursor };
 export type BackfillResult = {
@@ -211,7 +216,7 @@ async function walk(_db: Db, executor: Executor, opts: BackfillOptions): Promise
     } else {
       cursor = { phase: cursor.phase, at: row.last_at, id: row.last_id };
     }
-    opts.onBatch?.({ phase: cursor.phase, batch: total.batches, matched: total.matched, inserted: total.inserted, skippedUnusable: total.skippedUnusable, cursor });
+    await opts.onBatch?.({ phase: cursor.phase, batch: total.batches, matched: total.matched, inserted: total.inserted, skippedUnusable: total.skippedUnusable, cursor });
     if (pauseMs > 0 && cursor.phase !== 'done') await new Promise((resolve) => setTimeout(resolve, pauseMs));
   }
   return { ...total, cursor, dryRun };

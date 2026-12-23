@@ -32,7 +32,7 @@ const NOT_FROM_A_VIEW = [
   'components/quick-add-fab.tsx',
   'components/table-view/relation-cell.tsx',
   'components/entity/collection-section.tsx',
-  'components/runners/hire-dialog.tsx',
+  'components/runners/hire-page.tsx',
   'components/views/form-view.tsx', // a form submission, not a place records are drawn
 ];
 /** The hook and the template path are classified separately (see the tests). */

@@ -10,6 +10,7 @@ import { configureApp } from './app.setup';
 import { env } from './config/env';
 import { buildOpenApiDocument } from './openapi.setup';
 import { PlatformAdminService } from './admin/platform-admin.service';
+import { StatusHistoryBackfillService } from './status-history/backfill-runner';
 
 async function runMigrations() {
   const { Pool } = await import('pg');
@@ -73,6 +74,10 @@ async function bootstrap() {
     .get('/api/v1/openapi.json', async () => document);
 
   await app.listen(env().PORT, '0.0.0.0');
+
+  // Ticket #1521: the status-history backfill runs by itself, once per installation, in the background. AFTER listen, and `start()`
+  // returns at once, so neither the start-up nor the health check waits for it; it catches and logs its own failures and retries.
+  app.get(StatusHistoryBackfillService).start();
 }
 
 void bootstrap();

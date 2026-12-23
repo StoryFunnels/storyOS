@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { editingSpan } from '@/lib/audit-events';
 import { useDateFormat } from '@/lib/preferences';
 import { Bell, BellOff, Paperclip, Send, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -607,6 +608,15 @@ export function ActivityPanel({ ws, db, rec }: { ws: string; db: string; rec: st
                 <span className="font-medium">
                   {(event.payload.other as { title?: string })?.title ?? 'a record'}
                 </span>
+              </>
+            ) : event.type === 'document.edited' ? (
+              <>
+                {EVENT_LABELS[event.type]}
+                {/* Ticket #1524: one sitting is one entry; with several saves it says how many and when, in the reader's own time. */}
+                {(() => {
+                  const span = editingSpan(event.payload, dates);
+                  return span ? <span className="text-muted"> · {span}</span> : null;
+                })()}
               </>
             ) : (
               (EVENT_LABELS[event.type] ?? event.type)

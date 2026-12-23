@@ -2814,6 +2814,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     source: string | null;
     agent_id: string | null;
     agent_name: string | null;
+    /** ticket #1525 - the avatar of the agent that wrote it, as the API returns it (null/absent: none, or not an agent's comment). */
+    avatar?: unknown;
     edited_at: string | null;
     created_at: string;
   }
@@ -2826,6 +2828,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     source: c.source,
     agent_id: c.agent_id,
     agent_name: c.agent_name,
+    avatar: c.avatar ?? null, // ticket #1525
     created_at: c.created_at,
     edited_at: c.edited_at,
   });
@@ -2881,20 +2884,22 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List comments',
       description:
-        'Read a record\'s comment thread, newest first, as plain text — including the ones you posted with add_comment. Each comment carries its id (for update_comment / delete_comment), author, timestamps, and the real `source` (human/agent/automation/mcp, plus agent_id/agent_name when source is "agent") — the recorded provenance, so a comment body needs no author name typed into it; null means the comment predates this field.',
+        'Read a record\'s comment thread, newest first, as plain text — including the ones you posted with add_comment. Each comment carries its id (for update_comment / delete_comment), author, timestamps, and the real `source` (human/agent/automation/mcp, plus agent_id/agent_name/avatar when source is "agent") — the recorded provenance, so a comment body needs no author name typed into it; null means the comment predates this field.',
       inputSchema: { workspace: z.string(), database: z.string(), record: z.string().describe('Record uuid or public number.') },
     },
     handle<{ workspace: string; database: string; record: string }>(async ({ workspace, database, record }) => {
       const ws = await resolveWorkspace(client, workspace);
       const db = await resolveDatabase(client, ws.id, database);
       const rec = await resolveRecordId(ws.id, db.id, record);
-      const res = await unwrap<{ data: CommentRowApi[]; total?: number }>(
+      const res = await unwrap<{ data: CommentRowApi[]; total?: number; mentioned_agents?: unknown[] }>(
         client.GET('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/comments', { params: { path: { ws: ws.id, db: db.id, rec } } }),
       );
       const total = res.total ?? res.data.length;
       return text({
         record: rec,
         comments: res.data.map(mapComment),
+        // ticket #1525 - the agents these comments @mention, each {id, name, avatar}, so a mention shows its avatar without a request per mention
+        ...(res.mentioned_agents?.length ? { mentioned_agents: res.mentioned_agents } : {}),
         // ticket #1480 - the API returns at most the newest 100; say so rather than let a long thread read as a whole one
         ...(total > res.data.length ? { total, truncated: true, note: `Showing the newest ${res.data.length} of ${total} comments.` } : {}),
       });

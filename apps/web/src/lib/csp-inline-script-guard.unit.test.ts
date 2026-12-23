@@ -37,6 +37,8 @@ describe('#1238 scripts the app injects by hand', () => {
   });
 
   it('every dangerouslySetInnerHTML is one of the known, reviewed sites', () => {
-    expect(hits(/dangerouslySetInnerHTML/).sort()).toEqual(['app/layout.tsx', 'components/quill/quill.tsx']);
+    // `components/runners/agent-mark.tsx` (ticket #1519) draws the 28 raven avatars from static SVG strings of our own (`raven-markup.ts`),
+    // never from user input; `personality.unit.test.ts` fails if any of them carries a script, a handler or an external reference.
+    expect(hits(/dangerouslySetInnerHTML/).sort()).toEqual(['app/layout.tsx', 'components/quill/quill.tsx', 'components/runners/agent-mark.tsx']);
   });
 });

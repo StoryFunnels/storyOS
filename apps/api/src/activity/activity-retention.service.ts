@@ -8,6 +8,7 @@ import { billingSubscriptions } from '../db/schema';
 import { EntitlementsService } from '../billing/entitlements.service';
 import type { PlanId } from '../billing/plans';
 import { budgetPeriod } from '../runners/agent-budget';
+import { StatusHistoryBackfillService } from '../status-history/backfill-runner';
 
 /**
  * Ticket #1024 — `activity_events` had no retention at all: 1.3M rows / 590 MB of a 912 MB production database, and the backup dump grew
@@ -23,7 +24,13 @@ import { budgetPeriod } from '../runners/agent-budget';
  * which keeps longer, never shorter. ENTERPRISE IS `null` = KEPT FOREVER: it has no WHEN branch, so its rows are never selected (the same
  * "NULL cutoff deletes nothing" reading as an unknown plan, but on purpose and named).
  *
- * WHEN THE PURGE MAY START: {@link PURGE_NOT_BEFORE}. Every call to `purge()` (the scheduler's and any direct one) deletes nothing while
+ * WHEN THE PURGE MAY START: ONLY AFTER the status-history backfill has FINISHED (ticket #1521), and not before {@link PURGE_NOT_BEFORE}.
+ * The backfill reads these very events to fill `record_status_changes`, so a deletion that ran first would be a status change lost for good.
+ * On every installation that purges at all, on and after 2026-12-27 alike: until `StatusHistoryBackfillService.isFinished()` is true the
+ * purge deletes nothing, returns `held: true, heldFor: 'backfill'` and logs why (counts only). An installation that keeps everything is
+ * unchanged (it was never going to delete).
+ *
+ * THE DATE: {@link PURGE_NOT_BEFORE}. Every call to `purge()` (the scheduler's and any direct one) deletes nothing while
  * its clock is before that instant, and says so (`held: true`). It runs DAILY, not hourly.
  *
  * WHAT EXPIRES, and what does not (every line below is a reader that was found, not guessed):
@@ -86,9 +93,14 @@ export type PurgeOptions = {
   batchSize?: number;
   maxBatches?: number;
   pauseMs?: number;
+  /** TEST SEAM (ticket #1521): answers "has the status-history backfill finished". Defaults to the real service; nothing in `src` passes it. */
+  backfill?: Pick<StatusHistoryBackfillService, 'isFinished' | 'holdReason'>;
 };
-/** `disabled`: there is nothing to apply (retention off / every plan kept forever). `held`: the clock is before {@link PURGE_NOT_BEFORE}. */
-export type PurgeResult = { deleted: number; batches: number; capped: boolean; disabled: boolean; held: boolean };
+/**
+ * `disabled`: there is nothing to apply (retention off / every plan kept forever). `held`: nothing was deleted because the clock is before
+ * {@link PURGE_NOT_BEFORE} (`heldFor: 'date'`) or the status-history backfill has not finished (`heldFor: 'backfill'`, ticket #1521).
+ */
+export type PurgeResult = { deleted: number; batches: number; capped: boolean; disabled: boolean; held: boolean; heldFor?: 'date' | 'backfill' };
 
 @Injectable()
 export class ActivityRetentionService implements OnModuleInit, OnModuleDestroy {
@@ -100,6 +112,7 @@ export class ActivityRetentionService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly entitlements: EntitlementsService,
+    private readonly statusHistoryBackfill: StatusHistoryBackfillService,
   ) {}
 
   onModuleInit() {
@@ -163,10 +176,16 @@ export class ActivityRetentionService implements OnModuleInit, OnModuleDestroy {
     const now = opts.now ?? new Date();
     if (now.getTime() < (opts.notBefore ?? PURGE_NOT_BEFORE).getTime()) {
       this.logger.log(`activity_events purge held: nothing is deleted before ${(opts.notBefore ?? PURGE_NOT_BEFORE).toISOString()}`);
-      return { deleted: 0, batches: 0, capped: false, disabled: false, held: true };
+      return { deleted: 0, batches: 0, capped: false, disabled: false, held: true, heldFor: 'date' };
     }
     const cutoffs = this.cutoffs(opts, now);
     if (!cutoffs) return { deleted: 0, batches: 0, capped: false, disabled: true, held: false };
+    // Ticket #1521: after the date AND only when there is something to delete, wait for the backfill. A read that fails throws: no answer is not "finished".
+    const backfill = opts.backfill ?? this.statusHistoryBackfill;
+    if (!(await backfill.isFinished())) {
+      this.logger.log(`activity_events purge held: ${(await backfill.holdReason()) ?? 'the status-history backfill has not finished'}; nothing is deleted until it has`);
+      return { deleted: 0, batches: 0, capped: false, disabled: false, held: true, heldFor: 'backfill' };
+    }
     const monthStart = budgetPeriod(now).startsAt.toISOString();
     const lookback = env().WEBHOOK_SCAN_LOOKBACK_SECONDS;
     const batchSize = Math.max(1, opts.batchSize ?? PURGE_BATCH_SIZE);

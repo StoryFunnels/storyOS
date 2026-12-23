@@ -82,7 +82,7 @@ describe('who sees the Works in row (member: 403 hidden)', () => {
     expect(src).toContain('works={readsFacts ?');
   });
   it('the hire card no longer promises to edit it all on the page', () => {
-    const src = readFileSync(new URL('./hire-dialog.tsx', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('./hire-page.tsx', import.meta.url), 'utf8');
     expect(src).not.toContain('You can change all of this later on its page');
   });
 });

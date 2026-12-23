@@ -73,19 +73,14 @@ never a status; there is no cross-database move.
 
 ## The backfill
 
-`apps/api/src/status-history/backfill.ts`, run by an operator, **not** a migration: a migration runs on
-every boot and this reads every `activity_events` row once.
-
-```
-pnpm --filter @storyos/api status-history:backfill -- --dry-run   # the same walk in one rolled-back transaction: exact counts
-pnpm --filter @storyos/api status-history:backfill                # for real
-pnpm --filter @storyos/api status-history:backfill -- --resume activity,<created_at>,<id>
-```
+`apps/api/src/status-history/backfill.ts` is the walk; `backfill-runner.ts` (ticket #1521) runs it **by itself, once per
+installation**, and the purges wait for it. It is not a migration: a migration runs on every boot and this reads every
+`activity_events` row once.
 
 - Phase 1 walks `activity_events` (`record.updated` whose diff names a status field) by `(created_at, id)`
   in batches of 5,000; phase 2 walks `record_field_changes` on status fields (what an importer replayed
   has no activity event). Both: one `INSERT ... SELECT ... ON CONFLICT DO NOTHING` per batch, `origin =
-  backfill`.
+  backfill`, a 100 ms pause between batches.
 - **Idempotent**: re-run, or stop and resume, and the table is identical (a second run reports `written 0`).
 - **Never invents**: a record that never changed status inside the retained history gets **no row**.
   `record.created` events carry no status, so a record's *initial* status is not reconstructed; the live
@@ -95,13 +90,56 @@ pnpm --filter @storyos/api status-history:backfill -- --resume activity,<created
 - It takes no lock the product writes through: every batch is one statement; the only table it writes to is
   new.
 
+### Running by itself (ticket #1521)
+
+`main.ts` calls `StatusHistoryBackfillService.start()` **after** `app.listen`. `start()` returns at once and schedules the run
+on a timer, so neither start-up nor the health check ever waits for it; every failure is caught and logged.
+
+| Question | Answer |
+|---|---|
+| Where is the position kept? | One row of `installation_state` (migration 0151), key `status_history_backfill`: the `(phase, created_at, id)` cursor, the counts so far, `startedAt`, `finishedAt`, the failed-attempt tally and the last error **code**. Saved after **every batch**, so a restart continues |
+| What is "finished"? | `finishedAt` is set, nothing else. It is written last, after the walk reached `done`. `isFinished()` reads it; a read that fails throws (no answer is not "finished") |
+| One copy at a time? | A session-level Postgres advisory lock (`pg_try_advisory_lock`) on a dedicated connection for the whole walk. A second server finds it taken, writes nothing and looks again every 60 s; if the first dies, the lock goes with its connection and the second continues from the saved position. The lock is the courtesy: the idempotent insert is what keeps the data right if two ever overlapped |
+| On failure? | Retried with a pause of 30 s, doubling, at most 30 min. The log line carries the error **code** and counts, never the message (a database error can quote a value). The tally and code are saved and shown to an admin. The purges stay on hold meanwhile |
+| A fresh install, or nothing to backfill? | The walk finds nothing, ends after two empty batches and marks itself finished at once. |
+| Where can an admin read it? | `GET /api/v1/admin/overview` (platform admin only, the existing operator overview) carries `statusHistoryBackfill`: `state` (`not_started` / `in_progress` / `finished`), `startedAt`, `finishedAt`, `batches`, `matched`, `written`, `unusable`, `failedAttempts`, `lastFailureAt`, `lastFailureCode`, `purgesHeld`. Counts and timestamps only. It is **not** on `/healthz` (public, and a long backfill must not fail a health check) and not on any workspace route. No new route: the existing `/api/v1/admin/` coverage entry applies, and the Runner run-credential sweep is unaffected |
+| Logs? | `status-history backfill: starting` / `continuing` / `finished (N batches, matched, written, unusable)`; `... failed (error code X); trying again in N s`; and each held purge: `activity_events purge held: the status-history backfill has not finished (...)` |
+
+`installation_state` is a key plus one jsonb, not tenant data (no workspace id, never exported). A later installation-wide job that
+must run once can add a key.
+
+### The purges wait for it
+
+`ActivityRetentionService.purge()` and `VersionHistoryRetentionService.purge()` delete **nothing** until `isFinished()` is true, on
+every installation and on any date: after the `PURGE_NOT_BEFORE` check (27 December 2026) and only when they would delete at all
+(a self-hosted install that keeps everything is `disabled` and unchanged: it never deletes, and keeps all its history by design).
+A held purge returns `held: true, heldFor: 'backfill'` (`'date'` for the date gate) and logs why. Both purges run daily, so after the
+backfill finishes the next daily run proceeds; nothing needs a restart. The read-side history window (`historyWindowOpen`, which
+**hides** old versions from 27 December) is not changed by this: hiding is not deleting.
+
+### The operator command
+
+For a dry run or a manual re-run; the automatic run does not need it:
+
+```
+node dist/status-history/backfill-cli.js --dry-run           # inside the image: docker compose exec api node dist/status-history/backfill-cli.js --dry-run
+node dist/status-history/backfill-cli.js                      # for real
+node dist/status-history/backfill-cli.js --resume activity,<created_at>,<id>
+pnpm --filter @storyos/api status-history:backfill:dev -- --dry-run   # in a checkout: builds first, then the same
+```
+
+`status-history:backfill` is `node dist/status-history/backfill-cli.js`, with no `nest build`: the runtime image is installed with
+`--prod` and carries `dist` only, so a script that starts with `nest build` cannot run there (ticket #1521; the original script
+failed with `nest: not found`). In a checkout use `status-history:backfill:dev`, or `pnpm build` first. The command does not touch
+the saved position or `finishedAt`: it is the same idempotent walk, so running it by hand and the automatic run never disagree.
+
 ## Purges
 
 `ActivityRetentionService` and `VersionHistoryRetentionService` name their tables explicitly and never
 touch this one. `test/status-history-purge-safety.test.ts` runs both with a clock after 27 December 2026
 over rows older than every plan window and shows the old activity / version / field-change rows go while
 the old status row stays, on all four plans. A source scan fails if any other file references the table.
-Retention behaviour itself is unchanged (its own tests still pass untouched).
+Retention behaviour itself is unchanged once the backfill has finished (ticket #1521 adds only the wait described above; the test installation is one where it has finished, `test/global-setup.ts`).
 
 ## Privacy
 

@@ -103,6 +103,12 @@ export function formatDate(value: unknown, r: Regional = DEFAULT_REGIONAL, o: Fo
   return d ? datePart(d, r, o) : '';
 }
 
+/** The time of day alone, honoring the 12/24h preference, in the reader's own time zone. */
+export function formatTime(value: unknown, r: Regional = DEFAULT_REGIONAL): string {
+  const d = toDate(value);
+  return d ? timePart(d, r) : '';
+}
+
 /** Date + time, honoring date-format + 12/24h preferences. */
 export function formatDateTime(value: unknown, r: Regional = DEFAULT_REGIONAL, o: FormatOptions = {}): string {
   const d = toDate(value);

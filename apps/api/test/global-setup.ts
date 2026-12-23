@@ -28,6 +28,12 @@ export default async function setup(project: TestProject) {
 
   const pool = new Pool({ connectionString: url });
   await migrate(drizzle(pool), { migrationsFolder: './drizzle' });
+  // Ticket #1521: the activity and version-history purges delete nothing until the status-history backfill has finished on the
+  // installation. The suites that test WHAT a purge deletes run on an installation where it has (the usual one); the ones that test
+  // the hold and the backfill itself use their own state row (`BACKFILL_CONFIG`) or the services' `backfill` seam, never this one.
+  await pool.query(
+    `INSERT INTO installation_state (key, value) VALUES ('status_history_backfill', '{"finishedAt":"2026-01-01T00:00:00.000Z","cursor":{"phase":"done","at":"-infinity","id":"00000000-0000-0000-0000-000000000000"}}'::jsonb) ON CONFLICT (key) DO NOTHING`,
+  );
   await pool.end();
 
   project.provide('databaseUrl', url);

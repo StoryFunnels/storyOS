@@ -12,7 +12,7 @@ import { AgentAvatar } from '@/components/tyron/agent-avatar';
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const page = read('./agent-page.tsx');
 const list = read('../../app/w/[ws]/agents/page.tsx');
-const hire = read('./hire-dialog.tsx');
+const hire = read('./hire-page.tsx');
 const sidebar = read('../sidebar-ai-section.tsx');
 
 describe('one agent mark: a gold-tint circle (item 5)', () => {
@@ -34,8 +34,11 @@ describe('one agent mark: a gold-tint circle (item 5)', () => {
   });
   it('the list (26px), the agent page (40px) and the hire card all draw the circle, so they cannot drift apart', () => {
     expect(list).toMatch(/<AgentAvatar[^>]*shape="circle"[^>]*h-\[26px\] w-\[26px\]/);
-    expect(page).toMatch(/<AgentAvatar[^>]*size="lg" shape="circle"/);
-    expect(hire).toMatch(/<AgentAvatar[^>]*size="lg" shape="circle"/);
+    // Ticket #1519: the page draws the agent's own picture when it has one (`AgentMark`); an agent without one gets the same circle.
+    expect(page).toContain('<AgentMark');
+    expect(read('./agent-mark.tsx')).toMatch(/<AgentAvatar[^>]*shape="circle"/);
+    // The hire page draws the chosen picture through the same mark, whose fallback is that circle.
+    expect(hire).toMatch(/<AgentMark[^>]*size="lg"/);
   });
 });
 
@@ -44,11 +47,12 @@ describe('a way back, and Hire stays on the list (item 2)', () => {
     expect(page).toMatch(/href=\{`\/w\/\$\{ws\}\/agents`\}[^>]*text-label font-semibold text-primary-text/);
     expect(page).toContain('← Agents');
   });
-  it('the agent page has no Hire button and mounts no hire dialog; the list keeps both', () => {
+  it('the agent page has no Hire button and mounts no hire page; the list keeps the button, which leads to the hire page (ticket #1519: a page, not a dialog)', () => {
     expect(page).not.toContain('Hire an agent');
     expect(page).not.toContain('HireDialog');
     expect(list).toContain('Hire an agent');
-    expect(list).toContain('<HireDialog');
+    expect(list).toContain('/agents/hire');
+    expect(list).not.toContain('HireDialog');
   });
 });
 
@@ -60,8 +64,8 @@ describe('titles and buttons (item 6)', () => {
     expect(list).toMatch(/<h1[^>]*text-\[20px\] font-bold/);
     expect(page).toMatch(/<h1[^>]*text-\[20px\] font-bold/);
   });
-  it('the hire card title is 14px/700, its labels 13px ink and its footer buttons the one small size', () => {
-    expect(hire).toContain('titleClassName="mb-3 text-prose font-bold"');
+  it('the hire page title is 20px/700 like the other two pages (ticket #1519: it is a page now), its labels 13px ink and its footer buttons the one small size', () => {
+    expect(hire).toMatch(/<h1[^>]*text-\[20px\] font-bold/);
     for (const label of ['Wakes when', 'Works in', 'Asks before']) expect(hire).toContain(`<div className="mb-1 text-body text-ink">${label}</div>`);
     expect(hire).toContain('htmlFor="hire-name" className="text-body text-ink"');
     expect(hire).toMatch(/variant="secondary" size="sm" onClick=\{onClose\}/);

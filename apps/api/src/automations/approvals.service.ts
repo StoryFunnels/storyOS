@@ -21,6 +21,8 @@ import type { ActionEffect } from './actions.service';
 import { maskUserinfoInText, presentActionHeaders } from '../common/webhook-headers';
 import type { AgentWriteGateSnapshot } from '../action-gates/agent-write-gates.service';
 import { resolveAgentIdentity } from '../agents/agent-identity';
+import { avatarsForViewer } from '../agents/agent-avatar';
+import type { AgentAvatar } from '@storyos/schemas';
 import { assertDatabaseInWorkspace } from '../records/database-scope';
 import { asApprovedAgentWrite } from '../records/agent-write-context';
 import { AgentDeleteHoldService } from '../action-gates/agent-delete-hold.service';
@@ -228,7 +230,20 @@ function presentSnapshot(snap: ApprovalActionSnapshot): unknown {
   return { ...snap, ctx, action: presentActionHeaders([snap.action])[0] };
 }
 
-function toDto(row: ApprovalRow, parsed: ParsedApprovalSnapshot, causedBy: PresentedOrigin | null = null, rule: PresentedRule = NO_RULE) {
+/**
+ * ticket #1525 - the agent an approval is about, as {id, name}, or null when no agent is behind it (an automation rule, a person, a skill).
+ * Read from the frozen snapshot: a held agent write or delete names its agent in the action itself, an outward action an agent's write fired
+ * carries the agent in the snapshot's origin (the same two places `decisionSubject` below reads, so the card and the wake it causes agree).
+ */
+function agentOfSnapshot(parsed: ParsedApprovalSnapshot): { id: string; name: string | null } | null {
+  if (!parsed.readable) return null;
+  const a = parsed.snapshot.action;
+  if (a.type === 'agent_write_gate' || a.type === 'agent_delete') return { id: a.agent_id, name: a.agent_name ?? null };
+  const o = parsed.snapshot.ctx.origin;
+  return o?.agentId ? { id: o.agentId, name: o.agentName ?? null } : null;
+}
+
+function toDto(row: ApprovalRow, parsed: ParsedApprovalSnapshot, causedBy: PresentedOrigin | null = null, rule: PresentedRule = NO_RULE, agent: { id: string; name: string | null; avatar: AgentAvatar | null } | null = null) {
   return {
     /** #1298 — true when the row's stored snapshot could not be read (see approval-snapshot.ts): `action_snapshot` is null, `preview_text` says "Unknown request", `caused_by` is null, and approve/reject refuse with 422 `approval_unreadable`. The row keeps its id, status, dates and rule: it is listed, never hidden and never a 500. false on every readable row, so the shape is the same either way. */
     unknown: !parsed.readable,
@@ -251,6 +266,8 @@ function toDto(row: ApprovalRow, parsed: ParsedApprovalSnapshot, causedBy: Prese
     created_at: row.createdAt,
     /** #1179 — the agent and run behind this approval ({ label: 'Sales assistant (run 42)', agent_name, run_number, ... }), or null when a person (or a rule) caused it: what the Inbox header names. */
     caused_by: causedBy,
+    /** ticket #1525 - the agent behind this approval with its avatar ({ id, name, avatar }; avatar null = none set or you may not see agents), or null when no agent caused it. */
+    agent,
   };
 }
 
@@ -596,8 +613,11 @@ export class ApprovalsService implements OnModuleInit {
     const origins = parsed.map((p) => (p.readable ? p.snapshot.ctx.origin ?? null : null));
     const presented = await presentEventOrigins(this.db, origins.filter((o): o is EventOrigin => Boolean(o)));
     const rules = await presentRules(this.db, this.access, membership, rows.map((r) => r.ruleId));
+    // ticket #1525: the agent's avatar for the whole page in one statement, and only for a viewer who may read the Agents database.
+    const agents = parsed.map((p) => agentOfSnapshot(p));
+    const avatars = await avatarsForViewer(this.db, this.access, membership, agents.filter((a): a is { id: string; name: string | null } => Boolean(a)).map((a) => a.id));
     let next = 0;
-    return rows.map((r, i) => toDto(r, parsed[i]!, origins[i] ? presented[next++]! : null, ruleFor(rules, r.ruleId)));
+    return rows.map((r, i) => toDto(r, parsed[i]!, origins[i] ? presented[next++]! : null, ruleFor(rules, r.ruleId), agents[i] ? { ...agents[i]!, avatar: avatars.get(agents[i]!.id) ?? null } : null));
   }
 
   /**
