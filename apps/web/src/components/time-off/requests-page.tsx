@@ -9,10 +9,14 @@ import { toast } from 'sonner';
 import type { TimeOffRequest } from '@storyos/schemas';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Segmented } from '@/components/ui/segmented';
 import { Textarea } from '@/components/ui/textarea';
 import { formatDayLabel } from '@/lib/format';
-import { useDecide, useRequests } from '@/lib/time-off-approvals-api';
+import { useWorkspace } from '@/lib/queries';
+import { useDecide, useDecidedRequests, useRequests } from '@/lib/time-off-approvals-api';
+import { decidedBy, decidedDay, decidedWhen, windowWords, type DecidedRow } from '@/lib/time-off-decided';
 import { useLeaveTypes, usePersonBalance, usePersonTerms } from '@/lib/time-off-terms-api';
 import { fromBookings, fmtDay, fmtRange, YEAR, type Iso } from './model';
 import { SHOWN_DAYS } from './calendar-view';
@@ -46,6 +50,10 @@ export function RequestsPage() {
   const kindInSentence = (r: Pick<TimeOffRequest, 'kind' | 'leave_type_id'>) => (r.kind === 'custom' ? kindName(r) : kindName(r).toLowerCase());
   const decide = useDecide(ws);
   const calendar = useTimeOffCalendar(ws, YEAR, SHOWN_DAYS.from, SHOWN_DAYS.to);
+  const workspace = useWorkspace(ws).data;
+  const [tab, setTab] = useState<'waiting' | 'decided'>('waiting');
+  const approverDecided = useDecidedRequests(ws, 'approver');
+  const approvedMine = useDecidedRequests(ws, 'mine', 'approved');
   const [declining, setDeclining] = useState<TimeOffRequest | null>(null);
   const [note, setNote] = useState('');
   const [dismissed, setDismissed] = useState<string[]>(() => {
@@ -57,6 +65,9 @@ export function RequestsPage() {
   if (requests.isPending) return <p role="status" className="p-6 text-body text-muted">Loading…</p>;
   if (requests.isError || !requests.data) return <p role="alert" className="p-6 text-body text-error">Could not load the requests. Try again in a moment.</p>;
   const { mine, waiting_for_me: waiting } = requests.data;
+  // An approver is an admin, someone with a request waiting, or someone who has decided one (the server answers a member who decides nothing with an empty list).
+  const isApprover = workspace?.role === 'admin' || waiting.length > 0 || (approverDecided.data?.pages[0]?.data.length ?? 0) > 0;
+  const approved = (approvedMine.data?.pages ?? []).flatMap((p) => p.data);
   const declined = mine.filter((r) => r.status === 'declined' && !dismissed.includes(r.id));
 
   const alsoOff = (r: TimeOffRequest) => {
@@ -106,10 +117,25 @@ export function RequestsPage() {
         </section>
       ))}
 
-      {waiting.length > 0 && (
+      {isApprover && (
         <section aria-labelledby="waiting-heading" className="mt-6">
-          <h2 id="waiting-heading" className="text-body font-semibold text-ink">Waiting for you</h2>
-          <p className="mb-2 text-label text-muted">Time off requests you can approve or decline.</p>
+          <div className="mb-2 flex items-start justify-between gap-3">
+            <div>
+              <h2 id="waiting-heading" className="text-body font-semibold text-ink">{tab === 'waiting' ? 'Waiting for you' : 'Decided'}</h2>
+              <p className="text-label text-muted">{tab === 'waiting' ? 'Time off requests you can approve or decline.' : 'Requests you approved or declined, newest first.'}</p>
+            </div>
+            <Segmented
+              label="Requests"
+              value={tab}
+              onChange={setTab}
+              options={[{ value: 'waiting', label: waiting.length > 0 ? `Waiting · ${waiting.length}` : 'Waiting' }, { value: 'decided', label: 'Decided' }]}
+            />
+          </div>
+          {tab === 'decided' ? (
+            <DecidedList query={approverDecided} me={calendar.data?.me} kindName={kindName} empty="Nothing decided yet." />
+          ) : waiting.length === 0 ? (
+            <EmptyState variant="list" title="Nothing is waiting for you." body="New requests you can decide show here." />
+          ) : (
           <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
             {waiting.map((r) => {
               const also = alsoOff(r);
@@ -132,6 +158,7 @@ export function RequestsPage() {
               );
             })}
           </ul>
+          )}
         </section>
       )}
 
@@ -139,7 +166,7 @@ export function RequestsPage() {
 
       <section aria-labelledby="mine-heading" className="mt-6">
         <h2 id="mine-heading" className="mb-2 text-body font-semibold text-ink">My requests</h2>
-        {mine.length === 0 ? (
+        {mine.length === 0 && approved.length === 0 ? (
           <p className="text-body text-muted">Time off you add shows here while it waits for approval, and again if it is declined.</p>
         ) : (
           <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
@@ -152,8 +179,15 @@ export function RequestsPage() {
                 </span>
               </li>
             ))}
+            {approved.map((r) => (
+              <li key={r.id} data-testid="approved-row" className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-body text-ink">
+                <span>{kindName(r)} · {decidedWhen(r)}{r.auto && <span className="text-muted"> · approved automatically</span>}</span>
+                <span className="rounded-full bg-success/10 px-2 py-0.5 text-label font-semibold text-success-text">Approved</span>
+              </li>
+            ))}
           </ul>
         )}
+        {approvedMine.hasNextPage && <Button variant="ghost" className="mt-2" onClick={() => void approvedMine.fetchNextPage()} disabled={approvedMine.isFetchingNextPage}>Show more approved</Button>}
       </section>
 
       <Dialog open={declining !== null} onOpenChange={(o) => !o && setDeclining(null)}>
@@ -169,6 +203,41 @@ export function RequestsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** The Decided tab (ticket #1451): who asked, which days, the decision, who made it and when, and both notes. Pages by the server's cursor. */
+function DecidedList({ query, me, kindName, empty }: { query: ReturnType<typeof useDecidedRequests>; me: string | undefined; kindName: (r: Pick<DecidedRow, 'kind' | 'leave_type_id'>) => string; empty: string }) {
+  if (query.isPending) return <p role="status" className="text-body text-muted">Loading…</p>;
+  if (query.isError) return <p role="alert" className="text-body text-error">Could not load the decisions. Try again in a moment.</p>;
+  const rows = query.data.pages.flatMap((p) => p.data);
+  const win = query.data.pages[0];
+  if (rows.length === 0) return (
+    <>
+      <EmptyState variant="list" title={empty} />
+      {win && <p className="mt-2 text-label text-muted">{windowWords(win.from, win.to)}</p>}
+    </>
+  );
+  return (
+    <>
+      <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
+        {rows.map((r) => (
+          <li key={r.id} data-testid="decided-row" className="flex items-start gap-3 px-3.5 py-3">
+            <Avatar userId={r.user_id} name={r.name} size={26} />
+            <div className="min-w-0 flex-1">
+              <p className="text-body font-semibold text-ink">{r.name}</p>
+              <p className="text-label text-ink-secondary">{decidedWhen(r)} · {kindName(r).toLowerCase()}</p>
+              {r.request_note && <p className="mt-1 text-label text-muted">Asked: “{r.request_note}”</p>}
+              {r.note && <p className="mt-1 text-body text-ink">“{r.note}”</p>}
+              <p className="text-label text-muted">{decidedBy(r, me)} · {decidedDay(r.decided_at)}</p>
+            </div>
+            <span className={r.decision === 'declined' ? 'shrink-0 rounded-full bg-error/10 px-2 py-0.5 text-label font-semibold text-error' : 'shrink-0 rounded-full bg-success/10 px-2 py-0.5 text-label font-semibold text-success-text'}>{r.decision === 'declined' ? 'Declined' : 'Approved'}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-label text-muted">{win && windowWords(win.from, win.to)}</p>
+      {query.hasNextPage && <Button variant="ghost" className="mt-1" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>Show more</Button>}
+    </>
   );
 }
 

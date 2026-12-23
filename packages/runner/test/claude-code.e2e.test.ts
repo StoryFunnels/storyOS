@@ -84,3 +84,49 @@ describe('Claude Code adapter through the claim loop', () => {
     expect(readText(h.home.logFile)).not.toMatch(/mn_(run|agt)_[A-Za-z0-9]{8,}/);
   });
 });
+
+describe('ticket #1497: the Runner reports each step while the run is going', () => {
+  const RECORD = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d';
+  const DB = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const DOC = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+  it('the server receives a verb and a target per tool use, in order, and none of the content', async () => {
+    const wake = server.enqueue();
+    const io = runner('steps');
+    await until(() => wake.completions.length === 1, 'the report');
+    expect(wake.completions[0]).toMatchObject({ exit: 'ok' });
+    expect(wake.steps.map((s) => [s.seq, s.tool, s.target ?? null])).toEqual([
+      [1, 'get_record', { kind: 'record', id: RECORD }],
+      [2, 'search', null],
+      [3, 'get_document', { kind: 'document', id: DOC }],
+      [4, 'get_record', null],
+      [5, 'native_bash', null],
+      [6, 'other', null],
+      [7, 'add_comment', { kind: 'record', id: RECORD }],
+    ]);
+    const wire = JSON.stringify(wake.steps) + io.all() + readText(h.home.logFile);
+    for (const never of ['REASONING-THAT-MUST-NEVER-LEAVE', 'FILE-CONTENTS-OR-RECORD-TEXT-NEVER-REPORTED', 'SEARCH-TEXT-NEVER-REPORTED', 'SHELL-COMMAND-NEVER-REPORTED', 'COMMENT-BODY-NEVER-REPORTED', 'id_rsa']) {
+      expect(wire, never).not.toContain(never);
+    }
+    expect(DB).toBeTruthy();
+  });
+
+  it.each(['down', 'missing'] as const)('a steps endpoint that is %s does not fail the run or change its report', async (mode) => {
+    server.stepsMode = mode;
+    const wake = server.enqueue();
+    runner('steps');
+    await until(() => wake.completions.length === 1, 'the report');
+    expect(wake.completions[0]).toMatchObject({ exit: 'ok', summary: 'Commented on #12 and moved it to Review.' });
+    expect(wake.steps).toEqual([]);
+  });
+
+  it('a steps endpoint that never answers delays the report by at most a few seconds', async () => {
+    server.stepsMode = 'hang';
+    const wake = server.enqueue();
+    const t0 = Date.now();
+    runner('steps');
+    await until(() => wake.completions.length === 1, 'the report', 12_000);
+    expect(wake.completions[0]).toMatchObject({ exit: 'ok' });
+    expect(Date.now() - t0).toBeLessThan(10_000);
+  });
+});

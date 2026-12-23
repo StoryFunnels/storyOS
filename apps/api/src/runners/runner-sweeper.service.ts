@@ -4,6 +4,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { RUNNER_SWEEP_INTERVAL_MS } from './runner.constants';
 import { AgentWakesService } from './agent-wakes.service';
 import { RunnersService } from './runners.service';
+import { RunStepsService } from './run-steps.service';
 
 /**
  * ADR-0021 §3 — the one periodic pass over Runners. Same shape as TrialRemindersService / AutoReloadRetryService: a `setInterval`
@@ -32,6 +33,7 @@ export class RunnerSweeperService implements OnModuleInit, OnModuleDestroy {
     private readonly runners: RunnersService,
     private readonly notifications: NotificationsService,
     private readonly wakes: AgentWakesService,
+    private readonly runSteps: RunStepsService,
   ) {}
 
   onModuleInit() {
@@ -42,7 +44,7 @@ export class RunnerSweeperService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
-  async sweep(now = new Date()): Promise<{ expired: number; ownerGone: number; offlineAnnounced: number; leasesReturned: number; wakesFailed: number; wakesExpired: number }> {
+  async sweep(now = new Date()): Promise<{ expired: number; ownerGone: number; offlineAnnounced: number; leasesReturned: number; wakesFailed: number; wakesExpired: number; stepsPurged: number }> {
     let expired = 0;
     let ownerGone = 0;
     let offlineAnnounced = 0;
@@ -106,6 +108,13 @@ export class RunnerSweeperService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.warn(`wake expiry failed: ${String(error)}`);
     }
-    return { expired, ownerGone, offlineAnnounced, leasesReturned, wakesFailed, wakesExpired };
+    // ticket #1497: run steps are kept 30 days. Isolated like every other unit here: a failed purge never stops the sweep.
+    let stepsPurged = 0;
+    try {
+      stepsPurged = await this.runSteps.purge(now);
+    } catch (error) {
+      this.logger.warn(`run steps purge failed: ${String(error)}`);
+    }
+    return { expired, ownerGone, offlineAnnounced, leasesReturned, wakesFailed, wakesExpired, stepsPurged };
   }
 }

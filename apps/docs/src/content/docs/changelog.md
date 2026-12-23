@@ -9,6 +9,7 @@ day the change reached the product.
 
 ## Week of 21 December 2026
 
+- **23 Dec** — **Stripe** is a source: connect with a read-only restricted key, choose what to bring in, and customers, subscriptions, invoices, payments and refunds arrive as linked databases that refresh on a schedule you can change in the Sources dialog. Customers can be matched onto the ones you already have, and an admin can **Replace key** without losing the sources. [Stripe](/guides/stripe/) · [Replace the key](/guides/stripe/#replace-the-key)
 - **23 Dec** — Copying the link to a document in your **Personal** space now says only you can open it and offers to move it to a shared space first. A link someone can't open suggests asking the sender. [Sending a link to a personal document](/concepts/personal-space/#sending-a-link-to-a-personal-document)
 - **23 Dec** — When one GitHub App installation is connected in several workspaces, an event for a repository only a later workspace watches now reaches that workspace too. [Several workspaces](/guides/github/#one-github-app-installation-in-several-workspaces)
 - **23 Dec** — An admin can copy the images still held in Linear into StoryOS with an API call, before the team leaves Linear. No button yet. [Copying Linear-hosted images](/guides/migrate-from-linear/#copying-linear-hosted-images-into-storyos)

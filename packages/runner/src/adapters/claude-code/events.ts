@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { redact } from '../../redact.js';
-import type { AdapterResult } from '../types.js';
+import type { AdapterResult, StepEvent } from '../types.js';
 import type { SpawnOutcome } from './process.js';
 
 /**
@@ -55,7 +55,51 @@ const asObj = (v: unknown): Record<string, unknown> | null => (v && typeof v ===
 const asStr = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const asNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-export function readLine(state: StreamState, line: string): void {
+const STORYOS_PREFIX = 'mcp__storyos__';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Claude Code's built-in tools, by their own names. Anything else (another MCP server, a tool added later) is `other`. */
+const NATIVE_KEYS: Record<string, string> = {
+  Read: 'native_read',
+  Edit: 'native_edit',
+  MultiEdit: 'native_edit',
+  Write: 'native_write',
+  Bash: 'native_bash',
+  Grep: 'native_search_files',
+  Glob: 'native_find_files',
+  WebSearch: 'native_web_search',
+  WebFetch: 'native_web_fetch',
+};
+/** The input keys that name a record, a document or a database, and what each is. Only a UUID VALUE is ever read from them. */
+const TARGET_KEYS: Array<[string, 'record' | 'document' | 'database']> = [
+  ['record', 'record'],
+  ['record_id', 'record'],
+  ['document', 'document'],
+  ['document_id', 'document'],
+  ['database', 'database'],
+  ['database_id', 'database'],
+];
+
+/**
+ * ticket #1497 — what a `tool_use` block says about what the agent is doing: the tool, and the record/document/database it names by
+ * UUID. The tool's INPUT is read only to find those ids and is never kept or sent: a query, a comment body, a field value, a file
+ * path or a shell command never leaves this function. A record addressed by its number or a database by its name gives a step with
+ * no target (the viewer sees the verb), because a name is text a person chose and this reports ids only.
+ */
+export function stepOf(name: string, input: unknown): StepEvent {
+  if (!name.startsWith(STORYOS_PREFIX)) return { tool: NATIVE_KEYS[name] ?? 'other' };
+  const tool = name.slice(STORYOS_PREFIX.length);
+  const args = asObj(input);
+  if (args) {
+    // The most specific thing first: a record before the database it lives in.
+    for (const [key, kind] of TARGET_KEYS) {
+      const v = args[key];
+      if (typeof v === 'string' && UUID.test(v)) return { tool, target: { kind, id: v.toLowerCase() } };
+    }
+  }
+  return { tool };
+}
+
+export function readLine(state: StreamState, line: string, onStep?: (step: StepEvent) => void): void {
   let e: Record<string, unknown> | null;
   try {
     e = asObj(JSON.parse(line));
@@ -93,7 +137,16 @@ export function readLine(state: StreamState, line: string): void {
         const b = asObj(block);
         if (!b) continue;
         if (b.type === 'text' && asStr(b.text)) state.lastAssistantText = asStr(b.text)!;
-        if (b.type === 'tool_use' && asStr(b.name)) state.toolCalls.push(asStr(b.name)!);
+        if (b.type === 'tool_use' && asStr(b.name)) {
+          state.toolCalls.push(asStr(b.name)!);
+          if (onStep) {
+            try {
+              onStep(stepOf(asStr(b.name)!, b.input));
+            } catch {
+              // A listener must never be able to break the reading of the stream.
+            }
+          }
+        }
       }
       return;
     }

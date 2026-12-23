@@ -22,6 +22,8 @@ export interface FakeWake {
   recordId: string | null;
   completions: CompleteRequest[];
   claims: number;
+  /** ticket #1497: every step the Runner reported for this wake, as the server received it. */
+  steps: Array<Record<string, unknown>>;
 }
 
 export interface Call {
@@ -53,6 +55,8 @@ export class FakeServer {
   dropCompleteResponses = 0;
   /** Destroy the socket before applying the next N completions (the request is lost). */
   dropCompleteRequests = 0;
+  /** ticket #1497 — what the steps endpoint does: answers, is down (socket cut), hangs, or is not there at all (an older server). */
+  stepsMode: 'ok' | 'down' | 'hang' | 'missing' = 'ok';
   /** What the per-wake lease heartbeat does. */
   leaseMode: 'ok' | 'lost' | 'down' = 'ok';
   /** Answer every authenticated call with this status and error code. */
@@ -95,6 +99,7 @@ export class FakeServer {
       recordId: randomUUID(),
       completions: [],
       claims: 0,
+      steps: [],
       ...partial,
     };
     this.wakes.set(wake.id, wake);
@@ -215,6 +220,18 @@ export class FakeServer {
         return fail(409, 'lease_lost', 'This Runner no longer holds that wake.', { wake_id: lease[1] });
       }
       return json(200, { wake_id: w.id, lease_expires_at: new Date(Date.now() + this.leaseSeconds * 1000).toISOString(), lease_seconds: this.leaseSeconds });
+    }
+
+    const stepsRoute = /^\/wakes\/([^/]+)\/steps$/.exec(path);
+    if (stepsRoute) {
+      if (this.stepsMode === 'missing') return fail(404, 'not_found', 'Not found');
+      if (this.stepsMode === 'down') return void req.socket.destroy();
+      if (this.stepsMode === 'hang') return; // never answers: the Runner's own timeout must free it
+      const w = this.wakes.get(decodeURIComponent(stepsRoute[1]!));
+      if (!w || w.status !== 'claimed' || w.nonce !== body.nonce) return fail(409, 'lease_lost', 'This Runner no longer holds that wake.', { wake_id: stepsRoute[1] });
+      const posted = (body.steps as Array<Record<string, unknown>>) ?? [];
+      w.steps.push(...posted);
+      return json(200, { accepted: posted.length, duplicate: 0, dropped: 0, capped: false });
     }
 
     const done = /^\/wakes\/([^/]+)\/complete$/.exec(path);

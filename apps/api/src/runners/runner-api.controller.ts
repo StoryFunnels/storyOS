@@ -1,8 +1,11 @@
-import { Body, Controller, HttpCode, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, PayloadTooLargeException, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { runnerPairSchema, runnerReportSchema, wakeClaimSchema, wakeCompleteSchema, wakeLeaseSchema } from './runner.dto';
+import { runnerPairSchema, runnerReportSchema, wakeClaimSchema, wakeCompleteSchema, wakeLeaseSchema, wakeStepsSchema } from './runner.dto';
+import { RunStepsService } from './run-steps.service';
+import { RUN_STEPS_MAX_BODY_BYTES, RUN_STEPS_RATE_LIMIT_PER_MINUTE } from './run-steps';
 import { RUNNER_PROTOCOL_MAX, RUNNER_PROTOCOL_MIN } from './runner.constants';
 import { AgentWakesService } from './agent-wakes.service';
 import { RunnerAuthGuard } from './runner-auth.guard';
@@ -14,6 +17,7 @@ class RunnerHeartbeatDto extends createZodDto(runnerReportSchema) {}
 class WakeClaimDto extends createZodDto(wakeClaimSchema) {}
 class WakeLeaseDto extends createZodDto(wakeLeaseSchema) {}
 class WakeCompleteDto extends createZodDto(wakeCompleteSchema) {}
+class WakeStepsDto extends createZodDto(wakeStepsSchema) {}
 
 /**
  * The Runner program's own surface (ADR-0021 §2-3, §8): `/api/v1/runner/v1/*`. It authenticates with a Runner token, or for `pair`
@@ -29,6 +33,7 @@ export class RunnerApiController {
   constructor(
     private readonly runners: RunnersService,
     private readonly wakes: AgentWakesService,
+    private readonly runSteps: RunStepsService,
   ) {}
 
   @Post('pair')
@@ -103,5 +108,19 @@ export class RunnerApiController {
   })
   complete(@Req() req: RunnerRequest, @Param('id') id: string, @Body() body: WakeCompleteDto) {
     return this.wakes.complete(req.runner, id, body);
+  }
+
+  @Post('wakes/:id/steps')
+  @HttpCode(200)
+  @UseGuards(RunnerAuthGuard)
+  @Throttle({ default: { limit: RUN_STEPS_RATE_LIMIT_PER_MINUTE, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Report what the agent is doing, one step per tool it uses, while a wake this Runner holds is running (ticket #1497). A step is a VERB and a TARGET REFERENCE and nothing else: {seq, tool, target?: {kind: record|document|database, id}}. `tool` is an MCP tool name (or a native-tool key); anything the server does not know is stored as `other`. Any other key (reasoning, search text, file contents) is dropped before storage; there is nowhere to put it. Idempotent on (wake, nonce, seq). At most 25 steps per request and 500 per run: past that steps are dropped and the answer says `capped: true` (the run is NOT failed). 409 lease_lost if this Runner no longer holds the wake. A Runner that never calls this keeps working; the run just has no steps.',
+  })
+  steps(@Req() req: RunnerRequest, @Param('id') id: string, @Body() body: WakeStepsDto) {
+    const declared = Number((req as unknown as { headers?: Record<string, string | undefined> }).headers?.['content-length'] ?? 0);
+    if (declared > RUN_STEPS_MAX_BODY_BYTES) throw new PayloadTooLargeException(`A steps report is at most ${RUN_STEPS_MAX_BODY_BYTES} bytes.`);
+    return this.runSteps.record(req.runner, id, body);
   }
 }
