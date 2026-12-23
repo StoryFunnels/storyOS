@@ -2641,7 +2641,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** GitHub config (token presence + repos + App connect state) */
+        /** GitHub config (token presence + repos + App connect state + per-repository sync status; only sync.working may be shown as "Working") */
         get: operations["IntegrationsController_getConfig"];
         put?: never;
         /** Save GitHub token, repos, webhook secret and/or state automation */
@@ -2899,7 +2899,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Linear config (key presence + team keys) */
+        /** Linear config (key presence + team keys) and the sync status. `sync.images` is the report of the last import that met Linear-hosted images: how many were copied into StoryOS, and `failures` lists each one still pointing at Linear (`reason`, or `not_attempted` when the per-import cap of 300 fetched images was reached) with the records it is in; `POST .../images/copy` copies those later */
         get: operations["LinearIntegrationsController_getConfig"];
         put?: never;
         /** Save Linear API key and/or team-key filter */
@@ -6029,6 +6029,26 @@ export interface paths {
         };
         /** My pending and declined bookings (a declined one carries the approver’s note) and the pending requests I can decide (each with the requester’s days_left: the one place an approver reads it) */
         get: operations["TimeOffController_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/time-off/requests/decided": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Decided history: the decisions made on my own requests (view=mine) or by me (view=approver; an admin: everyone's), newest first
+         * @description Each row: the request (who asked, kind, days as they stand now), `decision` approved|declined, `decided_by`, `decided_at`, the decider's `note`, the asker's `request_note`, `auto` (approved by an admin switching approvals off) and `booking_status` (its status now: null when the booking was removed, and then start/end are null). Filter by `status`, and by `from`/`to` (calendar days, UTC, on the day it was decided; default window: the 12 months before `to`, or before today). Paginated: `limit` (1-100, default 50) and `next_cursor` -> `cursor`. view=mine is any member's own; view=approver lists what the caller decided, so a member who decides nothing gets an empty list. Never a balance (days left): that stays in the request being decided. Kept for good: decisions do not expire.
+         */
+        get: operations["TimeOffController_decided"];
         put?: never;
         post?: never;
         delete?: never;
@@ -18612,6 +18632,30 @@ export interface operations {
     TimeOffController_requests: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_decided: {
+        parameters: {
+            query?: {
+                view?: "mine" | "approver";
+                status?: "approved" | "declined";
+                from?: string;
+                to?: string;
+                limit?: number;
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

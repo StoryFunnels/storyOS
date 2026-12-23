@@ -13,6 +13,7 @@ import { RelationLinkerService } from '../migration-framework/relation-linker.se
 import { GithubService } from './github.service';
 import { GithubWebhookService } from './github-webhook.service';
 import { markdownToBlocks } from './markdown-to-blocks';
+import type { ImportImages } from './linear-import-images';
 import {
   attachmentName,
   bodyIsOversize,
@@ -50,6 +51,8 @@ export interface ImportTeamExtras {
   /** Only the documents whose project is one of this team's. */
   documents: LinearDocument[];
   run: DocumentRun;
+  /** Ticket #1478 (part 2): copies the Linear-hosted images of a document body that is about to be written. Absent = the body keeps its Linear links. */
+  images?: ImportImages;
 }
 
 /**
@@ -270,7 +273,7 @@ export class LinearAttachmentsService {
             run.oversize.push(doc.title);
             run.warn('oversize documents', `team ${a.teamLabel}: document "${doc.title}" has a body over 2 MB, so its record was created WITHOUT the body (nothing was truncated)`);
           } else {
-            const blocks = markdownToBlocks(doc.content);
+            const blocks = a.images ? await a.images.blocks(doc.content, { databaseId: docs.db.id, recordId: id, kind: 'description' }) : markdownToBlocks(doc.content);
             if (blocks.length > 0) {
               await this.documentsService.put(membership.workspaceId, docs.db.id, id, blocks, 0, actorId, 'import');
               run.bodyWritten++;

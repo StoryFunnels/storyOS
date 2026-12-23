@@ -15,6 +15,17 @@ import type { Membership } from '../workspaces/workspace-access.guard';
 import { GithubAppService } from './github-app.service';
 import { resolveGithubActor } from './github-actor';
 import { withLinkDatabases } from './github-link-database';
+import {
+  clipReason,
+  describeSyncFailure,
+  presentSync,
+  pruneSyncStatus,
+  SYNC_MAX_PAGES,
+  SYNC_PAGE_SIZE,
+  type RepoSyncRecord,
+  type SyncStatusStore,
+  type SyncTrigger,
+} from './github-sync-status';
 import { openFields, sealFields, SEALED_SETTING_FIELDS } from '../common/settings-secret';
 
 interface GithubIssue {
@@ -133,6 +144,11 @@ export interface GithubConfig {
    * dropped the moment its repo is selected.
    */
   ignored_deliveries?: IgnoredDeliveries;
+  /**
+   * Ticket #1477: what the last event and the last sync did, PER tracked repository (github-sync-status.ts). Not a secret; pruned to the
+   * tracked repos on save, cleared by disconnect.
+   */
+  sync_status?: SyncStatusStore;
 }
 
 export interface IgnoredDelivery {
@@ -256,15 +272,17 @@ export class GithubService implements OnModuleInit, OnModuleDestroy {
    * error. Mirrors GithubAppService.listRepos' own pagination shape (page-until
    * short-page, bounded so a misbehaving API can't loop forever).
    */
-  private async fetchAllPages<T>(basePath: string, token: string): Promise<T[]> {
-    const perPage = 100;
+  private async fetchAllPages<T>(basePath: string, token: string): Promise<{ items: T[]; truncated: boolean }> {
     const out: T[] = [];
-    for (let page = 1; page <= 20; page++) {
+    let truncated = false;
+    for (let page = 1; page <= SYNC_MAX_PAGES; page++) {
       const batch = (await this.fetcher(`${basePath}&page=${page}`, token)) as T[];
       out.push(...batch);
-      if (batch.length < perPage) break;
+      if (batch.length < SYNC_PAGE_SIZE) break;
+      // Ticket #1477: a full last page means there may be more. The old loop stopped here without saying so.
+      if (page === SYNC_MAX_PAGES) truncated = true;
     }
-    return out;
+    return { items: out, truncated };
   }
 
   constructor(
@@ -319,28 +337,59 @@ export class GithubService implements OnModuleInit, OnModuleDestroy {
       columns: { id: true },
     });
     for (const ws of configured) {
-      // Advisory lock: safe if multiple replicas tick simultaneously (same
-      // precedent as AutomationsService.tickInner's per-rule lock).
-      const lockResult = (await this.db.execute(
-        sql`SELECT pg_try_advisory_lock(hashtext(${`github-sync:${ws.id}`})) AS locked`,
-      )) as unknown as { rows?: Array<{ locked: boolean }> };
-      if (!lockResult.rows?.[0]?.locked) continue;
+      // Advisory lock: safe if multiple replicas tick simultaneously (same precedent as AutomationsService.tickInner's per-rule lock).
+      // Ticket #1477: TRANSACTION-scoped. The lock used to be session-level, taken and released through the pool, so the unlock could run
+      // on a different connection than the lock: the lock then stayed held on the first one and every later tick of that workspace saw
+      // "locked" and silently `continue`d. A transaction lock is released by the end of the transaction on the connection that took it.
+      // The sync itself runs on other pool connections; this transaction only holds the lock.
+      let busy = false;
       try {
-        const config = await this.readConfig(ws.id);
-        const membership = await resolveGithubActor(this.db, ws.id, config);
-        if (!membership) {
-          this.logger.warn(`github reconciliation: no active actor for workspace ${ws.id}`);
-          continue;
-        }
-        await this.sync(membership, membership.userId);
+        await this.db.transaction(async (tx) => {
+          const lockResult = (await tx.execute(
+            sql`SELECT pg_try_advisory_xact_lock(hashtext(${`github-sync:${ws.id}`})) AS locked`,
+          )) as unknown as { rows?: Array<{ locked: boolean }> };
+          if (!lockResult.rows?.[0]?.locked) {
+            busy = true;
+            return;
+          }
+          await this.reconcileWorkspace(ws.id);
+        });
       } catch (err) {
-        // One workspace's misconfiguration (bad token, revoked install) must
-        // never stop the rest from reconciling — sync() itself already applies
-        // this same per-repo isolation one level down (#193).
         this.logger.error(`github reconciliation failed for workspace ${ws.id}: ${String(err)}`);
-      } finally {
-        await this.db.execute(sql`SELECT pg_advisory_unlock(hashtext(${`github-sync:${ws.id}`}))`);
       }
+      if (busy) {
+        // A skipped workspace used to leave no trace at all. Say so where the settings page can show it.
+        await this.recordRunFailure(
+          ws.id,
+          (await this.readConfig(ws.id)).repos ?? [],
+          'Another sync of this workspace was already running, so this scheduled run was skipped. The next run tries again.',
+          'scheduled',
+          'skipped',
+        );
+      }
+    }
+  }
+
+  /** One workspace's scheduled sync. Misconfiguration (bad token, revoked install) is recorded per repo and never stops the next workspace. */
+  private async reconcileWorkspace(workspaceId: string): Promise<void> {
+    try {
+      const config = await this.readConfig(workspaceId);
+      const membership = await resolveGithubActor(this.db, workspaceId, config);
+      if (!membership) {
+        this.logger.warn(`github reconciliation: no active actor for workspace ${workspaceId}`);
+        await this.recordRunFailure(
+          workspaceId,
+          config.repos ?? [],
+          'No active admin to run the sync as. Save the GitHub connection again as an admin.',
+          'scheduled',
+          'failed',
+        );
+        return;
+      }
+      await this.sync(membership, membership.userId, 'scheduled');
+    } catch (err) {
+      // sync() records its own preflight failures per repo before rethrowing; this is for the log and for isolation (#193).
+      this.logger.error(`github reconciliation failed for workspace ${workspaceId}: ${String(err)}`);
     }
   }
 
@@ -367,9 +416,10 @@ export class GithubService implements OnModuleInit, OnModuleDestroy {
     const settings = (ws?.settings ?? {}) as Record<string, unknown>;
     const existing = (settings.github as GithubConfig) ?? {};
     const links = await this.linkConfigFor(workspaceId, existing, config);
+    const nextRepos = config.repos !== undefined ? config.repos : (existing.repos ?? []);
     const github: GithubConfig = {
       token: config.token !== undefined ? config.token : existing.token,
-      repos: config.repos !== undefined ? config.repos : (existing.repos ?? []),
+      repos: nextRepos,
       // OAuth-owned; saveConfig never touches it (see saveInstallationId).
       installation_id: existing.installation_id,
       webhook_secret:
@@ -385,6 +435,9 @@ export class GithubService implements OnModuleInit, OnModuleDestroy {
       // #828: the tally is not an input, so a save must not wipe it — but a repo
       // that has just been selected is no longer ignored, so its entry goes.
       ignored_deliveries: withoutSelected(existing.ignored_deliveries, config.repos),
+      // Ticket #1477: not an input either. Keep the record of every repo that stays tracked; a deselected repo's history goes with it, so
+      // selecting it again starts from "never synced" instead of inheriting an old success.
+      sync_status: pruneSyncStatus(existing.sync_status, nextRepos),
     };
     await this.db
       .update(workspaces)
@@ -473,6 +526,71 @@ export class GithubService implements OnModuleInit, OnModuleDestroy {
     } catch (err) {
       this.logger.warn(`github webhook: could not record ignored delivery for ${repo}: ${String(err)}`);
     }
+  }
+
+  /**
+   * Ticket #1477: apply per-repo changes to the stored sync status under a row lock, in one jsonb_set, exactly like recordIgnoredDelivery
+   * (concurrent webhooks and a running sync cannot lose each other's fields, and nothing else in `settings` is rewritten). Swallows its
+   * own failure: recording what happened must never change what happened.
+   */
+  private async patchSyncStatus(
+    workspaceId: string,
+    patches: Record<string, (prior: RepoSyncRecord) => RepoSyncRecord>,
+  ): Promise<void> {
+    try {
+      await this.db.transaction(async (tx) => {
+        const rows = await tx.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, workspaceId)).for('update');
+        const github = ((rows[0]?.settings ?? {}) as Record<string, unknown>).github as GithubConfig | undefined;
+        if (!github) return;
+        const next: SyncStatusStore = { ...(github.sync_status ?? {}) };
+        for (const [repo, patch] of Object.entries(patches)) next[repo] = patch(next[repo] ?? {});
+        await tx.execute(
+          sql`UPDATE workspaces
+              SET settings = jsonb_set(settings, '{github,sync_status}', ${JSON.stringify(next)}::jsonb, true)
+              WHERE id = ${workspaceId}`,
+        );
+      });
+    } catch (err) {
+      this.logger.warn(`github sync status: could not record for workspace ${workspaceId}: ${String(err)}`);
+    }
+  }
+
+  /** The newest webhook delivery for a TRACKED repo. The caller has already checked the repo is selected, so an outsider cannot mint keys. */
+  async recordEvent(workspaceId: string, repo: string, event: string): Promise<void> {
+    const now = new Date().toISOString();
+    await this.patchSyncStatus(workspaceId, { [repo]: (prior) => ({ ...prior, last_event_at: now, last_event: event }) });
+  }
+
+  /** A run that could not start (no credentials, no actor, lock held) is a result for EVERY tracked repo, with the reason. */
+  private async recordRunFailure(
+    workspaceId: string,
+    repos: string[],
+    reason: string,
+    trigger: SyncTrigger,
+    outcome: 'failed' | 'skipped',
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    const clipped = clipReason(reason);
+    const patches: Record<string, (prior: RepoSyncRecord) => RepoSyncRecord> = {};
+    for (const repo of repos) {
+      patches[repo] = (prior) => ({
+        ...prior,
+        last_attempt_at: now,
+        last_finished_at: now,
+        outcome,
+        trigger,
+        prs_written: 0,
+        prs_created: 0,
+        prs_failed: 0,
+        issues_written: 0,
+        issues_failed: 0,
+        truncated: false,
+        reason: clipped,
+        issues_reason: null,
+        consecutive_failures: (prior.consecutive_failures ?? 0) + 1,
+      });
+    }
+    if (repos.length > 0) await this.patchSyncStatus(workspaceId, patches);
   }
 
   async getConfig(workspaceId: string) {
@@ -574,6 +692,8 @@ export class GithubService implements OnModuleInit, OnModuleDestroy {
       installation_id: github.installation_id ?? null,
       // #828: deliveries we received and discarded because the repo is not selected.
       ignored_deliveries: presentIgnored(github.ignored_deliveries),
+      // Ticket #1477: the one verdict for the page ("Working" only when sync.working is true) and the per-repo record behind it.
+      sync: presentSync(repos, github.sync_status),
     };
   }
 
@@ -703,91 +823,176 @@ export class GithubService implements OnModuleInit, OnModuleDestroy {
     return { id: created.id, created: true };
   }
 
-  async sync(membership: Membership, actorId: string) {
-    const config = await this.readConfig(membership.workspaceId);
+  async sync(membership: Membership, actorId: string, trigger: SyncTrigger = 'manual') {
+    const workspaceId = membership.workspaceId;
+    const config = await this.readConfig(workspaceId);
     const repos = config.repos ?? [];
     if (repos.length === 0) {
       throw new UnprocessableEntityException('Select at least one repository to sync first');
     }
-    // App-native: a connected installation syncs off its installation token — no
-    // PAT required. PAT stays as the fallback when there's no installation (or its
-    // token mint fails). Either way `token` is a GitHub bearer the fetcher can use.
-    const token = await this.resolveToken(config);
-    if (!token) {
-      throw new UnprocessableEntityException(
-        'Connect the GitHub App or add a personal access token before syncing',
-      );
+    // Ticket #1477: everything before the per-repo loop used to fail with nothing recorded, so a workspace with no usable credentials
+    // looked the same as one that had never been asked to sync. Record the reason against every tracked repo, then fail as before.
+    let issuesDb: Awaited<ReturnType<GithubService['ensurePack']>>['issuesDb'];
+    let pullsDb: Awaited<ReturnType<GithubService['ensurePack']>>['pullsDb'];
+    let issueStates: Map<string, string>;
+    let pullStates: Map<string, string>;
+    let token: string;
+    try {
+      // App-native: a connected installation syncs off its installation token — no
+      // PAT required. PAT stays as the fallback when there's no installation (or its
+      // token mint fails). Either way `token` is a GitHub bearer the fetcher can use.
+      const resolved = await this.resolveToken(config);
+      if (!resolved) {
+        throw new UnprocessableEntityException('Connect the GitHub App or add a personal access token before syncing');
+      }
+      token = resolved;
+      ({ issuesDb, pullsDb } = await this.ensurePack(membership));
+      const stateOptions = async (databaseId: string) => {
+        const stateField = await this.db.query.fields.findFirst({
+          where: and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'state')),
+        });
+        const options = stateField
+          ? await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, stateField.id) })
+          : [];
+        return new Map(options.map((o) => [o.label, o.id]));
+      };
+      issueStates = await stateOptions(issuesDb.id);
+      pullStates = await stateOptions(pullsDb.id);
+    } catch (err) {
+      await this.recordRunFailure(workspaceId, repos, err instanceof Error ? err.message : String(err), trigger, 'failed');
+      throw err;
     }
 
-    const { issuesDb, pullsDb } = await this.ensurePack(membership);
-    const stateOptions = async (databaseId: string) => {
-      const stateField = await this.db.query.fields.findFirst({
-        where: and(eq(fieldsTable.databaseId, databaseId), eq(fieldsTable.apiName, 'state')),
-      });
-      const options = stateField
-        ? await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, stateField.id) })
-        : [];
-      return new Map(options.map((o) => [o.label, o.id]));
+    const summary = {
+      issues: 0,
+      pulls: 0,
+      linked: 0,
+      repos,
+      skipped: [] as { repo: string; reason: string }[],
+      /** Ticket #1477: the issues call (or some of its items) failed for these repos while the pull requests were still synced. */
+      issues_failed: [] as { repo: string; reason: string }[],
     };
-    const issueStates = await stateOptions(issuesDb.id);
-    const pullStates = await stateOptions(pullsDb.id);
-    const summary = { issues: 0, pulls: 0, linked: 0, repos, skipped: [] as { repo: string; reason: string }[] };
     // number → record id per repo, for the linking pass
     const issueIds = new Map<string, string>();
 
     for (const repo of repos) {
-     try {
+      const attemptedAt = new Date().toISOString();
+      const run = {
+        prsWritten: 0,
+        prsCreated: 0,
+        prsFailed: 0,
+        issuesWritten: 0,
+        issuesFailed: 0,
+        truncated: false,
+        reason: null as string | null,
+        issuesReason: null as string | null,
+      };
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
-        throw new UnprocessableEntityException(`Invalid repo "${repo}" — use owner/name`);
-      }
-      const issues = await this.fetchAllPages<GithubIssue>(`/repos/${repo}/issues?state=all&per_page=100`, token);
-      for (const issue of issues) {
-        if (issue.pull_request) continue; // the issues endpoint includes PRs
-        const { id } = await this.upsert(membership, issuesDb.id, repo, issue.number, {
-          name: issue.title,
-          state: issueStates.get(issue.state === 'open' ? 'Open' : 'Closed') ?? null,
-          labels: issue.labels.map((l) => l.name).join(', ') || null,
-          assignee_login: issue.assignee?.login ?? null,
-          url: issue.html_url,
-        }, actorId);
-        issueIds.set(`${repo}#${issue.number}`, id);
-        summary.issues++;
-      }
+        run.reason = `Invalid repository name "${clipReason(repo)}" — use owner/name`;
+        summary.skipped.push({ repo, reason: run.reason });
+      } else {
+        // Ticket #1477: two legs, each in its OWN try. One try around both meant a refused issues call (an App without Issues access, or
+        // issues turned off) abandoned the repo before its pull requests were even requested.
+        try {
+          const { items: issues, truncated } = await this.fetchAllPages<GithubIssue>(`/repos/${repo}/issues?state=all&per_page=100`, token);
+          if (truncated) run.truncated = true;
+          for (const issue of issues) {
+            if (issue.pull_request) continue; // the issues endpoint includes PRs
+            try {
+              const { id } = await this.upsert(membership, issuesDb.id, repo, issue.number, {
+                name: issue.title,
+                state: issueStates.get(issue.state === 'open' ? 'Open' : 'Closed') ?? null,
+                labels: issue.labels.map((l) => l.name).join(', ') || null,
+                assignee_login: issue.assignee?.login ?? null,
+                url: issue.html_url,
+              }, actorId);
+              issueIds.set(`${repo}#${issue.number}`, id);
+              summary.issues++;
+              run.issuesWritten++;
+            } catch (err) {
+              run.issuesFailed++;
+              this.logger.warn(`github sync: issue ${repo}#${issue.number} not saved: ${String(err)}`);
+            }
+          }
+          if (run.issuesFailed > 0) run.issuesReason = `${run.issuesFailed} issue${run.issuesFailed === 1 ? '' : 's'} could not be saved.`;
+        } catch (err) {
+          run.issuesReason = describeSyncFailure(err, 'issues');
+        }
+        if (run.issuesReason) summary.issues_failed.push({ repo, reason: run.issuesReason });
 
-      const pulls = await this.fetchAllPages<GithubPull>(`/repos/${repo}/pulls?state=all&per_page=100`, token);
-      const prRelationField = (await this.recordsService.fieldDefs(pullsDb.id)).find((d) => d.type === 'relation');
-      for (const pull of pulls) {
-        const state = pull.merged_at ? 'Merged' : pull.draft ? 'Draft' : pull.state === 'open' ? 'Open' : 'Closed';
-        const { id } = await this.upsert(membership, pullsDb.id, repo, pull.number, {
-          name: pull.title,
-          state: pullStates.get(state) ?? null,
-          branch: pull.head.ref,
-          author_login: pull.user?.login ?? null,
-          url: pull.html_url,
-        }, actorId);
-        summary.pulls++;
+        try {
+          const { items: pulls, truncated } = await this.fetchAllPages<GithubPull>(`/repos/${repo}/pulls?state=all&per_page=100`, token);
+          if (truncated) run.truncated = true;
+          const prRelationField = (await this.recordsService.fieldDefs(pullsDb.id)).find((d) => d.type === 'relation');
+          for (const pull of pulls) {
+            // Per item too: one PR that cannot be saved no longer abandons the rest of the repository.
+            try {
+              const state = pull.merged_at ? 'Merged' : pull.draft ? 'Draft' : pull.state === 'open' ? 'Open' : 'Closed';
+              const { id, created } = await this.upsert(membership, pullsDb.id, repo, pull.number, {
+                name: pull.title,
+                state: pullStates.get(state) ?? null,
+                branch: pull.head.ref,
+                author_login: pull.user?.login ?? null,
+                url: pull.html_url,
+              }, actorId);
+              summary.pulls++;
+              run.prsWritten++;
+              if (created) run.prsCreated++;
 
-        // Auto-link (the "significantly better" part): #N in title or issue-number in branch name.
-        if (!prRelationField) continue;
-        const referenced = new Set<number>();
-        for (const match of pull.title.matchAll(/#(\d+)/g)) referenced.add(Number(match[1]));
-        for (const match of pull.head.ref.matchAll(/(?:^|[/_-])(\d{1,6})(?:[/_-]|$)/g)) referenced.add(Number(match[1]));
-        const targets = [...referenced]
-          .map((n) => issueIds.get(`${repo}#${n}`))
-          .filter((v): v is string => Boolean(v));
-        if (targets.length > 0) {
-          await this.relationsService
-            .addLinks(membership.workspaceId, pullsDb.id, id, prRelationField.id, targets, actorId)
-            .then(() => { summary.linked += targets.length; })
-            .catch(() => undefined);
+              // Auto-link (the "significantly better" part): #N in title or issue-number in branch name.
+              if (!prRelationField) continue;
+              const referenced = new Set<number>();
+              for (const match of pull.title.matchAll(/#(\d+)/g)) referenced.add(Number(match[1]));
+              for (const match of pull.head.ref.matchAll(/(?:^|[/_-])(\d{1,6})(?:[/_-]|$)/g)) referenced.add(Number(match[1]));
+              const targets = [...referenced]
+                .map((n) => issueIds.get(`${repo}#${n}`))
+                .filter((v): v is string => Boolean(v));
+              if (targets.length > 0) {
+                await this.relationsService
+                  .addLinks(workspaceId, pullsDb.id, id, prRelationField.id, targets, actorId)
+                  .then(() => { summary.linked += targets.length; })
+                  .catch(() => undefined);
+              }
+            } catch (err) {
+              run.prsFailed++;
+              this.logger.warn(`github sync: pull request ${repo}#${pull.number} not saved: ${String(err)}`);
+            }
+          }
+          if (run.prsFailed > 0) {
+            run.reason = `${run.prsFailed} pull request${run.prsFailed === 1 ? '' : 's'} could not be saved.`;
+            summary.skipped.push({ repo, reason: run.reason });
+          }
+        } catch (err) {
+          // #193: one inaccessible or misconfigured repo (403 no-access, 404, 410, or a bad name) must NOT abort the whole sync. Skip it,
+          // record why (now in words, not a raw upstream message), and keep going with the rest.
+          run.reason = describeSyncFailure(err, 'pulls');
+          summary.skipped.push({ repo, reason: run.reason });
         }
       }
-     } catch (err) {
-       // #193: one inaccessible or misconfigured repo (403 no-access, 404, 410
-       // issues-disabled, or a bad name) must NOT abort the whole sync. Skip it,
-       // record why, and keep going with the rest.
-       summary.skipped.push({ repo, reason: err instanceof Error ? err.message : String(err) });
-     }
+
+      // The PR leg is what "synced" means: a repo whose pull requests were all written is synced even if its issues call was refused.
+      const prLegClean = run.reason === null;
+      const outcome: RepoSyncRecord['outcome'] = !prLegClean ? (run.prsWritten > 0 ? 'partial' : 'failed') : run.issuesReason ? 'partial' : 'ok';
+      const finishedAt = new Date().toISOString();
+      await this.patchSyncStatus(workspaceId, {
+        [repo]: (prior) => ({
+          ...prior,
+          last_attempt_at: attemptedAt,
+          last_finished_at: finishedAt,
+          last_success_at: prLegClean ? finishedAt : prior.last_success_at,
+          outcome,
+          trigger,
+          prs_written: run.prsWritten,
+          prs_created: run.prsCreated,
+          prs_failed: run.prsFailed,
+          issues_written: run.issuesWritten,
+          issues_failed: run.issuesFailed,
+          truncated: run.truncated,
+          reason: run.reason,
+          issues_reason: run.issuesReason,
+          consecutive_failures: outcome === 'failed' ? (prior.consecutive_failures ?? 0) + 1 : 0,
+        }),
+      });
     }
 
     return summary;

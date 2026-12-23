@@ -67,7 +67,7 @@ export function useTimeOffCalendar(ws: string, year: number, from: Iso, to: Iso)
 
 export const peopleOf = (c: TimeOffCalendar): Person[] =>
   // `carried_over` is absent for a teammate (ticket #1455): only MY entry's is ever read, and mine is always there.
-  c.people.map((p) => ({ id: p.user_id, name: p.name, carriedOver: p.carried_over, holidays: p.holidays ?? [], used: p.used, booked: p.booked }));
+  c.people.map((p) => ({ id: p.user_id, name: p.name, carriedOver: p.carried_over, holidays: p.holidays ?? [], used: p.used, booked: p.booked, daysLeft: p.days_left }));
 
 /** One op to the API; a create answers with the new booking's id (what its Undo removes). */
 async function send(ws: string, op: BookingOp): Promise<string | undefined> {

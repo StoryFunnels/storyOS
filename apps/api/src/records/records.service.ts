@@ -59,7 +59,7 @@ import { isAgencySource } from './agency-source';
 import type { LabelledField } from '@storyos/schemas';
 import type { QueryRecordsInput } from '@storyos/schemas';
 import { readTriggerCondition, TRIGGER_CONDITION_MAX_CHARS } from '../agents/trigger-condition';
-import { compileFilter, cursorCondition, filterReferencedFields, optionRank, sortExpr } from './query-compiler';
+import { builtinIdentifierPrefix, compileFilter, cursorCondition, filterReferencedFields, markBuiltinIdentifier, optionRank, sortExpr } from './query-compiler';
 import type { CompilerContext, SortSpec } from './query-compiler';
 import { keyBetween, keysAfter, keysBetween } from './rank';
 import { withoutStalePending } from './ai-field-state';
@@ -426,7 +426,10 @@ export class RecordsService implements OnModuleInit {
     // along with them instead of costing each path its own lookup.
     const owner = await reader.query.databases.findFirst({ where: eq(databases.id, databaseId), columns: { identifierPrefix: true } });
     identifierPrefixByDefs.set(defs, owner?.identifierPrefix ?? null);
-    return defs;
+    // Ticket #1479 — a prefixed database has ONE identifier to filter on: the built-in one. The legacy text field named `identifier`
+    // (the Linear import wrote ISSUE-n into it; records created in StoryOS never had it) is marked so the filter compiler answers it
+    // from prefix + number, never from the stored text. Synthetic like `multi` above: never persisted.
+    return markBuiltinIdentifier(defs, owner?.identifierPrefix ?? null);
   }
 
   /** Projects storage rows through live fields: api_name keys, dangling options → null. */
@@ -438,6 +441,15 @@ export class RecordsService implements OnModuleInit {
       if (def.type === 'created_at' || def.type === 'updated_at' || def.type === 'created_by')
         continue;
       if (def.type === 'id') continue; // surfaced top-level as `number`, not in values
+      // Ticket #1479 — the legacy `identifier` text field of a prefixed database READS as the built-in identifier, so a grid, an export
+      // and a webhook show the same value the filter matches. The stored text is not consulted (it is empty on every record created in
+      // StoryOS, and may disagree with the number on an imported one).
+      const builtinPrefix = builtinIdentifierPrefix(def);
+      if (builtinPrefix) {
+        const builtin = formatIdentifier(builtinPrefix, row.number);
+        if (builtin) values[def.api_name] = builtin;
+        continue;
+      }
       const raw = stored[def.id];
       if (raw === undefined || raw === null) continue;
       if (def.type === 'select' || def.type === 'workflow') {
