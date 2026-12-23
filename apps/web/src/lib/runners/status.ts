@@ -55,6 +55,11 @@ export function describeHold(r: Pick<RunnerDto, 'chosen_tool' | 'tools'>, hold: 
   const m = hold.resumes_at ? resumeMoment(hold.resumes_at, now, o) : null;
   const at = m?.text ?? null;
   switch (hold.reason) {
+    case 'login_expired': {
+      // Ticket #1520. Not calm grey: nothing runs until the person acts, and no time can be promised.
+      const command = r.tools.find((t) => t.id === r.chosen_tool)?.login?.command;
+      return { tone: 'fail', label: `${toolName(r.chosen_tool, r.tools)} needs you to sign in again on this computer${command ? ` · run ${command}` : ''}` };
+    }
     case 'limit_reached':
       // "reset shortly", never "reset at shortly": a time reads "at 18:40", a passed moment names none.
       return { tone: 'limit', label: `Waiting for your ${limitBrand(r.chosen_tool, r.tools)} limit to reset${m ? (m.past ? ` ${m.text}` : ` at ${m.text}`) : ''}` };
@@ -149,6 +154,15 @@ export function describeRun(w: WakeDto, o: RunViewOpts = {}): RunLine {
         tone: 'limit',
         label: `Waiting for ${o.masked ? 'the' : `your ${limitBrand(s.tool)}`} limit to reset${s.until ? ` at ${clockTime(s.until, o)}` : ''}`,
         sub: base,
+        action: null,
+      };
+    case 'waiting_for_login':
+      // Ticket #1520. Nothing can be promised about when, and the person has to act, so this is not calm grey. The command is for the
+      // person who owns the Runner: a guest (masked) is not shown a command to type on a colleague's computer.
+      return {
+        tone: 'fail',
+        label: o.masked ? 'Waiting for a Runner to be signed in again' : `Waiting for ${s.runner_name ?? 'the Runner'} to be signed in again`,
+        sub: o.masked || !s.fix_command ? 'It starts by itself once the person who owns the Runner signs in.' : `On that computer, run ${s.fix_command}. It starts by itself once you have.`,
         action: null,
       };
     case 'waiting_for_hours': {

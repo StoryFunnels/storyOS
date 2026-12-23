@@ -3,14 +3,14 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import type { RunnerAdapter } from '../adapters/types.js';
 import { resolveAdapter } from '../adapters/index.js';
 import { detectTools } from '../adapters/detect.js';
-import { ClaimLoop, classifyFatal, defaultSleep, describe } from '../claim-loop.js';
+import { ClaimLoop, applyLogin, classifyFatal, defaultSleep, describe } from '../claim-loop.js';
 import type { ClaimLoopOptions, FatalReason } from '../claim-loop.js';
 import type { Io } from '../io.js';
 import { createFileLogger } from '../log.js';
 import type { Logger } from '../log.js';
 import { NetworkError, RunnerApiError, RunnerClient } from '../protocol/client.js';
 import { PROTOCOL_VERSION } from '../protocol/types.js';
-import type { HeartbeatResponse, RunnerReport, ToolReport } from '../protocol/types.js';
+import type { HeartbeatResponse, RunnerReport, ToolLogin, ToolReport } from '../protocol/types.js';
 import { registerSecret } from '../redact.js';
 import { StateStore, clearConfig, ensureDir, readConfig, writePrivateFile } from '../store.js';
 import type { RunnerHome } from '../store.js';
@@ -33,7 +33,7 @@ export interface StartOptions {
   log?: Logger;
   detect?: () => Promise<ToolReport[]>;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  loop?: Pick<ClaimLoopOptions, 'claimWaitSeconds' | 'minPollIntervalMs' | 'backoff' | 'now'>;
+  loop?: Pick<ClaimLoopOptions, 'claimWaitSeconds' | 'minPollIntervalMs' | 'backoff' | 'now' | 'loginProbeStepsMs'>;
   /** Overrides the server's heartbeat interval (tests). */
   heartbeatMs?: number;
 }
@@ -137,18 +137,23 @@ export async function start(opts: StartOptions): Promise<number> {
     }
     if (beat?.runner.status === 'revoked') fail({ kind: 'revoked', message: 'This Runner was removed in StoryOS. Run npx @storyos/runner to pair it again.' });
 
+    // ticket #1520: what the claim loop knows about the tool's login. Every heartbeat carries it, so StoryOS can say "needs renewing" on
+    // the Runner and on the waiting runs, and stops saying it the heartbeat after the login works again.
+    let loginNow: { tool: string; login: ToolLogin } | null = null;
+    let latest = tools;
+    const reportTools = (): ToolReport[] => (loginNow ? applyLogin(latest, loginNow.tool, loginNow.login) : latest);
+
     if (!signal.aborted && beat) {
       const everyMs = opts.heartbeatMs ?? Math.max(5, beat.heartbeat_interval_seconds) * 1000;
       const heartbeats = (async () => {
         let n = 0;
-        let latest = tools;
         while (!signal.aborted) {
           await sleep(everyMs, signal);
           if (signal.aborted) return;
           n += 1;
           if (n % 20 === 0) latest = await (opts.detect ?? detectTools)().catch(() => latest);
           try {
-            const b = await client.heartbeat({ ...report, tools: latest }, { signal });
+            const b = await client.heartbeat({ ...report, tools: reportTools() }, { signal });
             chosenTool = b.runner.chosen_tool;
           } catch (e) {
             if (signal.aborted) return;
@@ -184,6 +189,11 @@ export async function start(opts: StartOptions): Promise<number> {
           concurrency: opts.concurrency ?? 1,
           ...opts.loop,
           ...(opts.sleep ? { sleep: opts.sleep } : {}),
+          onLoginChange: (change) => {
+            loginNow = change.login ? { tool: change.tool, login: change.login } : null;
+            // Say it now, not at the next beat (up to a minute away): the person is looking at the Runner page, or about to.
+            void client.heartbeat({ ...report, tools: reportTools() }, { signal }).catch(() => undefined);
+          },
         });
         const f = await loop.run(signal);
         if (f) fail(f);

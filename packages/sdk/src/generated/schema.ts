@@ -5593,7 +5593,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The wake queue, newest first: which agent was woken about which record, why, and ONE derived run_state per row (needs_approval, running, done, failed, canceled, waiting_for_runner, runner_offline, waiting_for_limit, waiting_for_hours, waiting_for_reserve, waiting_for_budget (the agent used its monthly budget; `until` is the UTC month reset, `budget_metric` says tokens or runs), waiting_for_turn). Filter by ?agent= and ?record=. Each row also carries `can_stop` (true while the run is open and YOU may stop it, ticket #1498, see POST /agent-runs/{run}/stop) and `stopped_by` {id, name} / `stopped_at` (who stopped the run and when, both null for a run nobody stopped; a person who has left reads (deactivated) as the name). Wakes you cannot read are omitted AND not counted; `visibility` says so: 'full' = this is everything the queue holds, 'limited' = some wake (or the whole Agents database) is not yours to read, so an empty list does NOT mean nothing has woken the agent (ticket #1228; a yes/no, never a count). Each row names its agent as `agent` {id, name, avatar}: `avatar` is null or {kind: builtin, key} / {kind: upload, file_id, url}, the same shape as GET /agents/{agent}/personality (ticket #1525). */
+        /** The wake queue, newest first: which agent was woken about which record, why, and ONE derived run_state per row (needs_approval, running, done, failed, canceled, waiting_for_runner, runner_offline, waiting_for_limit, waiting_for_hours, waiting_for_reserve, waiting_for_budget (the agent used its monthly budget; `until` is the UTC month reset, `budget_metric` says tokens or runs), waiting_for_login (the login of the tool on the computer of the Runner needs renewing, ticket #1520: `fix_command` is what to type there, no `until`, the run starts by itself once it is signed in), waiting_for_turn). Filter by ?agent= and ?record=. Each row also carries `can_stop` (true while the run is open and YOU may stop it, ticket #1498, see POST /agent-runs/{run}/stop) and `stopped_by` {id, name} / `stopped_at` (who stopped the run and when, both null for a run nobody stopped; a person who has left reads (deactivated) as the name). Wakes you cannot read are omitted AND not counted; `visibility` says so: 'full' = this is everything the queue holds, 'limited' = some wake (or the whole Agents database) is not yours to read, so an empty list does NOT mean nothing has woken the agent (ticket #1228; a yes/no, never a count). Each row names its agent as `agent` {id, name, avatar}: `avatar` is null or {kind: builtin, key} / {kind: upload, file_id, url}, the same shape as GET /agents/{agent}/personality (ticket #1525). */
         get: operations["AgentWakesController_list"];
         put?: never;
         post?: never;
@@ -9667,6 +9667,13 @@ export interface components {
                 installed: boolean;
                 version?: string;
                 logged_in?: boolean;
+                login?: {
+                    /** @enum {string} */
+                    state: "needs_renewal";
+                    command: string;
+                    /** Format: date-time */
+                    since?: string;
+                };
                 capabilities?: {
                     [key: string]: unknown;
                 };
@@ -9682,6 +9689,13 @@ export interface components {
                 installed: boolean;
                 version?: string;
                 logged_in?: boolean;
+                login?: {
+                    /** @enum {string} */
+                    state: "needs_renewal";
+                    command: string;
+                    /** Format: date-time */
+                    since?: string;
+                };
                 capabilities?: {
                     [key: string]: unknown;
                 };
@@ -9710,6 +9724,8 @@ export interface components {
             session_id?: string;
             summary?: string;
             error?: string;
+            /** @enum {string} */
+            reason?: "login_expired";
             /** Format: date-time */
             limit_reached_until?: string;
             tool_version?: string;

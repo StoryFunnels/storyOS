@@ -3,7 +3,7 @@ import { activityEvents } from '../db/schema';
 import type { ChangeSource } from '../db/schema';
 import type { runners } from '../db/schema';
 import { RUNNER_OFFLINE_AFTER_MS, RUNNER_PROTOCOL_MIN } from './runner.constants';
-import { RESERVE_UNMEASURABLE_MESSAGE, holdFor, hoursState, reserveMeasurable } from './runner-sharing';
+import { RESERVE_UNMEASURABLE_MESSAGE, holdFor, hoursState, loginNeedsRenewal, reserveMeasurable } from './runner-sharing';
 
 export type RunnerRow = typeof runners.$inferSelect;
 export type RunnerConnection = 'online' | 'offline' | 'paused' | 'outdated' | 'tool_missing' | 'revoked';
@@ -80,6 +80,8 @@ export function presentRunner(r: RunnerRow, agents: Array<{ id: string; name: st
     working_hours_resumes_at: hours && !hours.open ? hours.resumes_at : null,
     // The ONE answer to "why is it not claiming right now": limit_reached | working_hours | reserve, and when it resumes (null = unknown).
     hold: hold ? { reason: hold.reason, resumes_at: hold.resumes_at } : null,
+    // ticket #1520: the chosen tool's login needs renewing on this computer. `command` is what the person types there. null = it works.
+    needs_login: r.status === 'active' ? loginNeedsRenewal(r) : null,
     // While pending: when the pairing window closes. The app shows the countdown; null once activated.
     pending_expires_at: r.status === 'pending' ? r.pendingExpiresAt : null,
     agents,

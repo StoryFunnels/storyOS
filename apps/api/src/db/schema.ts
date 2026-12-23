@@ -3315,6 +3315,8 @@ export interface RunnerToolInfo {
   installed: boolean;
   version?: string;
   logged_in?: boolean;
+  /** ticket #1520: present while the Runner knows the login is broken (a run got a 401). */
+  login?: { state: 'needs_renewal'; command: string; since?: string };
   capabilities?: Record<string, unknown>;
 }
 

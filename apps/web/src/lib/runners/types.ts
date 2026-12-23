@@ -19,6 +19,8 @@ export interface RunnerTool {
   logged_in?: boolean;
   /** Ticket #1137: true only where the tool reports how much of the person's plan is used. Absent on an API that predates it. */
   reserve_measurable?: boolean;
+  /** Ticket #1520: present while the Runner knows the tool's login is broken (a run got a 401). `command` is what the person types there. */
+  login?: { state: 'needs_renewal'; command: string; since?: string };
 }
 
 export type WorkingDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
@@ -32,7 +34,7 @@ export interface WorkingHours {
   timezone: string;
 }
 
-export type HoldReason = 'limit_reached' | 'working_hours' | 'reserve';
+export type HoldReason = 'login_expired' | 'limit_reached' | 'working_hours' | 'reserve';
 
 /** Why a Runner is not claiming right now (`holdFor` in runner-sharing.ts). `resumes_at` null = nothing can say when. */
 export interface RunnerHold {
@@ -114,6 +116,8 @@ export const RUN_STATE_NAMES = [
   'waiting_for_reserve',
   /** Ticket #1138: the AGENT has used its monthly budget; `until` is the UTC month reset, `budget_metric` says which budget. */
   'waiting_for_budget',
+  /** Ticket #1520: the tool's login on the Runner's computer needs renewing; `fix_command` is what to type there. No `until`: the person signs in. */
+  'waiting_for_login',
 ] as const;
 export type RunStateName = (typeof RUN_STATE_NAMES)[number];
 
@@ -126,6 +130,8 @@ export interface RunState {
   tool?: string;
   /** `waiting_for_budget` only: which budget ran out. Absent from an older API. */
   budget_metric?: 'tokens' | 'runs';
+  /** `waiting_for_login` only. Absent for a guest (the API masks it). */
+  fix_command?: string;
 }
 
 export type WakeReason = 'state_change' | 'assigned' | 'mention' | 'automation' | 'manual' | 'approval_decided' | 'must_comment' | 'retry' | 'catch_up';

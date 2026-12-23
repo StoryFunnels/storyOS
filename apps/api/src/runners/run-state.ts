@@ -1,6 +1,6 @@
 import { offlineSince, runnerConnection } from './runner-present';
 import type { RunnerRow } from './runner-present';
-import { holdsFor } from './runner-sharing';
+import { holdsFor, loginNeedsRenewal } from './runner-sharing';
 import { MASKED_RUNNER_NAME } from './runner-identity';
 import type { WakeStatus } from './wake.constants';
 
@@ -16,6 +16,8 @@ export type RunStateName =
   | 'canceled'
   | 'waiting_for_runner'
   | 'runner_offline'
+  /** ticket #1520: the tool's login on the Runner's computer needs renewing (a 401). Carries `fix_command`; no `until`, the person signs in. */
+  | 'waiting_for_login'
   | 'waiting_for_limit'
   | 'waiting_for_hours'
   | 'waiting_for_reserve'
@@ -32,6 +34,8 @@ export interface RunState {
   until?: string;
   runner_name?: string;
   tool?: string;
+  /** `waiting_for_login` only: what the person types on the Runner's computer. */
+  fix_command?: string;
 }
 
 export interface RunStateInput {
@@ -60,6 +64,7 @@ export { MASKED_RUNNER_NAME };
 export function maskRunState(s: RunState): RunState {
   const out: RunState = { ...s };
   delete out.tool;
+  delete out.fix_command; // a command to type on a colleague's computer is not for a guest
   if (out.runner_name !== undefined) out.runner_name = MASKED_RUNNER_NAME;
   return out;
 }
@@ -80,6 +85,11 @@ export function deriveRunState(i: RunStateInput): RunState {
   if (runnerConnection(r, i.now) === 'offline') {
     const since = offlineSince(r, i.now);
     return { state: 'runner_offline', ...(since ? { since: since.toISOString() } : {}), runner_name: r.name };
+  }
+  // ticket #1520: a broken login beats every dated reason: nothing runs until the person signs in, however long the other waits are.
+  const login = loginNeedsRenewal(r);
+  if (login) {
+    return { state: 'waiting_for_login', ...(login.since ? { since: login.since } : {}), tool: login.tool, fix_command: login.command, runner_name: r.name };
   }
   // The Runner's pause is the live source (ADR-0021 §11). A wake also holds its OWN time (`not_before`, set when the tool hit its
   // limit): if that is later than the Runner's pause (the pause was cleared, or a shorter limit from another run did not extend it)
