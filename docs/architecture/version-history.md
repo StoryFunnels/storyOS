@@ -501,6 +501,12 @@ history, structural undelete, and the pruning job are **additive**.
   #1 allows **one migration in flight** — these must land sequentially through
   the merge queue, not in parallel.
 
+## Status history is not part of this
+
+Ticket #1511 keeps every change of a **status** field for the life of the record in its own table, on every
+plan, outside the retention windows above: [status-history.md](status-history.md). It is not a version, not
+a field change and not an activity event, and neither purge touches it.
+
 ## References
 
 - Initiative: **#321** (research) → this ADR **#362** → build **#363** (C2) /

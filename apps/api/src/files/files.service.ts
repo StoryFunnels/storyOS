@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Readable as NodeReadable, type Readable } from 'node:stream';
 import {
   ForbiddenException,
   GoneException,
@@ -20,10 +21,28 @@ import { toWebHeaders } from '../auth/auth.guard';
 import { TokensService } from '../tokens/tokens.service';
 import { mintDownloadUrl, verifyDownloadSignature } from './signed-download';
 import { SAFE_IMAGE_MIMES, sniffImageMime } from './image-sniff';
+import { bytesMatchStoredMime, classifyFile, describeRefused, publicFilename, serveModeOf, SNIFF_BYTES, withExtensionOf, type ClassifiedFile, type ServeMode } from './file-types';
+import { env } from '../config/env';
 
 /** 10 MB — editor images, not bulk file storage. Exported (ticket #1478): the Linear image copy caps its download at the same figure. */
 export const EDITOR_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 const MAX_BYTES = EDITOR_IMAGE_MAX_BYTES;
+
+/** Ticket #1514 - the most any single imported file may be, whatever `IMPORTED_FILE_MAX_BYTES` says. */
+export const IMPORTED_FILE_HARD_CEILING_BYTES = 1024 * 1024 * 1024;
+/** A configured limit, kept between 1 MiB and the hard ceiling. */
+export const clampImportedFileLimit = (n: number): number => Math.min(IMPORTED_FILE_HARD_CEILING_BYTES, Math.max(1024 * 1024, n));
+export const importedFileMaxBytes = (): number => clampImportedFileLimit(env().IMPORTED_FILE_MAX_BYTES);
+
+/** Thrown inside the byte counter when a stream is longer than its limit; never leaves `storeImportedFile`. */
+class FileTooLargeError extends Error {}
+class FileIdleError extends Error {}
+
+export type StoredImportedFile =
+  | { ok: true; id: string; url: string; mime: string; kind: ClassifiedFile['kind']; size: number }
+  | { ok: false; reason: 'too_large'; limit: number }
+  | { ok: false; reason: 'type_not_allowed'; detected: string }
+  | { ok: false; reason: 'store_failed' };
 
 /** Workspace-scoped uploads for rich-text editors (MN-097). Stored via the same
  * storage driver as attachments.
@@ -69,6 +88,89 @@ export class FilesService {
   }
 
   /**
+   * Ticket #1514 - store a file an IMPORTER fetched from another service, from a STREAM. The ONE place the importers' copies are written
+   * (the Linear import and its repair today; see files/remote-file-fetch.ts for the fetch half). Not an upload route: nobody calls it with a
+   * request body, so the editor's rules (images only, 10 MB) stay what they were.
+   *
+   *  - NEVER IN MEMORY. The stream is read in chunks; the first `SNIFF_BYTES` are held to decide the type, then everything goes on to the
+   *    storage driver's `putStream`. Memory use is the chunk size (and a few KB), whatever the file's.
+   *  - THE LIMIT IS ENFORCED WHILE READING. A byte counter fails the stream the moment the total passes `maxBytes`; what was written is
+   *    removed. (A `Content-Length` the other side announced is not trusted for this; it only allows an early refusal upstream.)
+   *  - THE BYTES DECIDE THE TYPE (`classifyFile`): a type not on the allow-list is refused BEFORE anything is written, and named for the report.
+   *  - A STALLED SOURCE is abandoned after `idleTimeoutMs` without a byte, and a trickle after `totalTimeoutMs` in all.
+   *  - ALL OR NOTHING. A failure at any point leaves no object in storage and no row.
+   */
+  async storeImportedFile(
+    workspaceId: string,
+    input: { filename: string; body: ReadableStream<Uint8Array> | null; maxBytes?: number; idleTimeoutMs?: number; totalTimeoutMs?: number },
+    actorId: string,
+  ): Promise<StoredImportedFile> {
+    const limit = Math.min(input.maxBytes ?? importedFileMaxBytes(), IMPORTED_FILE_HARD_CEILING_BYTES);
+    const requestedName = input.filename.slice(0, 255);
+    const idleMs = input.idleTimeoutMs ?? 60_000;
+    const deadline = Date.now() + (input.totalTimeoutMs ?? 15 * 60_000);
+    const source: AsyncIterator<Uint8Array> | null = input.body ? (input.body as unknown as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]() : null;
+    const cancel = () => { if (input.body) void input.body.cancel().catch(() => undefined); };
+
+    // 1. The head: enough bytes to say what the file is. Everything read is kept and put back in front of the rest.
+    const held: Buffer[] = [];
+    let heldBytes = 0;
+    let ended = source === null;
+    try {
+      while (!ended && heldBytes < SNIFF_BYTES) {
+        const next = await readWithin(source!, idleMs);
+        if (next.done) { ended = true; break; }
+        const chunk = Buffer.from(next.value);
+        held.push(chunk);
+        heldBytes += chunk.length;
+        if (heldBytes > limit) { cancel(); return { ok: false, reason: 'too_large', limit }; }
+      }
+    } catch {
+      cancel();
+      return { ok: false, reason: 'store_failed' };
+    }
+    const head = Buffer.concat(held);
+    const type = classifyFile(head.subarray(0, SNIFF_BYTES), requestedName);
+    if (!type) { cancel(); return { ok: false, reason: 'type_not_allowed', detected: describeRefused(head) }; }
+
+    const filename = withExtensionOf(requestedName, type.mime).slice(0, 255);
+
+    // 2. Everything onward, counted as it is read: the stream fails the moment the total passes the limit or the source goes quiet.
+    let total = 0;
+    const rest = NodeReadable.from((async function* () {
+      for (const h of held) { total += h.length; yield h; }
+      while (!ended) {
+        if (Date.now() > deadline) throw new FileIdleError('too slow');
+        const next = await readWithin(source!, idleMs);
+        if (next.done) return;
+        const chunk = Buffer.from(next.value);
+        total += chunk.length;
+        if (total > limit) throw new FileTooLargeError();
+        yield chunk;
+      }
+    })());
+    const key = `editor/${workspaceId}/${randomUUID()}`;
+    try {
+      await getStorage().putStream(key, rest, type.mime);
+    } catch (error) {
+      cancel();
+      await getStorage().delete(key).catch(() => undefined);
+      if (error instanceof FileTooLargeError) return { ok: false, reason: 'too_large', limit };
+      return { ok: false, reason: 'store_failed' };
+    }
+    try {
+      const [row] = await this.db
+        .insert(workspaceFiles)
+        .values({ workspaceId, filename, mime: type.mime, size: total, storageKey: key, uploadedBy: actorId })
+        .returning();
+      return { ok: true, id: row!.id, url: `/api/v1/files/${row!.id}`, mime: type.mime, kind: type.kind, size: total };
+    } catch {
+      await getStorage().delete(key).catch(() => undefined);
+      return { ok: false, reason: 'store_failed' };
+    }
+  }
+
+  /**
    * Identity of the caller, if any — session cookie or PAT bearer, mirroring the
    * subset of AuthGuard's resolution that a conditionally-public route needs.
    * Not a second auth mechanism: same TokensService.resolve / auth.api.getSession
@@ -109,7 +211,7 @@ export class FilesService {
 
   /** INLINE capability-URL serve — `GET /files/:id`. Public unless the owning
    * workspace has private-attachments mode on. */
-  async serveInline(id: string, request: FastifyRequest) {
+  async serveInline(id: string, request: FastifyRequest, rangeHeader?: string) {
     const row = await this.getRow(id);
     if (!row) throw new NotFoundException('File not found');
     if (row.revokedAt) throw new ForbiddenException('This file link has been revoked');
@@ -130,15 +232,35 @@ export class FilesService {
       if (!member) throw new NotFoundException('File not found');
     }
 
+    const { mode, mime } = await this.effectiveServe(row);
+    const range = mode === 'media' ? parseRange(rangeHeader, row.size) : undefined;
+    if (range === 'unsatisfiable') return { kind: 'unsatisfiable' as const, size: row.size };
     return {
-      stream: await getStorage().getStream(row.storageKey),
-      mime: row.mime,
+      kind: 'file' as const,
+      stream: await getStorage().getStream(row.storageKey, range),
+      mime,
+      mode,
+      filename: publicFilename(row.filename),
+      size: row.size,
+      range,
       /** Capability URLs (private mode off) stay cached-immutable — they're
        * content-addressed by an unguessable id and never change. Anything behind
        * private-attachments mode is access-checked per request and must not be
        * cached by a shared/proxy cache that could hand it to the wrong caller. */
       cacheable: !privateMode,
     };
+  }
+
+  /**
+   * Ticket #1514 - how a stored file is served NOW. The stored type says (`serveModeOf`), but a video or a PDF is replayed inline with its own
+   * type only if its first bytes still say it IS that: a stored `video/mp4` over HTML bytes is served as an opaque download, never as a page.
+   * The same rule covers a row written by something other than the importer's copy.
+   */
+  private async effectiveServe(row: { storageKey: string; mime: string }): Promise<{ mode: ServeMode; mime: string }> {
+    const mode = serveModeOf(row.mime);
+    if (mode !== 'media' && mode !== 'pdf') return { mode, mime: row.mime };
+    const head = await readHead(await getStorage().getStream(row.storageKey, { start: 0, end: SNIFF_BYTES - 1 }), SNIFF_BYTES);
+    return bytesMatchStoredMime(head, row.mime) ? { mode, mime: row.mime } : { mode: 'attachment', mime: 'application/octet-stream' };
   }
 
   /** Mint a signed, expiring download URL. Called only from an authenticated,
@@ -172,10 +294,11 @@ export class FilesService {
     const row = await this.getRow(id);
     if (!row) throw new NotFoundException('File not found');
     if (row.revokedAt) throw new ForbiddenException('This file has been revoked');
+    const { mime } = await this.effectiveServe(row);
     return {
       stream: await getStorage().getStream(row.storageKey),
-      mime: row.mime,
-      filename: row.filename || 'download',
+      mime,
+      filename: publicFilename(row.filename || 'download'),
     };
   }
 
@@ -188,4 +311,54 @@ export class FilesService {
     await this.db.update(workspaceFiles).set({ revokedAt: new Date() }).where(eq(workspaceFiles.id, id));
     return { revoked: true };
   }
+}
+
+/** One read of a body, abandoned (and the body cancelled by the caller) if nothing arrives within `ms`. */
+async function readWithin(it: AsyncIterator<Uint8Array>, ms: number): Promise<IteratorResult<Uint8Array>> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      it.next(),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new FileIdleError('no data')), ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The first `n` bytes of a stream (it is then discarded). */
+async function readHead(stream: Readable, n: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let got = 0;
+  try {
+    for await (const chunk of stream) {
+      const b = Buffer.from(chunk as Uint8Array);
+      chunks.push(b);
+      got += b.length;
+      if (got >= n) break;
+    }
+  } finally {
+    stream.destroy();
+  }
+  return Buffer.concat(chunks).subarray(0, n);
+}
+
+/** One `Range: bytes=` header as inclusive offsets; undefined when absent or not a single range (served whole); 'unsatisfiable' when it lies past the end. */
+export function parseRange(header: string | undefined, size: number): { start: number; end: number } | 'unsatisfiable' | undefined {
+  const m = header ? /^bytes=(\d*)-(\d*)$/.exec(header.trim()) : null;
+  if (!m || (m[1] === '' && m[2] === '')) return undefined;
+  if (size <= 0) return undefined;
+  let start: number;
+  let end: number;
+  if (m[1] === '') {
+    const suffix = Number(m[2]);
+    if (suffix === 0) return 'unsatisfiable';
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (start >= size || start > end) return 'unsatisfiable';
+  return { start, end };
 }

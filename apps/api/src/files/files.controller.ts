@@ -19,20 +19,36 @@ import { MinRole, WorkspaceAccessGuard } from '../workspaces/workspace-access.gu
 import type { WorkspaceRequest } from '../workspaces/workspace-access.guard';
 import { AccessService } from '../access/access.service';
 import { FilesService } from './files.service';
-import { isSafeImageMime } from './image-sniff';
+import { serveModeOf, type ServeMode } from './file-types';
 
 /**
- * #1031 — headers every file response carries. The app and the API share one origin, so anything a browser would EXECUTE
- * from here runs as the viewer: nosniff stops type-guessing, the CSP sandbox stops script even if a type slips through,
- * and a stored type outside the raster allowlist (an SVG uploaded before the allowlist existed) is never replayed: it is
- * served as an opaque attachment.
+ * #1031 / #1514 — headers every file response carries. The app and the API share one origin, so anything a browser would EXECUTE from
+ * here runs as the viewer: nosniff stops type-guessing, and the type a response goes out as is decided by `mode` (file-types.ts
+ * `serveModeOf`, then re-checked against the stored bytes in FilesService.effectiveServe), never by the name or by what was declared:
+ *  - image / media / pdf : the stored type, inline (a picture, a playable video, a PDF a browser opens itself). Pictures carry the sandbox CSP.
+ *    A video and a PDF cannot: Chrome will not play a video, or open a PDF, opened on its own under it (tried, ticket #1514). They are only
+ *    ever served when their bytes still are that type (FilesService.effectiveServe), so what goes out without the CSP is never markup.
+ *  - attachment : an opaque `application/octet-stream` download, with the sandbox CSP. HTML, SVG, XML and script are never in any other mode:
+ *    they are not on the allow-list, so they are neither stored by a copy nor replayed here (an SVG stored before ticket #1031 lands here too).
  */
-function applyFileHeaders(reply: FastifyReply, storedMime: string, filename?: string): void {
-  const safe = isSafeImageMime(storedMime);
-  reply.header('content-type', safe ? storedMime : 'application/octet-stream');
+function contentDisposition(kind: 'inline' | 'attachment', filename: string): string {
+  const ascii = filename.replace(/[^\x20-\x7e]|["\\;]/g, '_').slice(0, 120) || 'download';
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+}
+
+function applyFileHeaders(reply: FastifyReply, mode: ServeMode, storedMime: string, filename?: string): void {
   reply.header('x-content-type-options', 'nosniff');
-  reply.header('content-security-policy', "default-src 'none'; sandbox");
-  if (!safe) reply.header('content-disposition', `attachment; filename="${encodeURIComponent(filename ?? 'download')}"`);
+  if (mode === 'attachment') {
+    reply.header('content-type', 'application/octet-stream');
+    reply.header('content-security-policy', "default-src 'none'; sandbox");
+    reply.header('content-disposition', contentDisposition('attachment', filename ?? 'download'));
+    return;
+  }
+  reply.header('content-type', storedMime);
+  // No CSP on a video or a PDF: a sandboxing policy stops a browser from playing a video or opening a PDF that is opened on its own (checked in
+  // Chrome, ticket #1514). Neither is a document a browser runs script from; the type is the bytes' own (re-checked on every read) and nosniff is set.
+  if (mode === 'image') reply.header('content-security-policy', "default-src 'none'; sandbox");
+  if (mode !== 'image') reply.header('content-disposition', contentDisposition('inline', filename ?? 'download'));
 }
 
 /** Upload endpoint — workspace-scoped + auth'd (MN-097). */
@@ -126,12 +142,22 @@ export class PublicFilesController {
   @Get(':id')
   @ApiOperation({ summary: 'Serve an uploaded editor image by id (capability URL, or access-checked under private-attachments mode)' })
   async serve(@Param('id') id: string, @Req() req: FastifyRequest, @Res() reply: FastifyReply) {
-    const { stream, mime, cacheable } = await this.files.serveInline(id, req);
-    applyFileHeaders(reply, mime);
-    reply.header(
-      'cache-control',
-      cacheable ? 'public, max-age=31536000, immutable' : 'private, no-store',
-    );
+    const served = await this.files.serveInline(id, req, typeof req.headers.range === 'string' ? req.headers.range : undefined);
+    if (served.kind === 'unsatisfiable') {
+      return reply.status(416).header('content-range', `bytes */${served.size}`).send();
+    }
+    const { stream, mime, mode, filename, size, range, cacheable } = served;
+    applyFileHeaders(reply, mode, mime, filename);
+    reply.header('cache-control', cacheable ? 'public, max-age=31536000, immutable' : 'private, no-store');
+    if (mode === 'media') {
+      // A video is played from the middle and seeked: say so, and answer the part asked for.
+      reply.header('accept-ranges', 'bytes');
+      if (range) {
+        reply.status(206).header('content-range', `bytes ${range.start}-${range.end}/${size}`).header('content-length', range.end - range.start + 1);
+      } else {
+        reply.header('content-length', size);
+      }
+    }
     return reply.send(stream);
   }
 }
@@ -154,8 +180,9 @@ export class FileDownloadController {
     @Res() reply: FastifyReply,
   ) {
     const { stream, mime, filename } = await this.files.streamForDownload(id, expires, sig);
-    applyFileHeaders(reply, mime);
-    reply.header('content-disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+    // A download is always an attachment. A type a browser would replay inline keeps its own type (so the file manager knows it); the rest is opaque.
+    applyFileHeaders(reply, serveModeOf(mime) === 'attachment' ? 'attachment' : 'image', mime, filename);
+    reply.header('content-disposition', contentDisposition('attachment', filename));
     // Short-TTL signed URL: never cache-immutable. no-store, not just no-cache —
     // this response is meaningfully different per signature/expiry pair and must
     // not be replayed from a shared cache after the file is revoked.

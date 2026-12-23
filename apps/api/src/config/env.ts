@@ -281,6 +281,13 @@ export const envSchema = z.object({
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   ATTACHMENTS_DIR: z.string().default('./data/attachments'),
   ATTACHMENT_MAX_BYTES: z.coerce.number().int().positive().default(20 * 1024 * 1024),
+  /**
+   * Ticket #1514 - the largest FILE an importer copies into StoryOS (a screen recording, a PDF, a large picture), in bytes. Read as a stream, so
+   * the figure costs disk, not memory. A GUESS made without the real sizes of the files it was chosen for (the largest are only known to be
+   * over 10 MB); raise it with this variable. Whatever is set, it is clamped to `IMPORTED_FILE_HARD_CEILING_BYTES` (1 GiB, files.service.ts):
+   * a typo cannot turn the copy into a way to fill the disk.
+   */
+  IMPORTED_FILE_MAX_BYTES: z.coerce.number().int().positive().default(250 * 1024 * 1024),
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default('us-east-1'),
   S3_BUCKET: z.string().default('storyos-attachments'),

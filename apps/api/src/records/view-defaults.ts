@@ -1,4 +1,5 @@
-import { activeFilter, firstStateOptionId, type FieldDef, type FilterCondition, type FilterNode } from '@storyos/schemas';
+import { activeFilter, type FieldDef, type FilterCondition, type FilterNode } from '@storyos/schemas';
+import { isStateField } from '../status-history/state-field';
 
 /**
  * ticket #1333 — the values a view's filter REQUIRES of a new record, so a record made with "New" on a filtered view lands inside
@@ -51,9 +52,8 @@ function optionsOf(def: FieldDef): string[] {
   return def.option_order ?? def.option_ids ?? [];
 }
 
-function isStateDef(def: FieldDef): boolean {
-  return firstStateOptionId(def.type, def.option_order, def.option_categories) !== undefined;
-}
+// Ticket #1511: the one "is this a state" lives beside the status history that also depends on it.
+const isStateDef = isStateField;
 
 function asList(value: unknown): unknown[] | null {
   if (Array.isArray(value)) return value;
