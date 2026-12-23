@@ -5063,6 +5063,34 @@ describe('#750 — count_records_grouped', () => {
     });
     expect((posted[0]!.body as { group_by_granularity: string }).group_by_granularity).toBe('month');
   });
+
+  it('ticket #1484: the tool text says created_at/updated_at group, and that groups carry label/category/name next to the raw key', () => {
+    const descriptions = new Map<string, string>();
+    const notes = registerTools(
+      { registerTool: (n: string, c: { description?: string }) => descriptions.set(n, c.description ?? '') } as never,
+      { client: {} as never, baseUrl: 'x', token: 't' } as Ctx,
+      { scope: 'admin', allowRunButton: true },
+    );
+    // the listed description may be a short lead; the full text is its get_started note
+    const full = notes.get('count_records_grouped') ?? descriptions.get('count_records_grouped')!;
+    expect(full).toContain('created_at / updated_at');
+    expect(full).toContain('`label`');
+    expect(full).toContain('`category`');
+    expect(full).toContain('`name`');
+    expect(full).toContain('raw ids and stay so');
+    expect(full).not.toContain('(an option id, not its label)');
+  });
+
+  it('ticket #1484: a created_at grouping is sent as it is, with its granularity', async () => {
+    const { handlers, posted } = harness();
+    await call(handlers.get('count_records_grouped')!, {
+      workspace: 'JCM Agency',
+      database: 'issues',
+      group_by: 'created_at',
+      group_by_granularity: 'week',
+    });
+    expect(posted[0]!.body).toMatchObject({ group_by: 'created_at', group_by_granularity: 'week' });
+  });
 });
 
 describe('describe_database advertises an `ops` array per field, including workflow (#558)', () => {

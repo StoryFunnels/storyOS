@@ -1643,12 +1643,14 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'dashboard column count, rather than calling count_records once per value or grouping query_records ' +
         'results yourself (query_records is paginated, so a client-side group-by undercounts every value that ' +
         "didn't fit on the page it saw). group_by can be: select, workflow, multi_select, checkbox, a " +
-        'single-person user field, a date field (with group_by_granularity), a number field with configured ' +
+        'single-person user field, a date field or the created_at / updated_at timestamps (both with group_by_granularity, buckets in UTC, weeks start Monday), a number field with configured ' +
         'bins, the single side of a one-to-many relation, text, or lookup. TWO THINGS THAT DIFFER FROM A ' +
         'BOARD COLUMN: a multi_select counts a record in EVERY one of its options, so the group counts can ' +
         'add up to MORE than the number of records (a record with no option is in the `null` group); and a ' +
         'checkbox has keys "true" and "false", with a record that never had it set in `null`. Group keys are ' +
-        'raw (an option id, not its label). Same filter AST and label resolution as count_records/query_records.',
+        'raw ids and stay so, and each group ALSO carries what the id stands for: `label` (plus `category` for ' +
+        'a state) for an option, `name` for a person or a linked record (a guest gets no person names, and a ' +
+        'deleted option or removed user has none). Same filter AST and label resolution as count_records/query_records.',
       inputSchema: {
         workspace: z.string(),
         database: z.string().describe('Database name, api slug, or id.'),
@@ -1656,7 +1658,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         group_by_granularity: z
           .enum(['week', 'month', 'quarter', 'year'])
           .optional()
-          .describe('Required when group_by is a date field; ignored otherwise. Each group\'s key is that bucket\'s start date.'),
+          .describe('Required when group_by is a date field or created_at/updated_at; ignored otherwise. Each group\'s key is that bucket\'s start date.'),
         op: z
           .enum(['count', 'sum', 'avg', 'min', 'max'])
           .optional()

@@ -5665,11 +5665,11 @@ export class RecordsService implements OnModuleInit {
    *
    * Group keys are the RAW stored value (an option id, a user id, a linked
    * record id, a bin index as a string, or a bucket's start date as
-   * `YYYY-MM-DD` for a date field) — never a resolved display label, mirroring
-   * every other place this API returns an id for the caller to resolve
-   * against field metadata it already has. The one exception is a number
-   * field's bins, which come with a human `label` in the field's own config
-   * at no extra query cost, so that's returned alongside the key.
+   * `YYYY-MM-DD` for a date field) and they stay that. Since ticket #1484 a
+   * group also carries what the key stands for, ADDED next to it: `label`
+   * (+ `category`) for an option, `name` for a person or a linked record, and
+   * a number field's bin `label` (see `groupNames`). `created_at` and
+   * `updated_at` group like a date field, in UTC, and need the granularity.
    */
   async groupedAggregate(
     databaseId: string,
@@ -5687,7 +5687,7 @@ export class RecordsService implements OnModuleInit {
     op: string;
     field: string | null;
     group_by: string;
-    groups: Array<{ key: string | null; label?: string; value: number | null }>;
+    groups: Array<{ key: string | null; label?: string; category?: string; name?: string; value: number | null }>;
     filtered: boolean;
     exact: true;
   }> {
@@ -5713,6 +5713,11 @@ export class RecordsService implements OnModuleInit {
     } else if (groupDef.type === 'date') {
       if (!input.group_by_granularity) {
         throw new UnprocessableEntityException(`grouping by a date field ("${input.group_by}") needs group_by_granularity`);
+      }
+    } else if (groupDef.type === 'created_at' || groupDef.type === 'updated_at') {
+      // ticket #1484 — the two system timestamps bucket like a date field and ask for the same granularity.
+      if (!input.group_by_granularity) {
+        throw new UnprocessableEntityException(`grouping by "${input.group_by}" needs group_by_granularity`);
       }
     } else if (groupDef.type === 'user') {
       if (groupDef.config?.['multi'] === true) {
@@ -5783,6 +5788,12 @@ export class RecordsService implements OnModuleInit {
       const raw = sql`(${records.values}->>${groupDef.id})`;
       const asDate = sql`NULLIF(substring(${raw} from 1 for 10), '')::date`;
       keyExpr = sql`(date_trunc(${input.group_by_granularity}, ${asDate}))::date`;
+    } else if (groupDef.type === 'created_at' || groupDef.type === 'updated_at') {
+      // ticket #1484 — a timestamptz column, bucketed in UTC whatever the session time zone is: `AT TIME ZONE 'UTC'` turns it into a
+      // plain timestamp first, so date_trunc('week') starts on the ISO Monday (00:00 UTC) and 'month' on the 1st, the same buckets the
+      // date-field branch above gives a stored date.
+      const column = groupDef.type === 'created_at' ? records.createdAt : records.updatedAt;
+      keyExpr = sql`(date_trunc(${input.group_by_granularity}, ${column} AT TIME ZONE 'UTC'))::date`;
     } else if (groupDef.type === 'number') {
       const source = sql`(${records.values}->>${groupDef.id})`;
       const numeric = sql`NULLIF(${source}, '')::numeric`;
@@ -5857,6 +5868,7 @@ export class RecordsService implements OnModuleInit {
         .groupBy(sql`"key"`)) as Array<{ key: string | null; value: string | number | null }>;
     }
 
+    const names = await this.groupNames(groupDef, rows.map((r) => r.key), databaseId, membership);
     return {
       op: input.op,
       field: input.op === 'count' ? null : (input.field ?? null),
@@ -5869,12 +5881,65 @@ export class RecordsService implements OnModuleInit {
         return {
           key: r.key,
           ...(label != null ? { label } : {}),
+          // ticket #1484 — what the key stands for, ADDED next to it (the key is still the raw id).
+          ...(r.key != null ? names.get(r.key) : {}),
           value: r.value == null ? null : Number(r.value),
         };
       }),
       filtered: Boolean(input.filter || input.q),
       exact: true,
     };
+  }
+
+  /**
+   * ticket #1484 — what each group KEY of a grouped aggregate stands for, so a caller need not match an option id against
+   * `describe_database` or a user id against `list_members` itself. Additive: the key stays the raw id and these ride next to it.
+   *  - select / workflow / multi_select: `label`, and `category` when the option has one (a state's kind).
+   *  - single user: `name` (the member's display name), for a caller who may list members. A guest, which includes a token bound to
+   *    specific spaces or databases, cannot (`GET /members` is member-only), so it gets the id alone; the name is not a way round that.
+   *  - relation: `name` (the linked record's title), narrowed like every other title this caller reads (#884). A target that is not a
+   *    live record of the relation's far database gets no name.
+   * A key with nothing to resolve (a deleted option, a removed user) simply has no extra field: never a made-up one.
+   */
+  private async groupNames(
+    groupDef: FieldDef,
+    keys: Array<string | null>,
+    databaseId: string,
+    membership: Membership | undefined,
+  ): Promise<Map<string, { label?: string; category?: string; name?: string }>> {
+    const out = new Map<string, { label?: string; category?: string; name?: string }>();
+    const ids = [...new Set(keys.filter((k): k is string => k !== null))];
+    if (ids.length === 0) return out;
+    const uuids = ids.filter((id) => UUID_RE.test(id));
+    if (groupDef.type === 'select' || groupDef.type === 'workflow' || groupDef.type === 'multi_select') {
+      if (uuids.length === 0) return out;
+      const options = await this.db.query.selectOptions.findMany({
+        where: and(eq(selectOptions.fieldId, groupDef.id), inArray(selectOptions.id, uuids)),
+      });
+      for (const o of options) out.set(o.id, { label: o.label, ...(o.category ? { category: o.category } : {}) });
+    } else if (groupDef.type === 'user') {
+      if (membership?.role === 'guest') return out;
+      const database = await this.db.query.databases.findFirst({ where: eq(databases.id, databaseId), columns: { workspaceId: true } });
+      if (!database) return out;
+      const people = await this.db
+        .select({ id: user.id, name: user.name })
+        .from(memberships)
+        .innerJoin(user, eq(user.id, memberships.userId))
+        .where(and(eq(memberships.workspaceId, database.workspaceId), inArray(memberships.userId, ids)));
+      for (const p of people) out.set(p.id, { name: p.name });
+    } else if (groupDef.type === 'relation') {
+      if (uuids.length === 0) return out;
+      const relation = await this.db.query.relations.findFirst({ where: eq(relations.id, groupDef.config['relation_id'] as string) });
+      if (!relation) return out;
+      const targetDatabaseId = groupDef.config['side'] === 'b' ? relation.databaseAId : relation.databaseBId;
+      const targets = await this.db
+        .select({ id: records.id, title: records.title })
+        .from(records)
+        .where(and(inArray(records.id, uuids), eq(records.databaseId, targetDatabaseId), isNull(records.deletedAt)));
+      await this.narrowTitles(membership, targets);
+      for (const t of targets) out.set(t.id, { name: t.title });
+    }
+    return out;
   }
 
   /**
