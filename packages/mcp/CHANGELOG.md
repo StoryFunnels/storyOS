@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **New tool `import_from_tool`**: move work in from another tool, one `action` at a time (`sources`, `list`,
+  `preview`, `start`, `status`, `report`), for every source through the same tool (Linear today; a source added
+  later needs no new tool). `start` needs the `preview_id` a preview of yours returned and is refused without
+  it. No key or password is accepted or returned, and nobody is invited unless `invite_people` names them.
 - **New tool `coach_agent`** and notes on `get_agent_personality`: `coach_agent` adds or deletes a coaching note (a
   line of up to 500 characters, optionally with the run it came from) that is part of the agent's Personality block
   from its next run. `get_agent_personality` now also returns the notes as `coaching_notes`. A note only shapes how the

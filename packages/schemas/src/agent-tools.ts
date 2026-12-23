@@ -255,6 +255,7 @@ export const MCP_TOOL_NAMES: readonly string[] = [
   'time_off_requests',
   'list_sign_requests',
   'request_signature',
+  'import_from_tool',
 ];
 
 /** The model string is passed to the tool's `--model` flag as one argv element, never through a shell; it is still kept to a safe alphabet. */

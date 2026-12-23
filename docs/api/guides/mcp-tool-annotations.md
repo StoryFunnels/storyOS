@@ -7,7 +7,7 @@ whether it only reads (`readOnlyHint`), whether it can delete or overwrite (`des
 (`idempotentHint`, stated only where it is true) and whether it can reach outside the workspace (`openWorldHint`). Claude and ChatGPT use them to decide what to
 run without asking, and both directories require them.
 
-For the 235 tools a customer connection is offered: 106 only read, 76 may delete or overwrite, 17 can reach outside StoryOS.
+For the 236 tools a customer connection is offered: 106 only read, 76 may delete or overwrite, 18 can reach outside StoryOS.
 
 **How to read the columns**
 
@@ -125,6 +125,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `get_validation_rule_violations` | List records that already break a validation rule | yes | no |  | no |
 | `get_view` | Get view | yes | no |  | no |
 | `get_workspace` | Get workspace | yes | no |  | no |
+| `import_from_tool` | Move from another tool | no | no |  | yes |
 | `import_skill` | Import skill | no | no |  | no |
 | `install_pack` | Install a pack | no | no | yes | no |
 | `link_records` | Link records | no | yes |  | no |

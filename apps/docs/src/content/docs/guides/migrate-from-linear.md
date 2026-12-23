@@ -555,3 +555,7 @@ with `get_linear_ownership`.
 - **Re-running over an older import** adds your Linear statuses as State options in Linear's order and
   keeps the old ones (*To Do*, *In Review* and so on) after them; it never deletes options.
 - Edits to a StoryOS comment after it was written back, and deleting it, are not carried to Linear.
+
+## From your AI
+
+A workspace admin's AI can run the same import through the `import_from_tool` MCP tool (see [MCP tools](/mcp/tools/)): `sources`, then `preview`, then `start` with the `preview_id` the preview returned, then `status` and `report`. Nothing starts without that preview, the key stays on this screen (the AI is given the link to connect Linear and never sees or sends a key), and the import follows the same choices (teams, scope, history) as above.
