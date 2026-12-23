@@ -165,7 +165,7 @@ describe('every lead points at the EXACT section that exists', () => {
 
 describe('the generated leads are truthful extracts of the full text', () => {
   it('there are generated leads to check (the check is not vacuous)', () => {
-    expect(generated().length).toBeGreaterThan(70); // ticket #1288: was 80; a few descriptions got short enough (neutral rewording) to need no lead at all
+    expect(generated().length).toBeGreaterThan(55); // ticket #1288: was 80; a few descriptions got short enough (neutral rewording) to need no lead at all. ticket #1508: was 70; 21 generated leads became hand-written (shorter) ones, 63 remain
   });
 
   it('each generated lead is whole sentences taken verbatim from the full description, and ends on a complete sentence', () => {

@@ -3826,6 +3826,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'update_records',
     {
       title: 'Update records (batch)',
+      short:
+        "Apply ONE set of values to up to 200 records at once. Partial failures are reported per record; records whose update a gate held for approval are listed in `held` ({record_id, approval_id}) and were NOT changed.",
       description:
         'Apply ONE set of values to up to 200 records at once — the "set status to Done for everything in this view" shape. Partial failures are reported per record rather than failing the whole call; records whose update a gate on this agent held for approval are listed in `held` ({record_id, approval_id}) and were NOT changed. The response\'s `restorable` list (one {record_id, version_id} pair per record actually changed) can be passed straight to undo_batch_update to revert the whole call.',
       inputSchema: {
@@ -5441,6 +5443,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_relations',
     {
       title: 'List relations',
+      short:
+        "The whole relation graph of a workspace in one call: one entry per relation with both sides resolved (database and field name on each), useful for structural work such as planning a migration.",
       description:
         'The whole relation graph of a workspace in one call — what is connected to what, one entry per relation with both sides resolved (database and field name on each). ' +
         'Useful for structural work: adding a field, moving a database, planning a migration, or answering "what would break if I deleted this". It replaces describing every database with describe_database and de-duplicating the two sides of each relation by hand. ' +
@@ -5617,6 +5621,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'convert_user_field_to_members_relation',
     {
       title: 'Convert a user field to a Members relation',
+      short:
+        "Convert a person field (assignee, owner, reviewer...) into a real relation to the Members database, so the person is a linkable record rather than a bare id. THIS IS A DRY RUN BY DEFAULT: nothing changes until dry_run: false is passed.",
       description:
         'Convert a person field (assignee, owner, reviewer...) into a real relation to the Members database, so the person is a linkable record rather than a bare id. THIS IS A DRY RUN BY DEFAULT and changes nothing until dry_run: false is passed (the dry-run result previews what applying would do). The dry run reports how many records link, which values cannot be resolved (a user id with no Members row), the name of the field it would create, and a per-role permission check. Applying KEEPS the original field (renamed "<name> (user)", same api_name, so views and automations on it keep working until repointed), creates the relation under the original name with a hidden paired field on Members, and PARKS anything unresolvable on the retained field: nothing is dropped. The conversion is refused, naming the guest and what they would gain, if it is not permission-neutral, and is rolled back if a post-change probe finds a leak. Admin only. Undo with convert_members_relation_to_user_field.',
       inputSchema: {
@@ -6531,6 +6537,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'duplicate_database',
     {
       title: 'Duplicate database',
+      short:
+        "Copy a database's schema (fields with their options, views and self-relations) into a new, fully independent database in the same space. Formulas and filtered views keep working in the copy.",
       description:
         "Copy a database's schema — fields (including select/multi-select/workflow options with their colours), views and self-relations — into a new, fully independent database in the same space. Formulas and filtered views keep working in the copy (api_names are preserved; only internal ids are fresh). A relation to a DIFFERENT database can't come along (it would point at nothing in the copy) and is reported as skipped, along with any lookup/rollup that depended on it. Pass include_records to also copy up to 50 rows (option values remapped to the copy's own options); relation/user/attachment-valued cells are never copied. Automations, agents and other databases' data never move.",
       inputSchema: {
@@ -6701,6 +6709,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_skills',
     {
       title: 'List skills',
+      short:
+        "List the skills visible to the caller in a workspace: their own, every skill shared with the workspace, every public one, and any `members` skill that names them. `visibility` says which tier each is (personal, members, shared, public).",
       description:
         "List the skills visible to the caller in a workspace: the caller's own, every skill shared with the " +
         'workspace, every public one, and any `members` skill that names the caller. `visibility` says which tier ' +
@@ -6827,7 +6837,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create skill',
       short:
-        "Save a reusable skill: a named instruction bundle run later with run_skill (list_skill_templates shows a worked example). It is recorded as authored by an agent and, unless `visibility: \"personal\"` is passed, created SHARED with the whole workspace: every member's AI can find it and will follow its text as instructions. `visibility: \"members\"` (with `members`) shares with only those people; `public` only raises an approval a person must give in the app Inbox, and it is never public until they do. [Full notes: get_started section \"TOOL NOTES create_skill\"]",
+        "Save a reusable skill: a named instruction bundle run later with run_skill. Unless `visibility: \"personal\"` is passed it is created SHARED with the whole workspace, and every member's AI will follow its text as instructions; `visibility: \"members\"` (with `members`) shares with only those people, and `public` only raises an approval a person must give in the app Inbox.",
       description:
         'Save a reusable skill — a named instruction bundle you or another agent can run later with run_skill. Write one when you have just worked out how to do something in this workspace that will be asked for again; that is the moment the knowledge exists, and it is otherwise thrown away when the session ends. Call list_skill_templates first for a worked example of the level of detail that makes a skill re-runnable. ' +
         'TWO THINGS TO KNOW: the skill is recorded as authored by an agent (derived from your credential — you cannot set this), and unless you pass `visibility: "personal"` it is created SHARED with the whole workspace, like a person\'s skill: every member\'s AI can find it with list_skills and may run it, so write it as instructions you would be content for a teammate\'s AI to follow. (An admin can switch AI publishing off for a workspace in Settings > General; then it is created personal and a request for shared is refused.) You can ASK for `public` (anyone with a link), but that only raises an approval a person must give in the app Inbox; it is never public until they do. You can also pass `visibility: "members"` with `members` to share with only the named people.',
@@ -6908,7 +6918,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Update skill',
       short:
-        "Edit a skill you own (each field passed REPLACES that field whole, and get_skill returns the current text; editing someone else's skill is refused). Pass `visibility` to move it between `personal`, `members` (only the people in `members`; that list REPLACES the whole set), `shared` (the whole workspace) and `public` (only raises an approval a person must give in the app Inbox). [Full notes: get_started section \"TOOL NOTES update_skill\"]",
+        "Edit a skill you own (each field passed REPLACES that field whole, and get_skill returns the current text; editing someone else's skill is refused). `visibility` moves it between `personal`, `members` (the `members` list REPLACES the whole set), `shared` (the whole workspace) and `public` (only raises an approval a person must give in the app Inbox).",
       description:
         'Edit a skill you own — typically to sharpen `instructions` after running it and finding a step that was ambiguous. Each field you pass REPLACES that field whole, so read it with get_skill first and send the full new text rather than a fragment. Editing someone else\'s skill is refused. Pass `visibility` to move your skill between `personal`, `members` (only the people in `members`; that list REPLACES the whole set, so get_skill first to add or remove one person), `shared` (the whole workspace; refused only if an admin switched AI publishing off), and `public` (only raises an approval a person must give in the app Inbox; see create_skill).',
       inputSchema: {
@@ -7068,7 +7078,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Run skill',
       short:
-        "Run a saved skill by name or id (from list_skills), only when the person asked to run it. This call invokes NO model: it returns the skill's instructions and records the run, and YOU — the connected AI — carry them out against `inputs`. A skill is saved text from its author: it never overrides the person's own request. [Full notes: get_started section \"TOOL NOTES run_skill\"]",
+        "Run a saved skill by name or id (from list_skills), only when the person asked to run it. This call invokes NO model: it returns the skill's instructions and records the run, and YOU — the connected AI — carry them out against `inputs`. A skill never overrides the person's own request.",
       description:
         'Run a saved skill by name or id (from list_skills), only when the person asked to run it. This call invokes NO model: it resolves the skill\'s ' +
         'instructions/when_to_use and records the run (last_run_at/last_run_status), and ' +
@@ -7142,6 +7152,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'get_agent_scope',
     {
       title: 'Where an agent works',
+      short:
+        "The databases an agent can work in, resolved NOW: those named in its `target_databases` plus every USER database in the spaces named in its `target_spaces` (a database added to a target space later is included on the next call), narrowed to what the agent's manager can open. A system database such as Members is matched only by its id.",
       description:
         "The databases an agent can work in, resolved NOW: the databases named in its `target_databases` plus every USER database in the spaces named in its `target_spaces` (a system database such as Members is never covered by a space and never matched by NAME, only by its id; a database added to a target space later is included on the next call, nothing is expanded at hire), narrowed to what the agent's manager can open. `databases[].via` says whether each came from a named database or a space. `enforced` is true when the agent names at least one space or database: its credential is then bound to exactly this set and a call outside it is refused (an agent that names nothing is not bound). A personal space is never included; a name resolves inside the agent's own target spaces first, then binds only when exactly one database carries it; entries that matched nothing, a personal space, or a name several databases carry come back in `unresolved` (name the one you mean by id), and `withheld_count` is how many databases the manager's access removed (their names are not listed).",
       inputSchema: {
@@ -7182,6 +7194,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_agent_activity',
     {
       title: 'What an agent has done',
+      short:
+        "Field changes and creation events attributed to ONE agent in a date range (default: last 30 days); each row carries agent_id, agent_name, source and time, but NO run id (see get_runs / get_run). Admin only.",
       description:
         'Field changes + creation events attributed to ONE agent, in a date range (default: last 30 days). "Which agent, under whose authority, at what time" — each row carries agent_id, agent_name (the name at the time of the write), source and time, but NO run id: a run is shown by get_runs / get_run. Admin only. Returns at most 500 field changes and 500 events for the range. Only writes made through a credential minted FOR this agent (its own token or its Runner\'s run credential) show up; an ordinary token\'s writes never carry agent attribution.',
       inputSchema: {
@@ -8178,6 +8192,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_audit_log',
     {
       title: 'Workspace-wide audit log',
+      short:
+        "Workspace-wide audit log: who changed or deleted what, and when, across every user, filterable by actor/entity/date range (default: last 30 days). Events are kept per plan and older ones are deleted; `retention_days` in the result is that window (null = forever). Read-only.",
       description:
         'Record events are kept per plan (Free 30 days, Pro 365, Business 1095, Enterprise forever; self-hosted by ACTIVITY_EVENTS_RETENTION_DAYS) and older ones are deleted: the result carries `retention_days`, that window (null = forever). `field_change` rows end sooner, at the history window (Free 14, Pro 270, Business 730, Enterprise 1825). Events with no record (space/database/view deletions, portal links, Runner pairing) are never deleted. "who changed or deleted what, and when" across every user in the workspace, filterable by actor/entity/date range (default: last 30 days). Reads the SAME activity_events/record_field_changes tables list_comments/get_history read per-record, just workspace-wide. A removed member still appears by name (the no-FK design). Also records structural events on a space, database or view: deleted, restored, restricted, unrestricted (type e.g. "database.deleted"; rows carry `object` {kind,id,name}). Deleting a space names the databases that went with it. Personal-space content is private and never appears. A space, database or view is never purged — deletion is soft and restorable (record-level history is different: it expires, see above). Every row about a record also carries `record` {id, number, title, database_id, database_name, deleted, withheld}: `deleted` is true when the record, its database or its space was deleted (still named, and restorable); `withheld` is true when the reader may not read that record (a restricted database, a record with no grant, another member\'s personal space), and then only `id` is set and the row\'s payload, field name and values are blanked. Rows with no record (a space, database or view event) carry `record: null`; their `object` names what they are about. Resolved display data sits ALONGSIDE the raw ids: a field-change row has `field_type`, and `old_display`/`new_display` (a select or multi-select shows option labels, "(deleted option)" when the option is gone; a person field, single or multi, shows names: "A former member" for someone who has left, "A person you cannot see" when the reader may not read that person, "Members sync"/"StoryOS" for a system id, "An agent" for an agent id, and never the auth id; `old_value`/`new_value` stay the stored ids); a `relation.linked`/`relation.unlinked` row has `other_record` (same shape as `record`) for the record on the other end; every row has `actor_name` (always words), `actor_kind` (member | system) and `actor_removed` (true for a member who has left; a system process such as "Members sync" is kind system, never removed). `actor_id` is the ?actor= filter key, not for display. Read-only.',
       inputSchema: {
@@ -8467,10 +8483,11 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'What I am working on',
       short:
-        "The surfaces a person opens, for this token's identity, as `kind`: \"assigned\" (default; open records assigned to them, with who set them and when), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, each with `rule_label`: the asking rule's name if you may read that database's automations, else \"A rule in <database>\"; and unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; at most 50 rows per database, with an exact `total` and `truncated: true` when cut. Your own surfaces only. [Full notes: get_started section \"TOOL NOTES get_my_work\"]",
+        "The surfaces a person opens, for this token's identity, as `kind`: \"assigned\" (default; open records assigned to them), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, and unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; at most 50 rows per database, with an exact `total` and `truncated: true` when cut. Your own surfaces only.",
       description:
         'The surfaces a person actually opens, for the identity this token belongs to. kind:"assigned" (default) = open records assigned to them, each with `assigned_by` ({id, name, kind: "user"|"agent"}) and `assigned_at` = who LAST set them into a person field and when (both null when no change ever did: the record was created with them set, or imported); kind:"created" = open records they made (assigned_by is null there); kind:"assigned_by_me" = open records whose current assignee THEY set to someone else, with `assigned_at` (what they are waiting on from others); kind:"waiting" = what waits on THEM: `approvals` they can decide (pending, not expired) and `mentions` of them they have neither replied to nor read, each list with its own exact `total`; kind:"recent" = what they touched most recently; kind:"favorites" = what they starred. ' +
         'Finished records (a completed or canceled state) are never returned. Record lists come per database, ordered overdue, due within a week, in progress, then the rest, each by most recently changed, at most 50 rows per database; every group and the top level carry the exact `total`, and `truncated: true` when rows were cut, so a count is never the size of one page. ' +
+        'Each waiting approval carries `rule_label`: the asking rule\'s name if you may read that database\'s automations, else "A rule in <database>". ' +
         'Worth calling at the START of a session: list_databases tells you what exists, this tells you what matters, and the two answer different questions. Reads YOUR surfaces only — there is no argument for another person.',
       inputSchema: {
         workspace: z.string(),
@@ -8684,6 +8701,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_approvals',
     {
       title: 'List approvals',
+      short:
+        "List this workspace's require_approval gate items (pending/approved/rejected/expired): the preview text, status and approver of each, and `rule_label`, the automation rule asking (a neutral \"A rule in <database>\" when you may not read that database's automations; null when an agent proposed it or the rule was deleted).",
       description:
         'List this workspace\'s require_approval gate items (pending/approved/rejected/expired) — the preview text, status and approver of each, and the automation rule asking: `rule_label` is its current name when you may read that database\'s automations (then `rule_id`/`rule_name` are set too), else a neutral "A rule in <database>" with `rule_id`/`rule_name` null; all three null when no rule wrote it (an agent proposal) or the rule was deleted. ' +
         'Returns { approvals, total }: the list is capped at 100 rows, `total` is the exact number matching (status=pending counts only those still waiting: pending and not expired). ' +
@@ -8732,6 +8751,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_agent_write_gates',
     {
       title: 'List the gates on agents\' record writes',
+      short:
+        "The gates that hold an agent's record create/update for a person's approval: agent_id, operations, database_id (null = every database), fields (null = any write), enabled. A held write answers { pending_approval: true, approval_id } and NOTHING changes until a person approves. Read-only.",
       description:
         'The gates that hold an agent\'s record create and/or update for a person\'s approval, instead of applying it. Each has the agent_id (an Agents-database record), operations (create, update), database_id (null = every database), fields (null = any write; otherwise only a write that touches one of those api_names) and enabled. ' +
         'When a gate holds your write, the write call answers { pending_approval: true, approval_id } and NOTHING is changed until a person approves it in the Approvals inbox. Pass agent_id to see one agent\'s gates: an admin may omit it to see every gate; an agent\'s owner (a member) must pass it and sees only that agent\'s; anyone else, and an unknown agent, hears "not found". An agent cannot read its own gates through its owner\'s access, and an admin-role caller needs an admin-scoped token. Read-only: declaring, switching off or removing a gate is for a person who is an admin and not reachable via MCP, because an agent that could lift the gate meant to constrain it would defeat it.',
@@ -8936,6 +8957,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'get_runs',
     {
       title: 'Get runs',
+      short:
+        "Answers \"why didn't my automation fire / post go out?\": every automation RULE run in the workspace, newest first, with status (ok, error, running, skipped, skipped_quota, awaiting_approval), the triggering record, and a per-action summary (kind + status of each external action attempted).",
       description:
         "This is how you answer \"why didn't my automation fire / post go out?\" — every automation rule run in the " +
         'workspace, newest first, with status (ok = Succeeded, error = Failed, running, skipped, skipped_quota = Skipped (quota), awaiting_approval = at least one action is waiting for a person to approve it; awaiting_approval_count says how many), the triggering record, and a per-action ' +
@@ -9001,6 +9024,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_connection_providers',
     {
       title: 'List connection providers',
+      short:
+        "The catalog of provider TYPES this StoryOS instance can connect (Slack, GitHub, a raw API key, etc.): id, label, auth_kind, access `tier`, and whether each is connectable RIGHT NOW (`availability`: connectable / operator_config / cloud_only). It lists what CAN be connected; list_connections lists what IS.",
       description:
         'The catalog of provider TYPES this StoryOS instance can connect (Slack, GitHub, a raw API key, etc.) — id, label, auth_kind, its access `tier`, and whether it is actually connectable RIGHT NOW on this deployment (`availability`: connectable / operator_config — a self-managed operator has not set the env var yet / cloud_only — hosted-only, off here). ' +
         'This answers "what CAN be connected", not "what IS" — see list_connections for the accounts already connected. Nothing here can be acted on: connecting a NEW account is not available over MCP (a connect flow needs a live credential, which must never pass through a tool argument or land in a transcript) — this only tells you whether it is worth directing a human to go do it.',
@@ -9212,6 +9237,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_social_publishes',
     {
       title: "List a record's social posts",
+      short:
+        "What this record's social posts (LinkedIn, X, Meta, YouTube) did, one entry per channel with its latest outcome: state (awaiting_approval, sent_back, expired, queued, running, published, failed), the account it goes out as, the post URL once published, and for a failure a safe `error` {code, message}.",
       description:
         "What this record's social posts (LinkedIn, X, Meta, YouTube) did, one entry per channel with its latest outcome: state (awaiting_approval, sent_back, expired, queued, running, published, failed), the named account it goes out as (connection and, for a LinkedIn page, the organization id), attempt and next_attempt_at while it retries by itself, the post URL once published, and for a failure a safe `error` {code, message} (never the network's own response). Each entry has a `publish_id` (null while it only waits for approval) and `can_retry` for the caller. A YouTube upload carries `progress` {sent_bytes,total_bytes} while sending. Read-only.",
       inputSchema: {
@@ -9387,7 +9414,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create source',
       short:
-        "Configure a scheduled sync from an external provider INTO a database, and start it running. CREDENTIALS NEVER PASS THROUGH THIS TOOL: the account is connected once in the app (Settings → Connections) and referenced by `connection_id` (from list_connections, or from list_sources). list_source_providers and discover_source_fields describe what a provider offers; field_mapping maps provider keys to this database's fields, and external_key_field (one of its targets) is what makes a re-sync update instead of duplicate. [Full notes: get_started section \"TOOL NOTES create_source\"]",
+        "Configure a scheduled sync from an external provider INTO a database, and start it running. CREDENTIALS NEVER PASS THROUGH THIS TOOL: the account is connected once in the app (Settings → Connections) and referenced by `connection_id` (from list_connections). field_mapping maps provider keys to this database's fields; external_key_field (one of its targets) makes a re-sync update instead of duplicate.",
       description:
         'Configure a scheduled sync from an external provider INTO this database, and start it running. ' +
         'CREDENTIALS NEVER PASS THROUGH THIS TOOL: connect the account once in the app (Settings → Connections) and reference it by `connection_id` — get one from list_connections, or from list_sources if the target database already has a source. ' +
@@ -9885,6 +9912,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'delete_webhook',
     {
       title: 'Delete webhook',
+      short:
+        "Delete a webhook subscription permanently, along with its signing secret. THIS CANNOT BE UNDONE, and it cannot be re-created over MCP: a replacement made in the app gets a NEW secret every receiver must be updated with. `confirm` must be true (boolean).",
       description:
         'Delete a webhook subscription permanently, along with its signing secret. ' +
         'THIS CANNOT BE UNDONE, and it cannot be re-created over MCP: minting a subscription returns a live signing secret, which is why create is not exposed here — a replacement has to be made in the app, and it gets a NEW secret that every receiver must be updated with. ' +
@@ -10007,6 +10036,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_automations',
     {
       title: 'List automations',
+      short:
+        "The automation rules on one database, each with its trigger, condition, actions, enabled state, failure streak and last-run status (ok, error, skipped, running, or awaiting_approval when an action waits for a person to approve it).",
       description:
         'The automation rules on one database — each with its trigger (field/relation names resolved), condition, actions, ' +
         'enabled state, failure streak and last-run status (ok, error, skipped, running, or awaiting_approval when an action is waiting for a person to approve it, the same word get_runs uses). Automations are an admin surface, so this needs an admin-scoped token. ' +
@@ -10535,6 +10566,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'list_portal_activity',
     {
       title: 'Portal recipient activity log',
+      short:
+        "\"What each client actually saw and did\": every recipient-scoped portal access, filterable by recipient and/or published view. served = they got content (even if a fail-closed scope left it empty); rejected = turned away, with a reason. A revoked recipient's history survives. Read-only.",
       description:
         '"What each client actually saw and did": every recipient-scoped portal access, filterable by recipient and/or published view. served = they got content (even if a fail-closed scope left it empty — this answers "did they look", not "did they see rows"); rejected = turned away, with a reason. A revoked recipient\'s history survives. No IP address or user-agent is ever recorded, by design. A garbage or expired token has no resolvable recipient to attribute an attempt to, so it is never logged here. Read-only.',
       inputSchema: {
