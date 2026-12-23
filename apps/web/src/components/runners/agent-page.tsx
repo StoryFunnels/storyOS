@@ -7,7 +7,6 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AgentAvatar } from '@/components/tyron/agent-avatar';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useMembers } from '@/components/table-view/use-table-data';
 import { apiErrorMessage } from '@/lib/api';
@@ -15,7 +14,7 @@ import { asksBeforeLine, asksBeforePhrases, summaryFor } from '@/lib/runners/age
 import { runnerLineState } from '@/lib/runners/runner-state';
 import type { AgentView } from '@/lib/runners/agents';
 import { useAgentBudget, useAgents, useAgentWakes, useMyUserId, useRunnerMutations, useRunners, useSaveAgentSettings, useWakeSummary } from '@/lib/runners/queries';
-import { canSeeRunnerDetails, canLetAgentThink, canRunAgentNow } from '@/lib/runners/access';
+import { canSeeRunnerDetails, canLetAgentThink, canRunAgentNow, canSetupAgents } from '@/lib/runners/access';
 import { confirmLetItThink, runWithoutAiToast } from '@/lib/runners/let-it-think-copy';
 import { letItThinkToast, NON_AI, offersLetItThink, offersRunNow, offersRunWithoutAi, openManualWake, OWN_AI, runNowToast, soleOnlineRunner } from '@/lib/runners/let-it-think';
 import { useAgentsDatabaseAccess, useRunNow, useSetAiMode } from '@/lib/runners/use-let-it-think';
@@ -39,7 +38,10 @@ import { FirstRunCard } from './first-run-card';
 import { AgentAdvanced } from './agent-advanced';
 import { CatchUpBox } from './catch-up-box';
 import { RunList } from './run-list';
+import { AgentMark } from './agent-mark';
 import { BudgetCard } from './budget-card';
+import { PersonalityCard } from './personality-card';
+import { usePersonality } from '@/lib/runners/personality-queries';
 import { BudgetUsageLine } from './usage-tab';
 import { canChangeBudget } from '@/lib/runners/budget';
 import { RunnerUnknownLine } from './runner-unknown-line';
@@ -66,6 +68,8 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
   const wakes = useAgentWakes(ws, agent?.id);
   // Ticket #1268: the API answers 404 (read here as `null`) to a viewer who may not read both the Agents and the Runs database: then no card.
   const budget = useAgentBudget(ws, agent?.id);
+  // Ticket #1519: the picture and the personality (ticket #1515). A viewer it 404s or 403s gets today's mark and no card.
+  const personality = usePersonality(ws, agent?.id);
   const members = useMembers(ws, true);
   const m = useRunnerMutations(ws);
   const saveSettings = useSaveAgentSettings(ws, dbId);
@@ -167,7 +171,7 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
         ← Agents
       </Link>
       <div className="flex items-start gap-3">
-        <AgentAvatar name={agent.name} size="lg" shape="circle" />
+        <AgentMark name={agent.name} avatar={personality.data?.avatar} size="md" />
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-[20px] font-bold leading-[24px] tracking-[-0.02em] text-ink">{agent.name}</h1>
           <p className="mt-0.5 text-body leading-normal text-muted">{agent.hiredAt ? `Hired ${shortDate(agent.hiredAt)} · ` : ''}Reports to {ownerName}</p>
@@ -260,6 +264,7 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
         wakes={wakeSources.state.status === 'hidden' ? null : <WakeSourcesValue state={wakeSources.state} ws={ws} onRetry={wakeSources.retry} />}
         works={readsFacts ? <WorksInValue state={scope} ws={ws} databases={databases.data} /> : null}
       />
+      {personality.data && <PersonalityCard ws={ws} agentId={agent.id} agentName={agent.name} read={personality.data} canEdit={isOwner || canSetupAgents(role)} />}
       {(budget.isPending || budget.isError || budget.data) && (
         <BudgetCard
           status={budget.isPending ? 'loading' : budget.isError ? 'error' : 'ready'}
