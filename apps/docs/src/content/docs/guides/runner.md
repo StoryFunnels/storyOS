@@ -242,6 +242,13 @@ characters), up to 8 Always lines and 8 Never lines (200 characters each), and u
 each with the reason it is good or bad. An agent also has an avatar: one of the 28 built-in ravens, or an image you
 upload (png, jpeg, gif or webp, up to 2 MB).
 
+**In the app.** Open the agent's page: the **Personality** card shows its picture, the three dials in words ("Leans
+formal", "Between brief and thorough"), how it works in its own words, and its Always and Never lines. A manager or
+admin chooses **Set a personality** (or **Edit**) to pick the **Picture** (a raven from the 28, **All 28** shows them all, or **Upload
+your own**; png, jpeg, gif or webp, at most 2 MB), move the dials, write the voice and the Always and Never lines, and
+**Save**. Good and bad examples are set over the API and MCP only for now, not in this card. Everyone else sees the
+card read only, or "has no personality set" when there is none.
+
 Every run of the agent is handed the personality as one **Your personality** block, in the same place whether
 StoryOS runs the model or a Runner does: after the rules and right before the goal. It shapes tone and manner only. It
 never changes the agent's scope, its budget or what needs approval, and it says so in its own first lines. An
@@ -423,8 +430,20 @@ them are not counted. A money budget for agents that use an API key does not exi
 ## Usage and estimated cost
 
 Each run records the **model** the tool says it used and an **estimated cost**. Totals by agent, by
-model and by week for this month, last month or the last 12 weeks are at
-`GET /api/v1/workspaces/{ws}/agent-runs/usage` and with the `get_agent_usage` tool.
+model and by week for this month, last month or the last 12 weeks are on the **Usage** tab of the
+**Agents** page, at `GET /api/v1/workspaces/{ws}/agent-runs/usage` and with the `get_agent_usage` tool.
+
+**The Usage tab.** Open **Agents** and choose **Usage** (the address ends `?tab=usage`, so you can link to it).
+Pick **This month**, **Last month** or **12 weeks**. Three tiles give the runs, the tokens (in and out) and the
+estimated cost for the period. Switch **Group by** between **By agent** and **By model**: each agent row also shows its
+budget this month (and **Over 80%** when it is past the warning line) and the agent that cost the most is marked
+**Used the most**. A weekly chart, **Is it going up?**, draws the estimated cost per week with a one-line reading of
+the trend. A note at the top says what the numbers are: what your agents used on **your own AI account, not on
+StoryOS**, and StoryOS does not charge for it. With no runs in the period the tab says so and offers **Add a Runner**.
+You see only the agents you can see; if that is none, the tab says usage is not available to you.
+
+On an agent's own page, the budget card ends with one line: that agent's estimate this month and **See usage for all
+agents →**. It is left out when the agent has no cost to show.
 
 - **The cost is an estimate at API prices, not a bill.** It is the figure Claude Code reports for the
   tokens a run used. On a subscription nobody is charged it, and StoryOS does not charge for it:
