@@ -486,6 +486,8 @@ const EVENT_LABELS: Record<string, string> = {
   'comment.created': 'commented',
   'document.edited': 'edited the description',
   'attachment.added': 'added an attachment',
+  // Ticket #1498: shown on the record the run was working on.
+  'agent_run.stopped': 'stopped an agent run on this record',
 };
 
 export function ActivityPanel({ ws, db, rec }: { ws: string; db: string; rec: string }) {

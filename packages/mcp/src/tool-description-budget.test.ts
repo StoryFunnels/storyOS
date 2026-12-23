@@ -275,6 +275,76 @@ describe('ticket #1262 - ICONS replaces list_icon_set for a customer', () => {
   });
 });
 
+/**
+ * ticket #1508 - the 60,000-character total sat within ~100 characters of its cap, so every PR that added a description was ejected
+ * by the merge queue. These tools had hand-written leads (or generated ones) longer than what a model needs at call time; the detail
+ * now lives ONLY in get_started's TOOL NOTES (the full description is unchanged and is what that section returns).
+ *
+ * `lead` is a CEILING (measured length + 5) for the listed description (lead + pointer), so re-inflating one of them fails here even while the total is still
+ * under the cap (a total alone cannot catch one tool growing back by 150 characters). `kept` is text that left the lead and must still
+ * be reachable through get_started - it is asserted against the section a model actually fetches, not against the source.
+ */
+const TRIMMED_BY_1508: Record<string, { lead: number; kept: string[] }> = {
+  get_my_work: { lead: 444, kept: ['rule_label', 'recent'] },
+  create_source: { lead: 469, kept: ['list_source_providers', 'discover_source_fields'] },
+  create_skill: { lead: 435, kept: ['authored by an agent', 'list_skill_templates'] },
+  update_skill: { lead: 417, kept: ['get_skill'] },
+  list_social_publishes: { lead: 376, kept: ['next_attempt_at'] },
+  list_approvals: { lead: 387, kept: ['rule_id'] },
+  get_runs: { lead: 350, kept: ['awaiting_approval_count'] },
+  get_agent_scope: { lead: 404, kept: ['nothing is expanded at hire'] },
+  delete_webhook: { lead: 320, kept: ['signing secret', 'enabled:false'] },
+  list_connection_providers: { lead: 384, kept: ['operator has not set the env var'] },
+  list_audit_log: { lead: 341, kept: ['1095', 'field_change'] },
+  list_portal_activity: { lead: 359, kept: ['user-agent'] },
+  list_agent_write_gates: { lead: 363, kept: ['cannot read its own gates'] },
+  list_automations: { lead: 300, kept: ['field/relation names resolved'] },
+  convert_user_field_to_members_relation: { lead: 326, kept: ['dry-run result previews'] },
+  run_skill: { lead: 348, kept: ['saved text from its author'] },
+  list_agent_activity: { lead: 278, kept: ['under whose authority'] },
+  list_skills: { lead: 300, kept: ['Only me'] },
+  update_records: { lead: 278, kept: ['set status to Done'] },
+  duplicate_database: { lead: 261, kept: ['api_names are preserved'] },
+  list_relations: { lead: 259, kept: ['what would break if I deleted this'] },
+};
+
+describe('ticket #1508 - descriptions trimmed to free the budget, their detail kept in TOOL NOTES', () => {
+  it('each trimmed tool is still shortened, inside its ceiling, and says what it is for before the pointer', () => {
+    for (const [tool, { lead }] of Object.entries(TRIMMED_BY_1508)) {
+      const listed = customer.descriptions.get(tool)!;
+      expect(customer.notes.has(tool), `${tool}: still has a get_started section`).toBe(true);
+      expect(listed.length, `${tool}: listed description (${listed.length}) over its ceiling ${lead}; put detail in the full description, not the lead`).toBeLessThanOrEqual(lead);
+      expect(listed.endsWith(`[Full notes: get_started section "${toolNotesSection(tool)}"]`), tool).toBe(true);
+      expect(listed.length, `${tool}: a lead is at least a sentence, not a stub`).toBeGreaterThan(150);
+    }
+  });
+
+  it("the full text of each is in its own get_started section, verbatim, with the detail the lead no longer carries", async () => {
+    for (const [tool, { kept }] of Object.entries(TRIMMED_BY_1508)) {
+      const full = customer.notes.get(tool)!;
+      const section = await noteIn(customer, tool);
+      expect(section.trim(), `${tool}: get_started returns the full description`).toBe(full.trim());
+      for (const phrase of kept) expect(section, `${tool}: "${phrase}" must stay reachable via get_started`).toContain(phrase);
+    }
+  });
+
+  it('an irreversible or outward-reaching tool still says so IN THE LEAD (a model reads only the lead at call time)', () => {
+    const listed = (t: string) => customer.descriptions.get(t)!;
+    expect(listed('delete_webhook')).toContain('CANNOT BE UNDONE');
+    expect(listed('delete_webhook')).toContain('`confirm` must be true');
+    expect(listed('create_source')).toContain('CREDENTIALS NEVER PASS THROUGH THIS TOOL');
+    expect(listed('create_skill')).toContain('SHARED with the whole workspace');
+    expect(listed('convert_user_field_to_members_relation')).toContain('DRY RUN BY DEFAULT');
+    expect(listed('update_records')).toContain('NOT changed');
+    expect(listed('list_agent_write_gates')).toContain('NOTHING changes until a person approves');
+  });
+
+  it('the trimmed leads are still told apart: no two of them open with the same words', () => {
+    const openings = Object.keys(TRIMMED_BY_1508).map((t) => customer.descriptions.get(t)!.split(/\s+/).slice(0, 6).join(' '));
+    expect(new Set(openings).size).toBe(openings.length);
+  });
+});
+
 describe('ticket #1262 - shortenDescription', () => {
   it('leaves a short description alone', () => {
     expect(shortenDescription('Short and sweet.')).toBeNull();

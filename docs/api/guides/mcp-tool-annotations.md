@@ -7,7 +7,7 @@ whether it only reads (`readOnlyHint`), whether it can delete or overwrite (`des
 (`idempotentHint`, stated only where it is true) and whether it can reach outside the workspace (`openWorldHint`). Claude and ChatGPT use them to decide what to
 run without asking, and both directories require them.
 
-For the 230 tools a customer connection is offered: 104 only read, 73 may delete or overwrite, 17 can reach outside StoryOS.
+For the 230 tools a customer connection is offered: 103 only read, 74 may delete or overwrite, 17 can reach outside StoryOS.
 
 **How to read the columns**
 
@@ -89,7 +89,6 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `get_activity_event` | Get one past action and its credential | yes | no |  | no |
 | `get_agent_budget` | An agent's monthly budget and usage | yes | no |  | no |
 | `get_agent_scope` | Where an agent works | yes | no |  | no |
-| `get_agent_usage` | What agents used: runs, tokens and estimated cost | yes | no |  | no |
 | `get_agent_wake_sources` | What can start an agent | yes | no |  | no |
 | `get_agent_wake_summary` | Agent wake counts | yes | no |  | no |
 | `get_agents` | Get agents setup | yes | no |  | no |
@@ -221,6 +220,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `setup_agents` | Set up the agent engine | no | no | yes | no |
 | `share_view` | Publish a view to a public read-only link | no | yes | yes | yes |
 | `share_with_team` | Share with team | no | yes | yes | no |
+| `stop_agent_run` | Stop an agent run | no | yes | yes | no |
 | `sync_source` | Sync source now | no | yes |  | yes |
 | `take_over_automation` | Take over automation | no | yes | yes | no |
 | `test_automation` | Test automation | no | yes |  | yes |

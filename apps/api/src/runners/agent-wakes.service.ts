@@ -6,10 +6,12 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
+import { user as userTable } from '../db/schema';
 import { agentWakes, comments, databases, fields, memberships, records, runnerAgents, runners, selectOptions, spaces, workspaces } from '../db/schema';
 import { codedException } from '../common/coded-exception';
 import { AgentScopeService } from '../agents/agent-scope';
 import { AccessService } from '../access/access.service';
+import type { EffectiveRole } from '../access/access.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SkillsService } from '../skills/skills.service';
 import { SKILL_TEXT_CAP } from '../agents/agent-runtime';
@@ -33,6 +35,7 @@ import {
 } from './wake.constants';
 import type { WakeReason, WakeStatus } from './wake.constants';
 import { deriveRunState, maskRunState, MASKED_RUNNER_NAME } from './run-state';
+import { mayStopRun } from './run-stop';
 import type { RunState } from './run-state';
 import type { WakeCompleteInput } from './runner.dto';
 import { attemptLine, capSummary, describeLimitSource, resolveLimitUntil } from './run-record';
@@ -513,6 +516,86 @@ export class AgentWakesService {
       .returning();
     for (const wake of rows) await this.revokeRunCredential(wake);
     return rows.length;
+  }
+
+  /**
+   * ticket #1498: a PERSON stops a run. The same effect as the kill-switch above, but it says which of the two things happened and it is
+   * the compare-and-set a race with the Runner's own completion needs: the wake row is locked (`FOR UPDATE`), so a `complete` that
+   * arrives at the same moment either commits first (this finds no open wake and reports "nothing to stop") or waits and then finds
+   * the wake cancelled (the Runner is told `lease_lost`, the same answer a stopped run always gives). Exactly one of the two wins.
+   * `queued` = no Runner had started it (the run is CANCELLED, nothing ran); `claimed` = a Runner is mid-run (it learns on its next
+   * heartbeat, within about 30 seconds). null = no open wake: the run is not Queued/Running on a wake any more.
+   */
+  async stopForRun(workspaceId: string, runId: string): Promise<{ was: 'queued' | 'claimed'; wakeId: string } | null> {
+    const stopped = await this.db.transaction(async (tx) => {
+      const [open] = await tx
+        .select()
+        .from(agentWakes)
+        .where(and(eq(agentWakes.workspaceId, workspaceId), eq(agentWakes.runId, runId), inArray(agentWakes.status, ['queued', 'claimed'])))
+        .limit(1)
+        .for('update');
+      if (!open) return null;
+      await tx.update(agentWakes).set({ status: 'canceled', finishedAt: new Date(), updatedAt: new Date() }).where(eq(agentWakes.id, open.id));
+      return open;
+    });
+    if (!stopped) return null;
+    await this.revokeRunCredential(stopped);
+    return { was: stopped.status === 'claimed' ? 'claimed' : 'queued', wakeId: stopped.id };
+  }
+
+  /** The agent record's creator (its manager), by agent id: the person `mayStopRun` lets stop it regardless of the record. */
+  async agentManagers(agentIds: string[]): Promise<Map<string, string | null>> {
+    const ids = [...new Set(agentIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await this.db.select({ id: records.id, createdBy: records.createdBy }).from(records).where(inArray(records.id, ids));
+    return new Map(rows.map((r) => [r.id, r.createdBy ?? null]));
+  }
+
+  /**
+   * ticket #1498: can this person stop each of these runs? `agentId` + `recordId` are the wake's. ONE rule (`mayStopRun`), asked in
+   * bulk, so the wake list's `can_stop` and the stop endpoint cannot disagree.
+   */
+  async canStop(membership: Membership, items: Array<{ agentId: string; recordId: string | null }>): Promise<Map<string, boolean>> {
+    const key = (i: { agentId: string; recordId: string | null }) => `${i.agentId}|${i.recordId ?? ''}`;
+    const out = new Map<string, boolean>();
+    if (items.length === 0) return out;
+    if (membership.role === 'guest') {
+      for (const i of items) out.set(key(i), false);
+      return out;
+    }
+    const managers = await this.agentManagers(items.map((i) => i.agentId));
+    const roles = await this.recordRoles(membership, items.map((i) => i.recordId).filter((id): id is string => Boolean(id)));
+    for (const i of items) {
+      out.set(
+        key(i),
+        mayStopRun({
+          role: membership.role as 'admin' | 'member',
+          userId: membership.userId,
+          agentManagerId: managers.get(i.agentId) ?? null,
+          recordRole: i.recordId ? (roles.get(i.recordId) ?? null) : undefined,
+        }),
+      );
+    }
+    return out;
+  }
+
+  /**
+   * The caller's effective role on each of these records (null = cannot read it; a deleted record, or one in someone else's personal
+   * space, is null too; a record that does not exist is simply absent from the map, `includeDeleted` keeps a trashed one in it). The one place that rule lives: `partition` (which wakes may this viewer see) and `canStop` both read it.
+   */
+  async recordRoles(membership: Membership, recordIds: string[], opts: { includeDeleted?: boolean } = {}): Promise<Map<string, EffectiveRole | null>> {
+    const out = new Map<string, EffectiveRole | null>();
+    const ids = [...new Set(recordIds)];
+    if (ids.length === 0) return out;
+    const recs = await this.db
+      .select({ id: records.id, databaseId: records.databaseId, spaceId: databases.spaceId, personal: spaces.personal, ownerUserId: spaces.ownerUserId })
+      .from(records)
+      .innerJoin(databases, eq(databases.id, records.databaseId))
+      .innerJoin(spaces, eq(spaces.id, databases.spaceId))
+      .where(and(inArray(records.id, ids), eq(databases.workspaceId, membership.workspaceId), opts.includeDeleted ? sql`true` : isNull(records.deletedAt)));
+    const roles = await this.access.effectiveForRecords(membership, recs.filter((r) => !r.personal || r.ownerUserId === membership.userId));
+    for (const r of recs) out.set(r.id, roles.get(r.id) ?? null);
+    return out;
   }
 
   /**
@@ -1092,16 +1175,7 @@ export class AgentWakesService {
     if ((await this.access.effectiveForDatabase(membership, { id: info.id, spaceId: info.spaceId })) === null) return { visible: [], hidden: true };
     const recordIds = [...new Set(rows.map((r) => r.recordId).filter((id): id is string => Boolean(id)))];
     const readable = new Set<string>();
-    if (recordIds.length > 0) {
-      const recs = await this.db
-        .select({ id: records.id, databaseId: records.databaseId, spaceId: databases.spaceId, personal: spaces.personal, ownerUserId: spaces.ownerUserId })
-        .from(records)
-        .innerJoin(databases, eq(databases.id, records.databaseId))
-        .innerJoin(spaces, eq(spaces.id, databases.spaceId))
-        .where(and(inArray(records.id, recordIds), eq(databases.workspaceId, membership.workspaceId), isNull(records.deletedAt)));
-      const roles = await this.access.effectiveForRecords(membership, recs.filter((r) => !r.personal || r.ownerUserId === membership.userId));
-      for (const r of recs) if (roles.get(r.id)) readable.add(r.id);
-    }
+    for (const [id, role] of await this.recordRoles(membership, recordIds)) if (role) readable.add(id);
     const visible = rows.filter((r) => !r.recordId || readable.has(r.recordId));
     return { visible, hidden: visible.length < rows.length };
   }
@@ -1112,19 +1186,30 @@ export class AgentWakesService {
     return Boolean(info && (await this.access.effectiveForDatabase(membership, { id: info.id, spaceId: info.spaceId })) !== null);
   }
 
-  private async runStatuses(workspaceId: string, runIds: string[]): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
+  /**
+   * Each Run's status label and, for a stopped one, who stopped it and when (ticket #1498), for a PAGE of wake rows: one query for the
+   * run records, one for the fields of each Runs database (one in practice) and one for the options of its status field. No per-row query.
+   */
+  private async runFacts(runIds: string[]): Promise<Map<string, { status: string | null; stoppedBy: string | null; stoppedAt: string | null }>> {
+    const out = new Map<string, { status: string | null; stoppedBy: string | null; stoppedAt: string | null }>();
     if (runIds.length === 0) return out;
     const rows = await this.db.select({ id: records.id, values: records.values, databaseId: records.databaseId }).from(records).where(inArray(records.id, runIds));
     const dbIds = [...new Set(rows.map((r) => r.databaseId))];
     for (const dbId of dbIds) {
-      const status = await this.db.query.fields.findFirst({ where: and(eq(fields.databaseId, dbId), eq(fields.apiName, 'status')), columns: { id: true } });
-      if (!status) continue;
-      const options = await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, status.id), columns: { id: true, label: true } });
-      const labels = new Map(options.map((o) => [o.id, o.label]));
+      const defs = await this.db.query.fields.findMany({ where: and(eq(fields.databaseId, dbId), inArray(fields.apiName, ['status', 'stopped_by', 'stopped_at'])), columns: { id: true, apiName: true } });
+      const idOf = (name: string) => defs.find((d) => d.apiName === name)?.id;
+      const statusId = idOf('status');
+      const labels = new Map<string, string>();
+      if (statusId) for (const o of await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, statusId), columns: { id: true, label: true } })) labels.set(o.id, o.label);
       for (const r of rows.filter((x) => x.databaseId === dbId)) {
-        const label = labels.get(((r.values as Record<string, unknown>)[status.id] as string) ?? '');
-        if (label) out.set(r.id, label);
+        const v = r.values as Record<string, unknown>;
+        const by = idOf('stopped_by') ? v[idOf('stopped_by')!] : null;
+        const at = idOf('stopped_at') ? v[idOf('stopped_at')!] : null;
+        out.set(r.id, {
+          status: statusId ? (labels.get((v[statusId] as string) ?? '') ?? null) : null,
+          stoppedBy: typeof by === 'string' && by ? by : null,
+          stoppedAt: typeof at === 'string' && at ? new Date(at).toISOString() : null,
+        });
       }
     }
     return out;
@@ -1177,7 +1262,7 @@ export class AgentWakesService {
     const hasMore = visible.length > limit || !exhausted;
     const last = shown[shown.length - 1];
     const next = hasMore && last ? Buffer.from(JSON.stringify({ t: last.createdAt.toISOString(), id: last.id })).toString('base64url') : null;
-    const data = await this.presentRows(membership.workspaceId, shown, now);
+    const data = await this.presentRows(membership, shown, now);
     // ticket #1215: a guest is told THAT a Runner serves the agent, never which machine or tool (the web's `canSeeRunnerDetails`).
     // ticket #1228: `visibility` says whether this list is everything the queue holds ('full') or only what THIS viewer may read
     // ('limited': a wake about a record, or an Agents database, they cannot open was left out). An empty list is only "nothing has
@@ -1186,8 +1271,13 @@ export class AgentWakesService {
     return { data: membership.role === 'guest' ? data.map((w) => ({ ...w, run_state: maskRunState(w.run_state) })) : data, next_cursor: next, visibility };
   }
 
-  private async presentRows(workspaceId: string, rows: WakeRow[], now: Date) {
-    const statuses = await this.runStatuses(workspaceId, rows.map((r) => r.runId).filter((id): id is string => Boolean(id)));
+  private async presentRows(membership: Membership, rows: WakeRow[], now: Date) {
+    const workspaceId = membership.workspaceId;
+    const facts = await this.runFacts(rows.map((r) => r.runId).filter((id): id is string => Boolean(id)));
+    // ticket #1498: who stopped each run, named in ONE query for the page. Anyone who reaches this queue is a member (guests cannot, ticket
+    // #1331) and every member may read the member list, so the name is shown; a person who has since left reads '(deactivated)', as in Activity.
+    const stoppers = [...new Set([...facts.values()].map((f) => f.stoppedBy).filter((id): id is string => Boolean(id)))];
+    const stopperName = new Map((stoppers.length ? await this.db.select({ id: userTable.id, name: userTable.name }).from(userTable).where(inArray(userTable.id, stoppers)) : []).map((u) => [u.id, u.name]));
     const assigned = await this.assignments(workspaceId);
     const agentIds = [...new Set(rows.map((r) => r.agentId))];
     const agents = agentIds.length ? await this.db.select({ id: records.id, title: records.title }).from(records).where(inArray(records.id, agentIds)) : [];
@@ -1203,6 +1293,9 @@ export class AgentWakesService {
     const busyRunners = new Set(busy.map((b) => b.runnerId).filter((id): id is string => Boolean(id)));
     const queuedAgents = [...new Set(rows.filter((r) => r.status === 'queued').map((r) => r.agentId))];
     const budgets = queuedAgents.length ? await this.budgets.statuses(workspaceId, queuedAgents, now, { onlyBudgeted: true }) : new Map();
+    // ticket #1498: whether THIS viewer may press Stop, from the same rule the stop endpoint enforces. Only a wake that is still open has one.
+    const openRows = rows.filter((r) => r.runId && (r.status === 'queued' || r.status === 'claimed'));
+    const stoppable = await this.canStop(membership, openRows.map((r) => ({ agentId: r.agentId, recordId: r.recordId })));
     return rows.map((w) => {
       const runner = (w.runnerId ? claimedRunners.get(w.runnerId) : null) ?? assigned.get(w.agentId) ?? null;
       const paused = budgets.get(w.agentId)?.status;
@@ -1210,7 +1303,7 @@ export class AgentWakesService {
         budgetPause: paused?.paused_reason && paused.resumes_at ? { metric: paused.paused_reason, resumesAt: paused.resumes_at } : null,
         wakeStatus: w.status as WakeStatus,
         claimedAt: w.claimedAt,
-        runStatus: w.runId ? (statuses.get(w.runId) ?? null) : null,
+        runStatus: w.runId ? (facts.get(w.runId)?.status ?? null) : null,
         runner,
         agentBusy: busyAgents.has(w.agentId) || (runner ? busyRunners.has(runner.id) : false),
         notBefore: w.notBefore,
@@ -1229,6 +1322,10 @@ export class AgentWakesService {
         status: w.status,
         run_id: w.runId,
         run_state: state,
+        // ticket #1498: who stopped this run and when, from the Run record; both null for a run nobody stopped.
+        stopped_by: w.runId && facts.get(w.runId)?.stoppedBy ? { id: facts.get(w.runId)!.stoppedBy!, name: stopperName.get(facts.get(w.runId)!.stoppedBy!) ?? '(deactivated)' } : null,
+        stopped_at: w.runId ? (facts.get(w.runId)?.stoppedAt ?? null) : null,
+        can_stop: Boolean(w.runId && (w.status === 'queued' || w.status === 'claimed') && stoppable.get(`${w.agentId}|${w.recordId ?? ''}`)),
         created_at: w.createdAt,
         finished_at: w.finishedAt,
         expires_at: w.expiresAt,
@@ -1251,7 +1348,7 @@ export class AgentWakesService {
     if (!wake) return null;
     const { visible } = await this.partition(membership, [wake]);
     if (visible.length === 0) return null;
-    const [row] = await this.presentRows(membership.workspaceId, [wake], now);
+    const [row] = await this.presentRows(membership, [wake], now);
     if (!row) return null;
     return { wake, row: membership.role === 'guest' ? { ...row, run_state: maskRunState(row.run_state) } : row };
   }

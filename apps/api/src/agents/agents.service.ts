@@ -416,7 +416,7 @@ export class AgentsService implements OnModuleInit {
    * All of them are runtime-owned (records/runtime-owned-fields.ts). `Agent` and `Input record` (the agent and the record),
    * `Started at` and `Finished at` are the fields created with the database.
    */
-  private async ensureRunnerRunFields(runsDbId: string): Promise<void> {
+  async ensureRunnerRunFields(runsDbId: string): Promise<void> {
     const have = new Set(
       (await this.db.select({ apiName: fieldsTable.apiName }).from(fieldsTable).where(and(eq(fieldsTable.databaseId, runsDbId), inArray(fieldsTable.apiName, [...RUNNER_RUN_FIELD_NAMES])))).map((r) => r.apiName),
     );
@@ -448,6 +448,9 @@ export class AgentsService implements OnModuleInit {
       summary: { display_name: 'Summary', type: 'text', config: { multiline: true } },
       session_id: { display_name: 'Session id', type: 'text', config: {} },
       limit_resumes_at: { display_name: 'Limit resumes at', type: 'date', config: { include_time: true } },
+      // ticket #1498: the person who stopped the run (a user field, so it reads as a name) and when.
+      stopped_by: { display_name: 'Stopped by', type: 'user', config: {} },
+      stopped_at: { display_name: 'Stopped at', type: 'date', config: { include_time: true } },
     };
     for (const name of RUNNER_RUN_FIELD_NAMES) if (!have.has(name)) await this.fields.create(runsDbId, specs[name]);
   }
@@ -518,7 +521,7 @@ export class AgentsService implements OnModuleInit {
   }
 
   /** label → option id for a select/multi_select field, for writing values. */
-  private async optionIdsByLabel(
+  async optionIdsByLabel(
     databaseId: string,
     apiName: string,
   ): Promise<Map<string, string>> {
@@ -2108,6 +2111,47 @@ export class AgentsService implements OnModuleInit {
       summary: `Applied (${action.kind}): ${action.summary}`,
       detail: effects.map((e) => e.summary).join('; ') || undefined,
     };
+  }
+
+  /**
+   * ticket #1498: the Run a person asks to stop, by uuid or public number, with the Runs database it lives in. Any failure is the same
+   * `Run not found`, so the caller can answer one 404 for "no such run" and "a run you may not see".
+   */
+  async readRunForStop(workspaceId: string, runRef: string): Promise<{ run: ProjectedRecord; runsDb: { id: string; spaceId: string } } | null> {
+    const { runsDb } = await this.findPackDbs(workspaceId);
+    if (!runsDb) return null;
+    const run = await this.resolveRun(runsDb.id, runRef).catch(() => null);
+    return run ? { run, runsDb: { id: runsDb.id, spaceId: runsDb.spaceId } } : null;
+  }
+
+  /**
+   * ticket #1498: write what a stop leaves on the Run record: Canceled, when it ended, WHO stopped it and WHEN (runtime-owned fields, so
+   * nobody can type a name onto a run they did not stop) and one Steps line. The step line carries no name: the run is read by people
+   * who may not be allowed to see who is in the workspace, and `Stopped by` is the field that names the person.
+   */
+  async markRunStopped(workspaceId: string, runsDbId: string, run: ProjectedRecord, by: { userId: string; at: Date; was: 'queued' | 'running' }): Promise<ProjectedRecord> {
+    await this.ensureRunnerRunFields(runsDbId);
+    const statusIds = await this.optionIdsByLabel(runsDbId, 'status');
+    const before = run.values['steps'] ? blocksToMarkdown(run.values['steps']) : '';
+    const line =
+      by.was === 'queued'
+        ? '- **run.stopped** — A person stopped this run before a Runner picked it up: it was cancelled and nothing ran.'
+        : '- **run.stopped** — A person stopped this run while it was running. The Runner is told within about 30 seconds; what it had already changed stays changed.';
+    return asAgentRuntime(() =>
+      this.recordsService.update(
+        workspaceId,
+        runsDbId,
+        run.id,
+        {
+          status: statusIds.get('Canceled') ?? null,
+          finished_at: by.at.toISOString(),
+          stopped_by: by.userId,
+          stopped_at: by.at.toISOString(),
+          steps: markdownToBlocks(`${before ? `${before}\n` : ''}${line}`),
+        },
+        by.userId,
+      ),
+    );
   }
 
   /** Resolve a Run record by uuid or public number, like resolveAgent. */

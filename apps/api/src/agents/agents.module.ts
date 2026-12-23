@@ -12,6 +12,8 @@ import { RelationsModule } from '../relations/relations.module';
 import { SkillsModule } from '../skills/skills.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { AgentScopeService } from './agent-scope';
+import { AgentRunStopController } from './agent-run-stop.controller';
+import { AgentRunStopService } from './agent-run-stop.service';
 import { AgentWakeSourcesService } from './agent-wake-sources';
 import { AgentsController } from './agents.controller';
 import { AgentsService } from './agents.service';
@@ -75,11 +77,12 @@ import { TyronChatClientResolver } from './tyron/tyron-chat-client-resolver';
     SkillsModule,
     WorkspacesModule,
   ],
-  controllers: [AgentsController, ArchitectController, TyronThreadsController],
+  controllers: [AgentsController, AgentRunStopController, ArchitectController, TyronThreadsController],
   providers: [
     AgentsService,
     AgentScopeService,
     AgentWakeSourcesService,
+    AgentRunStopService,
     ArchitectService,
     AgentTriggerSubscriber,
     TyronThreadsService,
