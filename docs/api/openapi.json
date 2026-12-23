@@ -14198,6 +14198,124 @@
         ]
       }
     },
+    "/api/v1/workspaces/{ws}/agents/candidates": {
+      "get": {
+        "operationId": "AgentHireController_list",
+        "parameters": [
+          {
+            "name": "databases",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidatesResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The agents you can hire: every agent in a shipped pack plus the agent templates. Each says what it does, what it will not do, what it asks you first, its raven and personality, whether this workspace is READY for it (needs) and, for a pack that is not installed, exactly what hiring adds. `ai.ready` is false when none of your own Runners is connected. Reads only.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/agents/candidates/{key}/prepare": {
+      "post": {
+        "operationId": "AgentHireController_prepare",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "description": "The candidate key from the list (e.g. \"bramble\", \"fern\", \"dev-tracker.triage\")",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HireAgentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepareHireResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A dry run of hiring one candidate: what would be created, which databases, what is blocking (`blocking`), what is worth knowing (`warnings`, e.g. no Runner connected), and for a pack that is not installed what it adds. Creates and installs NOTHING. `databases` are the ones YOU choose; a database you cannot write to, a system database, an unknown one and another workspace's are refused.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/agents/candidates/{key}/hire": {
+      "post": {
+        "operationId": "AgentHireController_hire",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "description": "The candidate key from the list",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HireAgentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HireAgentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Hire a candidate: creates a NEW agent (hiring twice gives two agents) on the databases you chose and ONLY those, on your own AI, with every record write held for approval, with its personality and raven. A pack that is not installed is installed only when you send `confirm_pack_install: true` (admin; 409 without it, 403 for a member). 404 candidate or database not found, 422 nothing chosen or the databases do not fit, 403 an agent credential or not enough access.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
     "/api/v1/workspaces/{ws}/databases/{db}/record-templates": {
       "get": {
         "operationId": "RecordTemplatesController_list",
@@ -27450,6 +27568,753 @@
             "type": "boolean"
           }
         }
+      },
+      "CandidatesResponseDto": {
+        "type": "object",
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "works_in": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "template",
+                    "pack"
+                  ]
+                },
+                "raven": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "sample_work": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "text"
+                  ],
+                  "nullable": true
+                },
+                "personality": {
+                  "type": "object",
+                  "properties": {
+                    "traits": {
+                      "default": {},
+                      "type": "object",
+                      "properties": {
+                        "formality": {
+                          "description": "0 = warm, 100 = formal",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "detail": {
+                          "description": "0 = brief, 100 = thorough",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "initiative": {
+                          "description": "0 = asks first, 100 = decides on its own",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "voice": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "always": {
+                      "default": [],
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "never": {
+                      "default": [],
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "examples": {
+                      "default": {
+                        "good": [],
+                        "bad": []
+                      },
+                      "type": "object",
+                      "properties": {
+                        "good": {
+                          "default": [],
+                          "maxItems": 5,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 600
+                              },
+                              "reason": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
+                              }
+                            },
+                            "required": [
+                              "text",
+                              "reason"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "bad": {
+                          "default": [],
+                          "maxItems": 5,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 600
+                              },
+                              "reason": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
+                              }
+                            },
+                            "required": [
+                              "text",
+                              "reason"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false,
+                  "nullable": true
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "approval_policy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "writes_held": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "asks_first": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "capabilities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "limits": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "needs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "say": {
+                        "type": "string"
+                      },
+                      "met": {
+                        "type": "boolean"
+                      },
+                      "databases": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "say",
+                      "met",
+                      "databases"
+                    ]
+                  }
+                },
+                "pack": {
+                  "type": "object",
+                  "properties": {
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "installed": {
+                      "type": "boolean"
+                    },
+                    "adds": {
+                      "type": "object",
+                      "properties": {
+                        "databases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "views": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "automations": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "agents": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "triggers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "databases",
+                        "views",
+                        "automations",
+                        "agents",
+                        "triggers"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "slug",
+                    "name",
+                    "installed",
+                    "adds"
+                  ],
+                  "nullable": true
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ready",
+                    "needs_setup",
+                    "needs_pack"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "role",
+                "summary",
+                "works_in",
+                "source",
+                "raven",
+                "sample_work",
+                "personality",
+                "scopes",
+                "approval_policy",
+                "writes_held",
+                "asks_first",
+                "capabilities",
+                "limits",
+                "needs",
+                "pack",
+                "status"
+              ]
+            }
+          },
+          "ai": {
+            "type": "object",
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "connected_runners": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "message": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "ready",
+              "connected_runners",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "candidates",
+          "ai"
+        ]
+      },
+      "HireAgentDto": {
+        "type": "object",
+        "properties": {
+          "databases": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "confirm_pack_install": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PrepareHireResponseDto": {
+        "type": "object",
+        "properties": {
+          "candidate": {
+            "type": "string"
+          },
+          "would_create": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "approval_policy": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "writes_held": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ai_mode": {
+                "type": "string"
+              },
+              "databases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "raven": {
+                "type": "string",
+                "nullable": true
+              },
+              "has_personality": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "scopes",
+              "approval_policy",
+              "writes_held",
+              "ai_mode",
+              "databases",
+              "tools",
+              "raven",
+              "has_personality"
+            ]
+          },
+          "pack": {
+            "type": "object",
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "installed": {
+                "type": "boolean"
+              },
+              "adds": {
+                "type": "object",
+                "properties": {
+                  "databases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "views": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "automations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "agents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "triggers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "databases",
+                  "views",
+                  "automations",
+                  "agents",
+                  "triggers"
+                ]
+              }
+            },
+            "required": [
+              "slug",
+              "name",
+              "installed",
+              "adds"
+            ],
+            "nullable": true
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "say": {
+                  "type": "string"
+                },
+                "met": {
+                  "type": "boolean"
+                },
+                "databases": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "say",
+                "met",
+                "databases"
+              ]
+            }
+          },
+          "needs_confirm_pack_install": {
+            "type": "boolean"
+          },
+          "blocking": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "can_hire": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "candidate",
+          "would_create",
+          "pack",
+          "needs",
+          "needs_confirm_pack_install",
+          "blocking",
+          "warnings",
+          "can_hire"
+        ]
+      },
+      "HireAgentResponseDto": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "number"
+            ]
+          },
+          "candidate": {
+            "type": "string"
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approval_policy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "writes_held": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "avatar": {
+            "type": "string",
+            "nullable": true
+          },
+          "personality_applied": {
+            "type": "boolean"
+          },
+          "pack_install": {
+            "type": "object",
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "installed_now": {
+                "type": "boolean"
+              },
+              "databases_created": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "slug",
+              "installed_now",
+              "databases_created"
+            ],
+            "nullable": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "next_steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "agent",
+          "candidate",
+          "databases",
+          "scopes",
+          "approval_policy",
+          "writes_held",
+          "avatar",
+          "personality_applied",
+          "pack_install",
+          "warnings",
+          "next_steps"
+        ]
       },
       "CreateRecordTemplateDto": {
         "type": "object",

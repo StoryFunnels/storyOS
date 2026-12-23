@@ -488,6 +488,9 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   // #1130 / ADR-0021 §1-2, §11 — the wake queue: the read is filtered per viewer, the Runner routes are the Runner's own.
   'GET /api/v1/workspaces/:ws/agent-wakes': scoped('effectiveForDatabase + effectiveForRecords', 'runners/agent-wakes.controller.ts'),
   'GET /api/v1/workspaces/:ws/agents/:agent/catch-up': scoped('effectiveForDatabase + narrowTitles', 'runners/agent-catch-up.service.ts'), // ticket #1224: the owner's visibility decides what counts, the CALLER's decides what is named; owner/admin only, a guest 403, anyone else the same 404 as an unknown agent
+  'GET /api/v1/workspaces/:ws/agents/candidates': scoped('effectiveForDatabases', 'agent-hire/agent-hire.service.ts'), // ticket #1526: the databases named in `needs` are only ones the caller can write to
+  'POST /api/v1/workspaces/:ws/agents/candidates/:key/prepare': scoped('assertAccess', 'agent-hire/agent-hire.service.ts'), // ticket #1526: every chosen database is asserted for the caller (contributor), else the 404 an unknown one gets
+  'POST /api/v1/workspaces/:ws/agents/candidates/:key/hire': scoped('assertAccess', 'agent-hire/agent-hire.service.ts'), // ticket #1526: same check; the Agents database too
   'GET /api/v1/workspaces/:ws/agents/:agent/personality': scoped('effectiveForDatabase', 'agents/agent-personality.service.ts'), // ticket #1515: needs access to the Agents database, else the 404 an unknown agent gets
   'PATCH /api/v1/workspaces/:ws/agents/:agent/personality': workspaceLevel('an admin or the agent\'s manager only (403 otherwise), never an agent credential; returns the personality the caller just set'),
   'DELETE /api/v1/workspaces/:ws/agents/:agent/personality': workspaceLevel('an admin or the agent\'s manager only (403 otherwise), never an agent credential; returns the emptied personality'),

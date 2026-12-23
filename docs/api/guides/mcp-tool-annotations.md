@@ -7,7 +7,7 @@ whether it only reads (`readOnlyHint`), whether it can delete or overwrite (`des
 (`idempotentHint`, stated only where it is true) and whether it can reach outside the workspace (`openWorldHint`). Claude and ChatGPT use them to decide what to
 run without asking, and both directories require them.
 
-For the 233 tools a customer connection is offered: 105 only read, 75 may delete or overwrite, 17 can reach outside StoryOS.
+For the 235 tools a customer connection is offered: 106 only read, 75 may delete or overwrite, 17 can reach outside StoryOS.
 
 **How to read the columns**
 
@@ -123,11 +123,13 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `get_validation_rule_violations` | List records that already break a validation rule | yes | no |  | no |
 | `get_view` | Get view | yes | no |  | no |
 | `get_workspace` | Get workspace | yes | no |  | no |
+| `hire_agent` | Hire an agent | no | no |  | no |
 | `import_skill` | Import skill | no | no |  | no |
 | `install_pack` | Install a pack | no | no | yes | no |
 | `link_records` | Link records | no | yes |  | no |
 | `list_action_gates` | List action-class gate policies | yes | no |  | no |
 | `list_agent_activity` | What an agent has done | yes | no |  | no |
+| `list_agent_candidates` | Agents you can hire | yes | no |  | no |
 | `list_agent_catch_up` | Records waiting for an agent (catch-up) | yes | no |  | no |
 | `list_agent_wakes` | List the agent wake queue | yes | no |  | no |
 | `list_agent_write_gates` | List the gates on agents' record writes | yes | no |  | no |

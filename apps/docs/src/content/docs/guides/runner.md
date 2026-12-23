@@ -262,6 +262,23 @@ Only a workspace admin or the person who manages the agent can change it. An age
 any other agent. With the API it is `GET`, `PATCH` and `DELETE` on `/api/v1/workspaces/{ws}/agents/{agent}/personality`, and over
 MCP it is `get_agent_personality` and `set_agent_personality`.
 
+### Hiring an agent from the list
+
+Instead of writing an agent by hand you can hire one from the list of candidates: every agent that ships inside a pack, and a
+set of templates (Bramble, Ledger, Pip, Moss, Wren, Sorrel and Thistle). Each one says what it does, what it will not do, what it
+asks you before acting, and whether your workspace has what it needs (a database with the kind of field it works from).
+
+You choose the databases it works in. Nothing is guessed, and a hired agent can reach those databases and no others. You can only choose
+a database of yours that you can write to, and never a system database. A hired agent starts on **Your own AI**, with creating and
+changing a record held for your approval on every one of its databases, together with its personality and avatar. If none of your own
+Runners is connected you are told so before you hire: it can be hired, but it will not do any work until one is. Hiring the same
+candidate twice gives two separate agents; a name that is taken is numbered.
+
+An agent that comes with a pack that is not installed says what hiring would add (databases, views, automations, agents and triggers,
+which install switched off). The pack is installed only when you confirm it, and only a workspace admin can. With the API it is `GET`
+`/api/v1/workspaces/{ws}/agents/candidates`, then `POST` `.../candidates/{key}/prepare` (a dry run) and `.../candidates/{key}/hire`.
+Over MCP it is `list_agent_candidates` and `hire_agent` (`confirm: true` hires). An agent's own credential cannot hire.
+
 ### Skills
 
 If the agent has skills attached, a Runner run is given **each skill's instructions** in its own

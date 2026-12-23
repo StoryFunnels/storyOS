@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **New tools `list_agent_candidates` and `hire_agent`**: the agents a person can hire (every agent
+  in a shipped pack plus seven templates), what each does and will not do and whether the workspace
+  is ready for it; and hiring one. `hire_agent` is a dry run until `confirm: true`, works only in the
+  databases the caller chooses, starts on the caller's own AI with record writes held for approval,
+  and installs a pack that is not installed only with `confirm_pack_install: true` (admin).
 - **New tools `get_agent_personality` and `set_agent_personality`**: an agent's personality
   (three 0 to 100 dials, voice, Always and Never lines, good and bad examples) and avatar,
   the exact block its next run is handed, and how much the size limit cut. Changing it is

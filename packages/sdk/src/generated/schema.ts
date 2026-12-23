@@ -5859,6 +5859,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/agents/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The agents you can hire: every agent in a shipped pack plus the agent templates. Each says what it does, what it will not do, what it asks you first, its raven and personality, whether this workspace is READY for it (needs) and, for a pack that is not installed, exactly what hiring adds. `ai.ready` is false when none of your own Runners is connected. Reads only. */
+        get: operations["AgentHireController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/agents/candidates/{key}/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A dry run of hiring one candidate: what would be created, which databases, what is blocking (`blocking`), what is worth knowing (`warnings`, e.g. no Runner connected), and for a pack that is not installed what it adds. Creates and installs NOTHING. `databases` are the ones YOU choose; a database you cannot write to, a system database, an unknown one and another workspace's are refused. */
+        post: operations["AgentHireController_prepare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/agents/candidates/{key}/hire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hire a candidate: creates a NEW agent (hiring twice gives two agents) on the databases you chose and ONLY those, on your own AI, with every record write held for approval, with its personality and raven. A pack that is not installed is installed only when you send `confirm_pack_install: true` (admin; 409 without it, 403 for a member). 404 candidate or database not found, 422 nothing chosen or the databases do not fit, 403 an agent credential or not enough access. */
+        post: operations["AgentHireController_hire"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/databases/{db}/record-templates": {
         parameters: {
             query?: never;
@@ -9447,6 +9498,172 @@ export interface components {
             name?: string;
             /** @default false */
             include_records: boolean;
+        };
+        CandidatesResponseDto: {
+            candidates: {
+                key: string;
+                name: string;
+                role: string;
+                summary: string;
+                works_in: string | null;
+                /** @enum {string} */
+                source: "template" | "pack";
+                raven: string | null;
+                sample_work: {
+                    label: string;
+                    text: string;
+                } | null;
+                personality: {
+                    /** @default {} */
+                    traits: {
+                        /** @description 0 = warm, 100 = formal */
+                        formality?: number;
+                        /** @description 0 = brief, 100 = thorough */
+                        detail?: number;
+                        /** @description 0 = asks first, 100 = decides on its own */
+                        initiative?: number;
+                    };
+                    /** @default  */
+                    voice: string;
+                    /** @default [] */
+                    always: string[];
+                    /** @default [] */
+                    never: string[];
+                    /**
+                     * @default {
+                     *       "good": [],
+                     *       "bad": []
+                     *     }
+                     */
+                    examples: {
+                        /** @default [] */
+                        good: {
+                            text: string;
+                            reason: string;
+                        }[];
+                        /** @default [] */
+                        bad: {
+                            text: string;
+                            reason: string;
+                        }[];
+                    };
+                } | null;
+                scopes: string[];
+                approval_policy: string[];
+                writes_held: string[];
+                asks_first: string[];
+                capabilities: string[];
+                limits: string[];
+                needs: {
+                    id: string;
+                    say: string;
+                    met: boolean;
+                    databases: {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                    }[];
+                }[];
+                pack: {
+                    slug: string;
+                    name: string;
+                    installed: boolean;
+                    adds: {
+                        databases: string[];
+                        views: string[];
+                        automations: string[];
+                        agents: string[];
+                        triggers: string[];
+                    };
+                } | null;
+                /** @enum {string} */
+                status: "ready" | "needs_setup" | "needs_pack";
+            }[];
+            ai: {
+                ready: boolean;
+                connected_runners: number;
+                message: string | null;
+            };
+        };
+        HireAgentDto: {
+            /** @default [] */
+            databases: string[];
+            name?: string;
+            confirm_pack_install?: boolean;
+        };
+        PrepareHireResponseDto: {
+            candidate: string;
+            would_create: {
+                name: string;
+                scopes: string[];
+                approval_policy: string[];
+                writes_held: string[];
+                ai_mode: string;
+                databases: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
+                tools: string[];
+                raven: string | null;
+                has_personality: boolean;
+            };
+            pack: {
+                slug: string;
+                name: string;
+                installed: boolean;
+                adds: {
+                    databases: string[];
+                    views: string[];
+                    automations: string[];
+                    agents: string[];
+                    triggers: string[];
+                };
+            } | null;
+            needs: {
+                id: string;
+                say: string;
+                met: boolean;
+                databases: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
+            }[];
+            needs_confirm_pack_install: boolean;
+            blocking: string[];
+            warnings: string[];
+            can_hire: boolean;
+        };
+        HireAgentResponseDto: {
+            agent: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                number: number | null;
+            };
+            candidate: string;
+            databases: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            scopes: string[];
+            approval_policy: string[];
+            writes_held: string[];
+            avatar: string | null;
+            personality_applied: boolean;
+            pack_install: {
+                slug: string;
+                installed_now: boolean;
+                databases_created: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
+            } | null;
+            warnings: string[];
+            next_steps: string[];
         };
         CreateRecordTemplateDto: {
             name: string;
@@ -18537,6 +18754,79 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AgentHireController_list: {
+        parameters: {
+            query?: {
+                databases?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidatesResponseDto"];
+                };
+            };
+        };
+    };
+    AgentHireController_prepare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The candidate key from the list (e.g. "bramble", "fern", "dev-tracker.triage") */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HireAgentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepareHireResponseDto"];
+                };
+            };
+        };
+    };
+    AgentHireController_hire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The candidate key from the list */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HireAgentDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HireAgentResponseDto"];
+                };
             };
         };
     };
