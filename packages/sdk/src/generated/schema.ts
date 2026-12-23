@@ -6071,6 +6071,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/time-off/requests/decided": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Decided history: the decisions made on my own requests (view=mine) or by me (view=approver; an admin: everyone's), newest first
+         * @description Each row: the request (who asked, kind, days as they stand now), `decision` approved|declined, `decided_by`, `decided_at`, the decider's `note`, the asker's `request_note`, `auto` (approved by an admin switching approvals off) and `booking_status` (its status now: null when the booking was removed, and then start/end are null). Filter by `status`, and by `from`/`to` (calendar days, UTC, on the day it was decided; default window: the 12 months before `to`, or before today). Paginated: `limit` (1-100, default 50) and `next_cursor` -> `cursor`. view=mine is any member's own; view=approver lists what the caller decided, so a member who decides nothing gets an empty list. Never a balance (days left): that stays in the request being decided. Kept for good: decisions do not expire.
+         */
+        get: operations["TimeOffController_decided"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/time-off/requests/{booking}/approve": {
         parameters: {
             query?: never;
@@ -18704,6 +18724,30 @@ export interface operations {
     TimeOffController_requests: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    TimeOffController_decided: {
+        parameters: {
+            query?: {
+                view?: "mine" | "approver";
+                status?: "approved" | "declined";
+                from?: string;
+                to?: string;
+                limit?: number;
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

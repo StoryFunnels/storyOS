@@ -1496,6 +1496,11 @@ export const activityEvents = pgTable(
     index('activity_token_created_idx').on(t.tokenId, t.createdAt),
     // #1024 — the retention purge walks the table oldest-first in batches; without this each batch is a seq scan of the whole table.
     index('activity_created_idx').on(t.createdAt, t.id),
+    // #1451 — the Time off decided list reads ONLY these two event types of one workspace, newest first. Without it that read walks
+    // activity_created_idx across every workspace's events. Partial, so it holds the few decisions and nothing else.
+    index('activity_time_off_decisions_idx')
+      .on(t.workspaceId, t.createdAt, t.id)
+      .where(sql`${t.type} IN ('time_off.request_approved', 'time_off.request_declined')`),
   ],
 );
 

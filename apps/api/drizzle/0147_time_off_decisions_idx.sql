@@ -1,0 +1,1 @@
+CREATE INDEX "activity_time_off_decisions_idx" ON "activity_events" USING btree ("workspace_id","created_at","id") WHERE "activity_events"."type" IN ('time_off.request_approved', 'time_off.request_declined');

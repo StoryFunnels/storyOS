@@ -64,6 +64,7 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'GET /workspaces/:ws/time-off/workspace-terms': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
   'GET /workspaces/:ws/time-off/leave-types': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
   'GET /workspaces/:ws/time-off/requests': { verdict: 'internal', why: 'read: returns the caller\'s own requests and the ones they may decide; nothing leaves StoryOS' },
+  'GET /workspaces/:ws/time-off/requests/decided': { verdict: 'internal', why: 'read: the decisions on the caller\'s own requests, or the ones they made (an admin: everyone\'s); nothing leaves StoryOS' },
   'POST /workspaces/:ws/time-off/requests/:booking/approve': { verdict: 'internal', why: 'decides a request of the workspace (its approver or an admin); the person is told by Inbox notification and one email to a member of the same workspace, never to an outside recipient' },
   'POST /workspaces/:ws/time-off/requests/:booking/decline': { verdict: 'internal', why: 'decides a request of the workspace (its approver or an admin); the person is told by Inbox notification and one email to a member of the same workspace, never to an outside recipient' },
   'GET /public/time-off-feed/:token': { verdict: 'internal', why: "ticket #1435: a calendar app fetches the token holder's own Time off view; read-only, no run credential is involved (the token is the credential), nothing is written or sent" },

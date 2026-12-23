@@ -1,6 +1,6 @@
 {
-  "id": "2c417a3f-4dc1-468f-87e4-24ddd7c5d7d7",
-  "prevId": "8444e1ed-6f8b-4623-8158-0de6cbb29653",
+  "id": "de4d4fcf-b132-4d29-b358-879fd258a1c5",
+  "prevId": "bf9cfa90-ed37-458f-8255-65daeb7e34b9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -742,6 +742,34 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "activity_time_off_decisions_idx": {
+          "name": "activity_time_off_decisions_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"activity_events\".\"type\" IN ('time_off.request_approved', 'time_off.request_declined')",
           "concurrently": false,
           "method": "btree",
           "with": {}
