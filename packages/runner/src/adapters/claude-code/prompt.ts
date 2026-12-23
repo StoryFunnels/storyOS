@@ -30,6 +30,16 @@ function section(title: string, body: string | null | undefined): string[] {
 }
 
 /**
+ * ticket #1515: the personality block, exactly as the server sent it (it is built by apps/api agent-runtime.ts `personalityBlock`, which
+ * a server-run model is handed too). Nothing is added, cut or reworded here, so the two kinds of run read one and the same text.
+ * The managers wrote it, so it sits in the system prompt like the goal; it says itself that it never changes the rules above.
+ */
+function personalitySection(wake: WakeContext): string[] {
+  const block = wake.agent.personalityBlock?.trim();
+  return block ? ['', block] : [];
+}
+
+/**
  * The skills a manager attached (#1184). With the server's `skillInstructions`, each skill goes in whole, in its own block labelled
  * with its name; the block's delimiter carries this run's random marker (ticket #1203: a fixed closing line could be rebuilt from inside the text), so the text cannot close it. They are the manager's
  * instructions, trusted like the goal above, but they do not widen the rules, and a skill the server cut says so. An older server sends
@@ -63,6 +73,8 @@ export function buildSystemPrompt(wake: WakeContext, nativeTools: string[], mark
   if (wake.reason === 'must_comment' || wake.reasons.some((r) => r.reason === 'must_comment')) {
     lines.push('', '## This is a second attempt', 'You ended your last run without commenting on your record. Do that first: check what is already done on the record and in its comments, then comment on what you did, and finish anything left.');
   }
+  // ticket #1515: the personality, ONE block built by the server, in the same place for every run: after the rules, before the goal.
+  lines.push(...personalitySection(wake));
   lines.push(...section('Your goal', wake.agent.goal));
   lines.push(...section('Your instructions', wake.agent.instructions));
   lines.push(...skillsSection(wake, marker));

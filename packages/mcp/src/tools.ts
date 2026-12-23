@@ -911,6 +911,9 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   // #1138 — read-only on purpose: an agent's budget is set by the person who manages it (the API refuses an agent writing its own), so the tool only reads it.
   get_agent_budget: 'read',
   get_agent_usage: 'read',
+  // ticket #1515 - the personality is a person's setting. `write` scope for the set (never run credentials: the API refuses them and an agent's own token).
+  get_agent_personality: 'read',
+  set_agent_personality: 'write',
   // #231 — read-only on purpose: the rules that refuse an agent's writes are not the agent's to change (see coverage.ts).
   list_validation_rules: 'read',
   get_validation_rule_violations: 'read',
@@ -7391,6 +7394,58 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       const ws = await resolveWorkspace(client, workspace);
       const res = await unwrap<unknown>(
         client.GET('/api/v1/workspaces/{ws}/agents/{agent}/wake-sources', { params: { path: { ws: ws.id, agent } } } as never),
+      );
+      return text(res);
+    }),
+  );
+
+  reg(
+    'get_agent_personality',
+    {
+      title: "An agent's personality and avatar",
+      short:
+        "An agent's personality (three 0-100 dials, voice, Always/Never lines, good and bad examples with a reason), its avatar, and the exact block its next run is handed. [Full notes: get_started section \"TOOL NOTES get_agent_personality\"]",
+      description:
+        "An agent's PERSONALITY, avatar and the exact text its next run is handed. `personality`: `traits` {formality, detail, initiative}, each a whole number 0-100 (formality 0 = warm, 100 = formal; detail 0 = brief, 100 = thorough; initiative 0 = asks first, 100 = decides on its own; a dial that is not set is left out of the block, it is NOT 50), `voice` (text), `always` and `never` (lists of one-line rules) and `examples` {good, bad}, each example {text, reason}. Always the whole shape with empty defaults. `has_personality` false: the agent has none and its runs are exactly what they were before this existed. `avatar` is null, {kind:'builtin', key} (one of `builtin_avatars`) or {kind:'upload', file_id, url}. `prompt_block` is the block every run of the agent is handed, API-driven and Runner alike, in the same place (after the rules, before the goal): `text` (null = none), `chars`, and `dropped_chars`, the number of characters the size limit (`cap_chars`) cut off the end of it; above 0 means the agent is NOT given all of what is saved, and the text ends with a marker that says so. `revision` counts saves (0 = never set). An edit is used by the NEXT run: nothing is cached. Anyone who can see the agent can see its personality. The tool that changes it is set_agent_personality (a person's act; an agent's credential is refused).",
+      inputSchema: { workspace: z.string(), agent: z.string().describe("The agent record's uuid or public number (from get_agents/query_records).") },
+    },
+    handle<{ workspace: string; agent: string }>(async ({ workspace, agent }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const res = await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/agents/{agent}/personality', { params: { path: { ws: ws.id, agent } } } as never));
+      return text(res);
+    }),
+  );
+
+  reg(
+    'set_agent_personality',
+    {
+      title: "Set an agent's personality and avatar",
+      short:
+        "Change an agent's personality and/or avatar: each part passed (traits, voice, always, never, examples) REPLACES that part whole, the rest is kept; avatar null removes it; clear removes everything. The agent's manager or an admin only, never an agent. [Full notes: get_started section \"TOOL NOTES set_agent_personality\"]",
+      description:
+        "Change an agent's personality and/or avatar. Only what is passed changes: each of `traits`, `voice`, `always`, `never` and `examples` REPLACES that part WHOLE (an `always` list is the whole new list, so the current one comes from get_agent_personality), and a part left out is kept. `traits` {formality, detail, initiative}: whole numbers 0-100 (formality 0 warm - 100 formal; detail 0 brief - 100 thorough; initiative 0 asks first - 100 decides on its own); {} clears the dials. `voice` at most 1000 characters. `always` and `never`: at most 8 one-line rules each, 200 characters per line, no line breaks. `examples` {good, bad}: at most 5 of each, each {text up to 600 characters, reason up to 300 characters}; the reason is required, it is what the agent learns from. `avatar`: {kind:'builtin', key} with a key from get_agent_personality `builtin_avatars`, or {kind:'upload', file_id} for a png, jpeg, gif or webp image of at most 2 MB already uploaded to this workspace (an SVG is refused); null removes it. `clear: true` removes the whole personality and avatar and cannot be combined with other parts. An unknown key or a value out of range is refused (422) and nothing is saved. The next run of the agent uses what is saved: it appears as a Personality block in the same place for every run, and the block has a size limit (get_agent_personality `prompt_block.dropped_chars` shows whether anything was cut). It shapes tone and manner only: it never widens the agent's scope, budget or what needs approval. Only a workspace admin or the person who manages the agent may change it (403 otherwise), and never an agent's own credential, for itself or another agent. Returns what get_agent_personality returns.",
+      inputSchema: {
+        workspace: z.string(),
+        agent: z.string().describe("The agent record's uuid or public number (from get_agents/query_records)."),
+        traits: z.object({ formality: z.number().int().min(0).max(100).optional(), detail: z.number().int().min(0).max(100).optional(), initiative: z.number().int().min(0).max(100).optional() }).optional().describe('Replaces all three dials; {} clears them.'),
+        voice: z.string().max(1000).optional(),
+        always: z.array(z.string()).max(8).optional().describe('Replaces the whole list.'),
+        never: z.array(z.string()).max(8).optional().describe('Replaces the whole list.'),
+        examples: z.object({ good: z.array(z.object({ text: z.string(), reason: z.string() })).max(5).optional(), bad: z.array(z.object({ text: z.string(), reason: z.string() })).max(5).optional() }).optional().describe('Replaces both lists.'),
+        avatar: z.union([z.object({ kind: z.literal('builtin'), key: z.string() }), z.object({ kind: z.literal('upload'), file_id: z.string() }), z.null()]).optional().describe('A built-in key, an uploaded file id, or null to remove.'),
+        clear: z.boolean().optional().describe('true removes the whole personality and avatar.'),
+      },
+    },
+    handle<{ workspace: string; agent: string; clear?: boolean; [k: string]: unknown }>(async ({ workspace, agent, clear, ...patch }) => {
+      const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+      if (clear && Object.keys(given).length > 0) throw new Error('clear removes everything: it cannot be combined with other parts.');
+      if (!clear && Object.keys(given).length === 0) throw new Error('Nothing to change: pass at least one of traits, voice, always, never, examples, avatar, or clear: true.');
+      const ws = await resolveWorkspace(client, workspace);
+      const params = { params: { path: { ws: ws.id, agent } } };
+      const res = await unwrap<unknown>(
+        clear
+          ? client.DELETE('/api/v1/workspaces/{ws}/agents/{agent}/personality', params as never)
+          : client.PATCH('/api/v1/workspaces/{ws}/agents/{agent}/personality', { ...params, body: given as never } as never),
       );
       return text(res);
     }),

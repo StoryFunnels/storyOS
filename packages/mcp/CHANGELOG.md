@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **New tools `get_agent_personality` and `set_agent_personality`**: an agent's personality
+  (three 0 to 100 dials, voice, Always and Never lines, good and bad examples) and avatar,
+  the exact block its next run is handed, and how much the size limit cut. Changing it is
+  for the agent's manager or an admin; an agent's own credential is refused.
 - **New tool `get_agent_usage`**: runs, tokens and an estimated cost for a period,
   grouped by agent, by model and by week. The cost is an estimate at API prices,
   not a bill, and a run with no reported cost is counted in `runs_without_cost`.

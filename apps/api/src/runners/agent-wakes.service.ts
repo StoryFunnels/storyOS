@@ -14,6 +14,7 @@ import { AccessService } from '../access/access.service';
 import type { EffectiveRole } from '../access/access.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SkillsService } from '../skills/skills.service';
+import { AgentPersonalityStore } from '../agents/agent-personality.store';
 import { SKILL_TEXT_CAP } from '../agents/agent-runtime';
 import type { Membership } from '../workspaces/workspace-access.guard';
 import { runnerConnection, offlineSince } from './runner-present';
@@ -166,7 +167,7 @@ export interface ClaimedWake {
   reasons: WakeReasonEntry[];
   depth: number;
   run_id: string | null;
-  agent: { id: string; name: string; goal: string | null; instructions: string | null; skills: string | null; skill_instructions: ClaimedSkill[]; target_databases: string | null; scope: { enforced: boolean; spaces: Array<{ id: string; name: string }>; databases: Array<{ id: string; name: string; space_id: string; via: 'database' | 'space' }>; unresolved: string[] }; model: string | null; tools: string[] };
+  agent: { id: string; name: string; goal: string | null; instructions: string | null; skills: string | null; skill_instructions: ClaimedSkill[]; personality_block: string | null; target_databases: string | null; scope: { enforced: boolean; spaces: Array<{ id: string; name: string }>; databases: Array<{ id: string; name: string; space_id: string; via: 'database' | 'space' }>; unresolved: string[] }; model: string | null; tools: string[] };
   record: { id: string; database_id: string; number: number | null } | null;
   context: unknown;
   /**
@@ -229,6 +230,8 @@ export class AgentWakesService {
     private readonly budgets: AgentBudgetService,
     /** ticket #1195: the ONE resolver of where an agent works (its databases plus its spaces' databases, read now). */
     private readonly agentScope: AgentScopeService,
+    /** ticket #1515: the agent's personality, read fresh at EVERY claim (never cached), so an edit is what the next run is handed. */
+    private readonly personalities: AgentPersonalityStore,
   ) {}
 
   registerRunHooks(hooks: WakeRunHooks): void {
@@ -846,6 +849,9 @@ export class AgentWakesService {
         // ticket #1110: the names only. The ids a line may carry are the server's own link, not something a Runner's tool needs to read.
         skills: typeof text('skills') === 'string' ? skillLabelsText(text('skills')) : null,
         skill_instructions: skills,
+        // ticket #1515: the personality block, built by agent-runtime.ts (`personalityBlock`) - the very text a server-run model gets, so a
+        // Runner run and a server run are handed one and the same block. null = the agent has none (the Runner then adds no section).
+        personality_block: (await this.personalities.blockFor(wake.workspaceId, wake.agentId))?.text ?? null,
         target_databases: typeof text('target_databases') === 'string' ? (text('target_databases') as string) : null,
         // ticket #1195: where the agent works, resolved at THIS claim (a space target includes databases added since the hire). When
         // `enforced`, the credential minted above is bound to exactly this set; the list is what the manager can open.

@@ -64,6 +64,7 @@ import {
   skillsLoadStep,
   stepsToMarkdown,
 } from './agent-runtime';
+import { AgentPersonalityStore } from './agent-personality.store';
 import type { AgentRuntime, AgentRunAgent, AgentRunSkill, AgentStep, ProposedAction } from './agent-runtime';
 import { SkillsService } from '../skills/skills.service';
 import { formatSkillRefs, parseSkillRefs, skillRefDisplay } from '../skills/skill-refs';
@@ -239,6 +240,8 @@ export class AgentsService implements OnModuleInit {
     private readonly skillsService: SkillsService,
     /** ticket #1130 / ADR-0021: the wake queue a `Your own AI` dispatch enqueues into instead of producing a finished handoff Run. */
     private readonly wakes: AgentWakesService,
+    /** ticket #1515: the agent's personality, read fresh when a run STARTS (never cached), so an edit is used by the next run. */
+    private readonly personalities: AgentPersonalityStore,
   ) {}
 
   /**
@@ -1330,6 +1333,7 @@ export class AgentsService implements OnModuleInit {
       targetDatabases: (agentRecord.values['target_databases'] as string | undefined) ?? undefined,
       aiMode,
       skills: loadedSkills,
+      personalityBlock: (await this.personalities.blockFor(workspaceId, agentRecord.id))?.text ?? null,
     };
 
     // ── Dispatch ──────────────────────────────────────────────────────────────

@@ -11,6 +11,8 @@ import { RecordsModule } from '../records/records.module';
 import { RelationsModule } from '../relations/relations.module';
 import { SkillsModule } from '../skills/skills.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
+import { AgentPersonalityController } from './agent-personality.controller';
+import { AgentPersonalityService } from './agent-personality.service';
 import { AgentScopeService } from './agent-scope';
 import { AgentRunStopController } from './agent-run-stop.controller';
 import { AgentRunStopService } from './agent-run-stop.service';
@@ -77,9 +79,10 @@ import { TyronChatClientResolver } from './tyron/tyron-chat-client-resolver';
     SkillsModule,
     WorkspacesModule,
   ],
-  controllers: [AgentsController, AgentRunStopController, ArchitectController, TyronThreadsController],
+  controllers: [AgentsController, AgentPersonalityController, AgentRunStopController, ArchitectController, TyronThreadsController],
   providers: [
     AgentsService,
+    AgentPersonalityService,
     AgentScopeService,
     AgentWakeSourcesService,
     AgentRunStopService,

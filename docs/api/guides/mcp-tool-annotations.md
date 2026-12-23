@@ -7,7 +7,7 @@ whether it only reads (`readOnlyHint`), whether it can delete or overwrite (`des
 (`idempotentHint`, stated only where it is true) and whether it can reach outside the workspace (`openWorldHint`). Claude and ChatGPT use them to decide what to
 run without asking, and both directories require them.
 
-For the 231 tools a customer connection is offered: 104 only read, 74 may delete or overwrite, 17 can reach outside StoryOS.
+For the 233 tools a customer connection is offered: 105 only read, 75 may delete or overwrite, 17 can reach outside StoryOS.
 
 **How to read the columns**
 
@@ -88,6 +88,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `fix_select_drift` | Fix select↔relation drift | no | yes |  | no |
 | `get_activity_event` | Get one past action and its credential | yes | no |  | no |
 | `get_agent_budget` | An agent's monthly budget and usage | yes | no |  | no |
+| `get_agent_personality` | An agent's personality and avatar | yes | no |  | no |
 | `get_agent_scope` | Where an agent works | yes | no |  | no |
 | `get_agent_usage` | What agents used: runs, tokens and estimated cost | yes | no |  | no |
 | `get_agent_wake_sources` | What can start an agent | yes | no |  | no |
@@ -213,6 +214,7 @@ The table is checked against what each tool's code actually calls: a read-only t
 | `run_button` | Run button | no | yes |  | no |
 | `run_skill` | Run skill | no | no |  | no |
 | `search` | Search records | yes | no |  | no |
+| `set_agent_personality` | Set an agent's personality and avatar | no | yes | yes | no |
 | `set_auto_link` | Set auto-link rules | no | yes | yes | no |
 | `set_default_view` | Set the default view | no | no | yes | no |
 | `set_favorite` | Star or unstar | no | no | yes | no |

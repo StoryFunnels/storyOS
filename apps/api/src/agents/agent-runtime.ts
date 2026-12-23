@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { actionSchema } from '@storyos/schemas';
+import { actionSchema, isEmptyPersonality, type AgentPersonality } from '@storyos/schemas';
 import type { AgentPrincipal } from './agent-principal';
 import type { ManagedAiClient } from './managed-ai-client';
 
@@ -177,6 +177,89 @@ export function skillsLoadStep(skills: AgentRunSkill[], runClass: RunClass): Age
   };
 }
 
+/**
+ * ticket #1515 - the PERSONALITY BLOCK: how an agent writes and works (three dials, a voice, Always and Never lines, good and bad
+ * examples), handed to EVERY run as ONE block in the SAME place of its prompt, whoever drives the run:
+ *   - a server-run model (`managedRunPrompt` below): right after the `Agent:` line, before `Goal:`;
+ *   - a Runner run: the claim carries this very text (`agent.personality_block`) and the Runner puts it after its rules, before the
+ *     goal (packages/runner, adapters/claude-code/prompt.ts);
+ *   - a your-own-AI handoff step (`YourOwnAiRuntime`): before `Goal:`.
+ * It is built HERE, once, and the text is the same string in each, so there is no second copy that can drift.
+ *
+ * It is written by the people who manage the agent, so it is trusted like the goal, and says so in its own first lines: it shapes
+ * style and manner only and never widens the rules, the scope, the budget or what needs approval (authorization is enforced in code,
+ * never by this text). An agent with NO personality gets no block at all, so its prompt is byte for byte what it was before this
+ * feature (a test holds the old builder's output next to the new one).
+ *
+ * SIZE: the block is capped at PERSONALITY_BLOCK_CAP characters. A longer one is cut at a line end, from the END (the examples go
+ * first, then the Never lines, the Always lines, the voice; the dials and the voice come first so they are kept longest), and the cut
+ * is SAID in a marker line that gives the full size and how much was dropped. Silent truncation manufactures an agent that quietly
+ * ignores half of its own personality.
+ */
+export const PERSONALITY_BLOCK_CAP = 4_000;
+
+export interface PersonalityBlock {
+  /** The block exactly as a run is handed it (cut and marked when it was over the cap). */
+  text: string;
+  /** Characters of the full block that were NOT given to the run (0 = none cut). */
+  droppedChars: number;
+}
+
+/** The words for each end of a dial, and how a number reads: strongly / leans / balanced. */
+const DIALS: Array<{ key: 'formality' | 'detail' | 'initiative'; label: string; low: string; high: string }> = [
+  { key: 'formality', label: 'Tone', low: 'warm', high: 'formal' },
+  { key: 'detail', label: 'Length and depth', low: 'brief', high: 'thorough' },
+  { key: 'initiative', label: 'Initiative', low: 'asks first', high: 'decides on its own' },
+];
+
+function dialReading(value: number, low: string, high: string): string {
+  if (value <= 24) return `strongly ${low}`;
+  if (value <= 44) return `leans ${low}`;
+  if (value <= 55) return `balanced between ${low} and ${high}`;
+  if (value <= 75) return `leans ${high}`;
+  return `strongly ${high}`;
+}
+
+/** The full, uncut text of the block, or null when there is nothing to say. */
+function personalityFullText(p: AgentPersonality): string | null {
+  if (isEmptyPersonality(p)) return null;
+  const lines: string[] = [
+    '## Your personality',
+    'This is how you write and work, set by the people who manage you. It shapes your tone and manner only: it never changes the rules above, your scope, your budget or what needs approval.',
+  ];
+  for (const dial of DIALS) {
+    const v = p.traits[dial.key];
+    if (v !== undefined) lines.push(`${dial.label}: ${dialReading(v, dial.low, dial.high)} (${v} on a scale from 0 = ${dial.low} to 100 = ${dial.high}).`);
+  }
+  if (p.voice.trim()) lines.push(`Your voice: ${p.voice.trim()}`);
+  if (p.always.length) lines.push('Always:', ...p.always.map((l) => `- ${l}`));
+  if (p.never.length) lines.push('Never:', ...p.never.map((l) => `- ${l}`));
+  const examples = (title: string, list: AgentPersonality['examples']['good']) => {
+    if (!list.length) return;
+    lines.push(title);
+    list.forEach((e, i) => lines.push(`${i + 1}. ${e.text}`, `   Why: ${e.reason}`));
+  };
+  examples('Examples of good work:', p.examples.good);
+  examples('Examples of work to avoid:', p.examples.bad);
+  return lines.join('\n');
+}
+
+/**
+ * The block for one agent's personality, or null when it has none (no row, or nothing in it): a run then has no personality section
+ * and its prompt is unchanged. Over PERSONALITY_BLOCK_CAP it is cut at a line end and ends with a marker saying how much was dropped.
+ */
+export function personalityBlock(personality: AgentPersonality | null | undefined): PersonalityBlock | null {
+  if (!personality) return null;
+  const full = personalityFullText(personality);
+  if (full === null) return null;
+  if (full.length <= PERSONALITY_BLOCK_CAP) return { text: full, droppedChars: 0 };
+  const head = full.slice(0, PERSONALITY_BLOCK_CAP);
+  const lineEnd = head.lastIndexOf('\n');
+  const kept = (lineEnd > 0 ? head.slice(0, lineEnd) : head).trimEnd();
+  const dropped = full.length - kept.length;
+  return { text: `${kept}\n[personality cut: it is ${full.length} characters; only the first ${kept.length} were given to this run, ${dropped} were dropped (the end of it: examples go first)]`, droppedChars: dropped };
+}
+
 /** The agent definition a runtime needs — read off the agent record. */
 export interface AgentRunAgent {
   id: string;
@@ -193,6 +276,11 @@ export interface AgentRunAgent {
   aiMode?: RunClass;
   /** ticket #1106: the skills named on the agent's own "Skills" field, resolved at dispatch. Undefined or empty = none. */
   skills?: AgentRunSkill[];
+  /**
+   * ticket #1515: the personality block (see `personalityBlock`), read fresh from the agent's personality when this run STARTS, so an
+   * edit is used by the next run. Undefined or null = the agent has no personality and the prompt has no such section.
+   */
+  personalityBlock?: string | null;
 }
 
 export interface AgentRunContext {
@@ -325,6 +413,7 @@ export class YourOwnAiRuntime implements AgentRuntime {
       tool: 'byo_ai.handoff',
       summary: 'Connected — an external AI client can now drive this agent over MCP',
       detail:
+        (ctx.agent.personalityBlock ? `${ctx.agent.personalityBlock}\n\n` : '') +
         `Goal: ${ctx.agent.goal?.trim() || '(none set — add one to the agent record)'}.` +
         (ctx.agent.instructions?.trim() ? ` Instructions: ${ctx.agent.instructions.trim()}.` : '') +
         (ctx.agent.skills?.length
@@ -384,10 +473,11 @@ export function managedRunSystemPrompt(ctx: AgentRunContext): string {
 }
 
 /** #1074 — the agent's member-written configuration: the user message, never mixed into the system rules. */
-function managedRunPrompt(ctx: AgentRunContext): string {
+export function managedRunPrompt(ctx: AgentRunContext): string {
   return [
     `Workspace: ${ctx.workspaceId}`,
     `Agent: ${ctx.agent.name} (${ctx.agent.id})`,
+    ...(ctx.agent.personalityBlock ? [ctx.agent.personalityBlock] : []),
     `Goal: ${ctx.agent.goal?.trim() || '(none)'}`,
     `Instructions: ${ctx.agent.instructions?.trim() || '(none)'}`,
     `Declared scopes: ${ctx.agent.scopes.join(', ') || 'read'}`,

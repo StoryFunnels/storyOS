@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { AgentPersonalityStore } from '../agents/agent-personality.store';
 import { AgentScopeService } from '../agents/agent-scope';
 import { RecordsModule } from '../records/records.module';
 import { AgentWakesController } from './agent-wakes.controller';
@@ -23,7 +24,7 @@ import { RunnersService } from './runners.service';
 @Module({
   imports: [RecordsModule, SkillsModule],
   controllers: [RunnersController, RunnerApiController, AgentWakesController, AgentUsageController],
-  providers: [AgentScopeService, RunnersService, AgentWakesService, AgentCatchUpService, RunStepsService, AgentBudgetService, AgentUsageService, RunnerAuthGuard, RunnerSweeperService],
-  exports: [RunnersService, AgentWakesService, AgentBudgetService],
+  providers: [AgentScopeService, AgentPersonalityStore, RunnersService, AgentWakesService, AgentCatchUpService, RunStepsService, AgentBudgetService, AgentUsageService, RunnerAuthGuard, RunnerSweeperService],
+  exports: [RunnersService, AgentWakesService, AgentBudgetService, AgentPersonalityStore],
 })
 export class RunnersModule {}
