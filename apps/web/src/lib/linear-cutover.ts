@@ -93,7 +93,7 @@ export function skippedNote(skipped: string[], skippedCount: number): string | n
 }
 
 /**
- * Ticket #1478: the line that says images still live in Linear. Shown while descriptions + comments > 0, hidden at 0, and never for a
+ * Ticket #1478: the line that says images still live in Linear (it counts descriptions and comments, not images). Shown while descriptions + comments > 0, hidden at 0, and never for a
  * member (the API sends the count to admins only; an absent count is NOT zero, so it says nothing rather than "0 images").
  * The count includes an image that can never be copied (a failed or non-image file), so it can stay above 0 after a repair: this says
  * what is true ("still live in Linear"), and never promises that a repair will clear it.
@@ -103,9 +103,13 @@ export function hostedImagesNote(team: OwnershipTeam): string | null {
   if (!c) return null;
   const total = c.descriptions + c.comments;
   if (total <= 0) return null;
-  const parts = [
-    c.descriptions > 0 ? `${count(c.descriptions)} in descriptions` : null,
-    c.comments > 0 ? `${count(c.comments)} in comments` : null,
-  ].filter(Boolean);
-  return `${total === 1 ? '1 image still lives' : `${count(total)} images still live`} in Linear (${parts.join(', ')}). Until they are copied into StoryOS they depend on your Linear workspace: if it is closed, they stop loading.`;
+  // The API counts the descriptions and comments that hold at least one Linear image, NOT the images: so say what is counted.
+  const places = [
+    c.descriptions > 0 ? `${count(c.descriptions)} ${c.descriptions === 1 ? 'description' : 'descriptions'}` : null,
+    c.comments > 0 ? `${count(c.comments)} ${c.comments === 1 ? 'comment' : 'comments'}` : null,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  const holds = total === 1 ? 'still holds an image that lives' : 'still hold images that live';
+  return `${places} ${holds} in Linear. Until they are copied into StoryOS they depend on your Linear workspace: if it is closed, they stop loading.`;
 }

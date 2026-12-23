@@ -58,14 +58,14 @@ describe('hostedImagesNote (ticket #1478)', () => {
     expect(hostedImagesNote(withImages(undefined))).toBeNull();
     expect(hostedImagesNote(withImages({ descriptions: 0, comments: 0 }))).toBeNull();
   });
-  it('names where the images are, and never promises a repair clears it', () => {
-    const n = hostedImagesNote(withImages({ descriptions: 12, comments: 3 }))!;
-    expect(n).toContain('15 images still live in Linear');
-    expect(n).toContain('12 in descriptions');
-    expect(n).toContain('3 in comments');
+  it('says what is counted (descriptions and comments that hold images), and never promises a repair clears it', () => {
+    const n = hostedImagesNote(withImages({ descriptions: 2, comments: 1 }))!;
+    expect(n).toContain('2 descriptions and 1 comment still hold images that live in Linear.');
     expect(n).not.toMatch(/repair/i);
+    expect(n).not.toMatch(/\d+ images/);
   });
   it('is singular for one, and omits an empty part', () => {
-    expect(hostedImagesNote(withImages({ descriptions: 0, comments: 1 }))).toContain('1 image still lives in Linear (1 in comments)');
+    expect(hostedImagesNote(withImages({ descriptions: 0, comments: 1 }))).toContain('1 comment still holds an image that lives in Linear.');
+    expect(hostedImagesNote(withImages({ descriptions: 3, comments: 0 }))).toContain('3 descriptions still hold images that live in Linear.');
   });
 });
