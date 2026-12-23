@@ -111,13 +111,13 @@ describe('what Linear answers', () => {
 
   it('a 429 waits for Retry-After and tries again, a bounded number of times', async () => {
     const waits: number[] = [];
-    const ok = await get(OK, (_u, n) => (n < 3 ? respond(429, null, { 'retry-after': '7' }) : respond(200, PNG)), { sleep: async (ms) => { waits.push(ms); } });
+    const ok = await get(OK, (_u, n) => (n < 3 ? respond(429, null, { 'retry-after': '7' }) : respond(200, PNG)), { now: () => 1_000_000, sleep: async (ms) => { waits.push(ms); } });
     expect(ok.ok).toBe(true);
     expect(waits).toEqual([7000, 7000]);
     seen = [];
-    // The sleep is injected here too: without it this call really waited 1 s twice, which under a loaded runner could run into the test timeout (a flake on main).
+    // `get` already defaults to a no-op sleep; the clock is pinned in both calls because the wait is `reset - now()` and the code reads the clock twice, so a real clock ticking a millisecond between the reads gives 6999 instead of 7000.
     const bounded: number[] = [];
-    const never = await get(OK, () => respond(429, null, { 'retry-after': '1' }), { maxRateLimitWaits: 2, sleep: async (ms) => { bounded.push(ms); } });
+    const never = await get(OK, () => respond(429, null, { 'retry-after': '1' }), { maxRateLimitWaits: 2, now: () => 1_000_000, sleep: async (ms) => { bounded.push(ms); } });
     expect(never).toMatchObject({ ok: false, reason: 'rate_limited' });
     expect(seen).toHaveLength(3);
     expect(bounded).toEqual([1000, 1000]);
