@@ -13,8 +13,10 @@ What exists, so a new source builds on it rather than around it:
 | Shell | `imports/` | `ImportSource`: the contract that makes an importer drivable from a person's AI: is it connected, what can be imported, a preview, a start, progress, a report. Plus the routes and the rules below. |
 | Linear | `integrations/linear-import-source.ts` | The first `ImportSource`, a thin wrapper over `LinearService` (`dryRun`, `startSync`, `getConfig`): admin only, imports the teams its settings choose (`selection: 'all_configured'`). |
 
-Not yet on the shell (follow-ups): **CSV** (it is a file upload, which an AI cannot attach; it keeps its own route), **Airtable** (ticket
-#548, the first source written against the shell), **Trello** (ticket #1490), Notion, ClickUp, Asana, monday.com.
+Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below).
+
+Not yet on the shell (follow-ups): **CSV** (it is a file upload, which an AI cannot attach; it keeps its own route), **Trello** (ticket #1490),
+Notion, ClickUp, Asana, monday.com.
 
 ### The interface
 
@@ -97,6 +99,64 @@ and rehosted by the framework.
 - **Gotchas:** **attachment URLs expire ~2h ⚠** (download during apply);
   formula/rollup/lookup are read-only computed values (import static v1). Stable
   `app/tbl/fld/rec…` ids → excellent idempotency keys.
+
+### What ticket #548 built (the Airtable importer)
+
+`apps/api/src/airtable-import/`. An `ImportSource` (`airtable`, admin only, `selection: 'items'` where an item is a base id, nobody invitable)
+on the shared routes and the one MCP tool. **No migration**: run state lives in `workspaces.settings.airtable_imports` like the Linear importer's.
+
+**The credential.** A personal access token, entered ONLY on the StoryOS connection page (provider `airtable`, tier `api_key`, Tier A). It is
+read from the sealed connection by `airtable-token.ts` and held only by `airtable-client.ts`, which builds every URL on `api.airtable.com`
+(ids are shape-checked, a redirect is never followed) and puts none of an answer into an error. The attachment host gets NO credential:
+`airtable-files.ts`' `headersFor` has no authorization branch at all, and `allowFirst` admits only https on `dl.airtable.com` and
+`*.airtableusercontent.com`.
+
+**The run.** Per base: ONE schema call, then one call per 100 records, a table at a time (pageSize 100, the cursor Airtable gives). Every call is
+counted, a 429 included, because Airtable's free plan allows 1,000 calls a month. A 429 waits 30 seconds and asks again (up to six times);
+requests to one base are at least 250 ms apart (4 a second, under the 5). `max_api_calls` (default 500) stops the run BEFORE the call that would
+pass it; starting again carries on from the checkpoint, and the spent calls add up. A clean import of a base with N records costs
+`2 + ceil(rows per table / 100)` summed per table calls; the preview that counts rows costs the same again (`count_rows: false` previews the schema
+alone, one call a base).
+
+**Safe to run again.** Every table gets a hidden unique text field "Airtable ID" holding the `rec...` id; a record is an upsert on it
+(`ExternalIdUpsertService`), so a second run updates and never duplicates. What was made (space, databases, fields, option ids, relations) is
+remembered by Airtable id in the run state, so a second run finds it. A person deleting a made database, field or relation between runs gets it
+put back, and the report says so. A run is chunked and checkpointed after every page; a run whose process died (no failure written, the lock's
+heartbeat gone stale) is taken over by the next start for the same bases and finished. The lock is per workspace and a second start while
+the heartbeat is fresh is a 409. The resumed run ends where a clean one ends (compared record for record and link for link in the tests).
+
+**How each type maps** (the table is data in `airtable-mapping.ts`, so a recorded real answer needs no code change):
+
+| Airtable | StoryOS | Note |
+|---|---|---|
+| singleLineText, phoneNumber | text | |
+| multilineText | text (multiline) | |
+| richText | rich_text | markdown to blocks |
+| email, url | email, url | a bare domain gets `https://` |
+| number, rating | number | precision kept |
+| currency | number, currency format | when the symbol is a known code, else plain with a reported loss |
+| percent | number, percent | Airtable stores 0.12 for 12%; StoryOS stores 12 |
+| duration | number (seconds) | |
+| checkbox | checkbox | absent is false |
+| date, dateTime | date (with time for dateTime) | |
+| singleSelect, multipleSelects | select, multi_select | options made with their OWN ids; values are NAMES in Airtable's records and resolve by name; the colour is kept when the palette has an equivalent (hue; yellow becomes gold) |
+| single/multipleCollaborators | user | matched to an EXISTING member by email; anyone else is reported and left empty; **nobody is ever invited** |
+| multipleAttachments | attachment | FETCHED (signed URLs expire in about two hours), never linked; a file that is too large or of a type StoryOS does not accept is reported |
+| multipleRecordLinks | relation | both Airtable directions collapse into ONE relation; `prefersSingleRecordLink` on exactly one side makes it one-to-many with that side the "many"; both or neither is many-to-many; a link with no reverse field gets one made; a link into ANOTHER base is dropped and reported. **A relation is never offered as a plain column destination** (ticket #477) |
+| formula, lookup, rollup, count | the result type, as a plain value | copied once, does NOT recalculate; reported per field. A real formula needs a hand-built StoryOS formula |
+| autoNumber, createdTime, lastModifiedTime | the result type, as a plain value | copied once, reported; the record's own created-at is stamped from Airtable's `createdTime` |
+| barcode | text (the code) | the symbology is lost, reported |
+| aiText | text (the generated text) | the prompt is lost, reported; a cell still generating or failed is empty |
+| button, createdBy, lastModifiedBy | not imported | reported per field |
+| anything unknown | not imported | reported per field |
+
+Views, filters, sorts, grouping, interfaces, automations, extensions, comments, record history and permissions are not imported, and the preview
+says so every time.
+
+**What the tests prove, and what they cannot.** The suite drives the real routes and the real MCP tool against a FAKE Airtable
+(`apps/api/test/helpers/airtable-fake.ts`) served from hand-written fixtures (`apps/api/test/fixtures/airtable/pinewood/`), written from
+Airtable's published Web API documentation. They are not recordings: nothing in them proves the live API answers with those shapes. The fixtures
+README says how to record real answers once, read-only, with the token from an environment variable only.
 
 ## Notion
 

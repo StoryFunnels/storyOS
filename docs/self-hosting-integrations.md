@@ -26,6 +26,7 @@ or self-managed.
 | Provider | Connection id | What the user supplies |
 |---|---|---|
 | Apify | `apify` | Personal API token (used by scheduled sources) |
+| Airtable | `airtable` | A **personal access token** made on Airtable's own token page with two scopes only, `schema.bases:read` and `data.records:read`, and the bases to import added to it (used by the Airtable import). Read-only: the import never writes to Airtable. The token is only ever sent to `api.airtable.com`; it is never sent to the host that serves a file. |
 | Resend | `resend` | Resend API key (+ a verified from-address for `send_email`) |
 | SMTP | `smtp` | Host / port / from-address (optional user + pass) |
 | HTTP | `http` | Bearer token, basic auth, or a custom header for the `http_request` action, **plus a `base_url`**: the one URL prefix (scheme, host, port and path) the credential may be sent to. A rule on this connection can only call URLs inside it; anything else is refused before a request is made, and a redirect to another origin drops the credential. A connection made before `base_url` existed sends nothing until an admin sets one (`PATCH /workspaces/{ws}/connections/{id}` with `{ "base_url": "https://api.example.com/v1" }`). |
