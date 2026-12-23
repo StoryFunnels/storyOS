@@ -292,7 +292,7 @@ describe('what must be KEPT: every field the list already returned is still ther
     const row = body.data.find((r: { id: string }) => r.id === id);
     expect(Object.keys(row).sort()).toEqual(
       [
-        'agents', 'chosen_tool', 'connected', 'connection', 'hold', 'id', 'last_seen_at', 'name', 'offline_since', 'paired_at', 'pause_reason',
+        'agents', 'chosen_tool', 'connected', 'connection', 'hold', 'id', 'last_seen_at', 'name', 'needs_login', 'offline_since', 'paired_at', 'pause_reason',
         'paused_until', 'pending_expires_at', 'protocol_version', 'reserve_measurable', 'reserve_percent', 'reserve_unmeasurable_message',
         'runner_version', 'status', 'tools', 'working_hours', 'working_hours_closes_at', 'working_hours_resumes_at', 'within_working_hours',
       ].sort(),

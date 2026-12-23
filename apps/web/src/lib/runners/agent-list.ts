@@ -26,6 +26,7 @@ const RUN_STATE_COLUMN: Record<RunStateName, { ran: boolean; word: string }> = {
   waiting_for_hours: { ran: true, word: 'Waiting for hours' },
   waiting_for_reserve: { ran: true, word: 'Waiting for reserve' },
   waiting_for_budget: { ran: true, word: 'Budget reached' },
+  waiting_for_login: { ran: true, word: 'Sign in needed' },
   canceled: { ran: false, word: '' },
   waiting_for_runner: { ran: false, word: '' },
   runner_offline: { ran: false, word: '' },

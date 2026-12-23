@@ -223,8 +223,36 @@ function normaliseEpoch(n: number): number {
   return n > 1e11 ? n : n * 1000;
 }
 
-export const LOGIN_HELP =
-  'Claude Code on this computer is not signed in, or its sign-in has expired. Open a terminal on this computer, run `claude`, sign in, then let the Runner try again.';
+/** The command that renews the login, exactly as a person types it in a terminal on this computer (ticket #1520). */
+export const LOGIN_COMMAND = 'claude /login';
+
+export const LOGIN_HELP = `The Claude login on this computer needs renewing. Open a terminal on this computer, run \`${LOGIN_COMMAND}\` and sign in. The Runner notices by itself and picks the waiting work up again.`;
+
+/** Phrases that mean "the login is the problem", whatever else the CLI says around them. */
+const LOGIN_STRONG = [
+  /Failed to authenticate/i,
+  /authentication_error/i,
+  /OAuth (?:access )?token[^.\n]{0,40}\b(?:revoked|expired|invalid)\b/i,
+  /Invalid (?:API key|bearer token|authentication credentials)/i,
+  /not (?:logged|signed) in/i,
+  /(?:please )?run \/login/i,
+  /re-?authenticate/i,
+];
+/** A bare 401 is not enough (a page the agent fetched may have returned one): it counts only beside a word about credentials. */
+const LOGIN_401 = /\b401\b/;
+const LOGIN_CREDENTIAL_WORD = /unauthori[sz]ed|authenticat|oauth|token|credential|login|sign(?:ed)? in/i;
+
+/**
+ * ticket #1520 — is this failed run a LOGIN failure? Seen on a real Mac (Claude Code 2.1.104): `claude auth status` said `loggedIn: true`
+ * while every `claude -p` failed with HTTP 401 "OAuth access token has been revoked". Tolerant on purpose: the assistant event's
+ * `error: "authentication_failed"` (captured live), or the words of the failure anywhere the CLI wrote them. Called only for a run that
+ * did NOT succeed, so a successful agent that merely wrote "401" in a comment is never read as a login problem.
+ */
+export function readLoginFailure(state: StreamState, outcome: Pick<SpawnOutcome, 'stderr'>): boolean {
+  if (state.assistantErrors.includes('authentication_failed')) return true;
+  const texts = [state.result?.text ?? '', state.lastAssistantText, outcome.stderr];
+  return texts.some((t) => LOGIN_STRONG.some((re) => re.test(t)) || (LOGIN_401.test(t) && LOGIN_CREDENTIAL_WORD.test(t)));
+}
 
 export interface InterpretInput {
   state: StreamState;
@@ -238,7 +266,7 @@ export function interpret({ state, outcome, toolVersion, now }: InterpretInput):
   const cost = costOf(state);
   const model = modelOf(state);
   // Cost and model ride along on every result built from a stream, whatever the exit: a run that failed or hit a limit still spent them.
-  const base = { toolVersion, ...(sessionId ? { sessionId } : {}), ...(cost !== null ? { estimatedCostUsd: cost } : {}), ...(model ? { model } : {}) };
+  const base = { toolVersion, ...(cost !== null ? { estimatedCostUsd: cost } : {}), ...(model ? { model } : {}) };
   const usage = usageOf(state);
 
   if (outcome.spawnError) {
@@ -254,7 +282,9 @@ export function interpret({ state, outcome, toolVersion, now }: InterpretInput):
   if (!failed && r) {
     const refused = [...new Set(r.denials)];
     const note = refused.length ? `\n\n[Refused by this agent's tool allowlist: ${refused.join(', ')}.]` : '';
-    return { ...base, exit: 'ok', usage, summary: cap(r.text || state.lastAssistantText, SUMMARY_CAP) + note };
+    // ticket #1520: the session id of a run that did not succeed is never kept as one to continue (ticket #1509): a failed run still
+    // writes a transcript, and resuming it would continue from a broken state. Only this branch sets it.
+    return { ...base, exit: 'ok', usage, summary: cap(r.text || state.lastAssistantText, SUMMARY_CAP) + note, ...(sessionId ? { sessionId } : {}) };
   }
 
   const limit = readLimit(state, now);
@@ -268,8 +298,9 @@ export function interpret({ state, outcome, toolVersion, now }: InterpretInput):
       error: `Claude Code stopped at a subscription usage limit (${limit.why})${limit.until ? `; it lifts at ${limit.until}` : '; the CLI gave no reset time'}.`,
     };
   }
-  if (state.assistantErrors.includes('authentication_failed') || /Failed to authenticate|authentication_error|Invalid API key|not logged in/i.test(r?.text ?? '')) {
-    return { ...base, exit: 'error', usage, summary: '', error: LOGIN_HELP };
+  if (readLoginFailure(state, outcome)) {
+    // A reason CODE, not raw output: the server turns it into "the Claude login needs renewing" on the Runner and on the run.
+    return { ...base, exit: 'error', reason: 'login_expired', usage, summary: '', error: LOGIN_HELP };
   }
   const detail = r?.text || state.lastAssistantText || outcome.stderr || (r?.subtype ? `result ${r.subtype}` : `exit ${outcome.code ?? outcome.killedBy ?? 'unknown'}`);
   const why = r ? `Claude Code reported an error${r.subtype && r.subtype !== 'success' ? ` (${r.subtype})` : ''}` : `Claude Code ended with exit ${outcome.code ?? outcome.killedBy ?? 'unknown'} and no result`;

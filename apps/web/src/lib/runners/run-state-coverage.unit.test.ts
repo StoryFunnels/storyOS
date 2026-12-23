@@ -69,3 +69,19 @@ describe('every run state the API can emit has a describeRun case (ticket #1248)
     expect(bare.label).toBe('Monthly budget reached');
   });
 });
+
+describe('ticket #1520: waiting_for_login', () => {
+  const login = (o: Record<string, unknown> = {}): WakeDto => ({ ...wake('waiting_for_login'), run_state: { state: 'waiting_for_login', runner_name: 'Studio Mac', tool: 'claude-code', fix_command: 'claude /login', ...o } });
+  it('names the Runner and the exact command, promises no time, and is not the calm grey of a rule', () => {
+    const line = describeRun(login(), { timeZone: 'UTC' });
+    expect(line.label).toBe('Waiting for Studio Mac to be signed in again');
+    expect(line.sub).toContain('claude /login');
+    expect(line.tone).toBe('fail');
+    expect(line.label).not.toMatch(/resumes|at \d/);
+  });
+  it('a guest is not shown the machine or the command', () => {
+    const line = describeRun(login({ runner_name: 'A Runner', fix_command: undefined }), { timeZone: 'UTC', masked: true });
+    expect(line.label).toBe('Waiting for a Runner to be signed in again');
+    expect(line.sub ?? '').not.toContain('claude');
+  });
+});

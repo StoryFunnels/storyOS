@@ -64,6 +64,8 @@ if (record) {
       mcpConfigPath: cfgPath ?? null,
       mcpConfig: cfg,
       mcpConfigMode: cfgMode,
+      // ticket #1520: every CLAUDE* variable (and the gateway one) the process was started with, so a test can see what the Runner passed down.
+      claudeEnv: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^CLAUDE/.test(k) || k === 'ANTHROPIC_BASE_URL')),
     }),
   );
 }
@@ -101,7 +103,39 @@ const result = (extra) => ({
 emit({ type: 'system', subtype: 'hook_started', hook_name: 'ignored' });
 emit(init);
 
+const REVOKED = 'Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth access token has been revoked"},"request_id":"req_Y"}';
+const fail401 = () => {
+  emit({ type: 'assistant', error: 'authentication_failed', message: { role: 'assistant', content: [{ type: 'text', text: REVOKED }] } });
+  // ticket #1520: what a failed run really reports with --output-format stream-json (Claude Code 2.1.104, seen on a real Mac): subtype
+  // "success" and is_error true, exit 1. The session id is on the result and was on init.
+  emit(result({ is_error: true, result: REVOKED, usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 }, duration_api_ms: 0 }));
+  process.exit(1);
+};
+
 switch (mode) {
+  case 'login_gated': {
+    // ticket #1520: works only while the file named by FAKE_CLAUDE_LOGIN_FILE does not say "revoked", and never when started in bare mode
+    // (CLAUDE_CODE_SIMPLE makes the real CLI skip the subscription login: the cause of the failures on a Runner started from a session).
+    let gate = '';
+    try {
+      gate = readFileSync(process.env.FAKE_CLAUDE_LOGIN_FILE ?? '', 'utf8').trim();
+    } catch {
+      // no file = healthy
+    }
+    if (gate === 'revoked' || process.env.CLAUDE_CODE_SIMPLE) fail401();
+    emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'mcp__storyos__add_comment', input: {} }] } });
+    emit(result({}));
+    process.exit(0);
+    break;
+  }
+  case 'revoked':
+    fail401();
+    break;
+  case 'success_is_error':
+    // subtype says success, is_error says it failed (a non-login failure), exit 1
+    emit(result({ is_error: true, result: 'The model refused to continue.' }));
+    process.exit(1);
+    break;
   case 'success':
     emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'mcp__storyos__add_comment', input: { body: 'SECRET-LOOKING-INPUT-NEVER-LOGGED' } }] } });
     emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } });

@@ -16,12 +16,25 @@ export const PROTOCOL_VERSION = 1;
 /** Paths under `<server>/api/v1/runner/v1`. */
 export const API_PREFIX = '/api/v1/runner/v1';
 
+/**
+ * ticket #1520: the tool's login is known to be broken on this computer (a run failed with a 401 / revoked / expired login) and the
+ * person must renew it. Present only while that is true; the Runner stops claiming meanwhile and drops it once a probe succeeds.
+ * `command` is what the person types, shown by StoryOS next to the sentence. Additive: an older server ignores it.
+ */
+export interface ToolLogin {
+  state: 'needs_renewal';
+  command: string;
+  /** ISO time the Runner first saw the failure. */
+  since?: string;
+}
+
 export interface ToolReport {
   id: string;
   name?: string;
   installed: boolean;
   version?: string;
   logged_in?: boolean;
+  login?: ToolLogin;
   capabilities?: Record<string, unknown>;
 }
 
@@ -135,7 +148,7 @@ export const EXIT_KINDS = ['ok', 'error', 'limit_reached', 'aborted', 'timeout']
 export type ExitKind = (typeof EXIT_KINDS)[number];
 
 /** Every property a tool report may carry (checked against the server's schema by the contract test). */
-export const TOOL_REPORT_FIELDS = ['id', 'name', 'installed', 'version', 'logged_in', 'capabilities'] as const;
+export const TOOL_REPORT_FIELDS = ['id', 'name', 'installed', 'version', 'logged_in', 'login', 'capabilities'] as const;
 
 export interface CompleteRequest {
   nonce: string;
@@ -146,9 +159,12 @@ export interface CompleteRequest {
   estimated_cost_usd?: number;
   /** The model exactly as the tool named it, version and all. Left out when the tool did not say. */
   model?: string;
+  /** Set only when `exit` is `ok` (ticket #1520): the id of a run that failed is never kept as one to continue. */
   session_id?: string;
   summary?: string;
   error?: string;
+  /** ticket #1520: why an `error` happened, when StoryOS has a word for it. `login_expired` = the tool's login needs renewing; the server puts the wake back in the queue. */
+  reason?: 'login_expired';
   limit_reached_until?: string;
   tool_version?: string;
 }
@@ -193,7 +209,7 @@ export const REQUEST_CONTRACT = {
   WakeCompleteDto: {
     path: '/api/v1/runner/v1/wakes/{id}/complete',
     required: ['nonce', 'exit'],
-    optional: ['usage', 'estimated_cost_usd', 'model', 'session_id', 'summary', 'error', 'limit_reached_until', 'tool_version'],
+    optional: ['usage', 'estimated_cost_usd', 'model', 'session_id', 'summary', 'error', 'reason', 'limit_reached_until', 'tool_version'],
   },
 } as const;
 

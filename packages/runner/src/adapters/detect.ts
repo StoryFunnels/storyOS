@@ -3,14 +3,15 @@ import { execFile } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import type { ToolReport } from '../protocol/types.js';
+import { withoutParentSession } from './claude-code/env.js';
 
 /**
  * Which vendor tools are on this machine. Pairing shows the person what the Runner found, and the server stores it so the app can
  * ask "which should agents use?". This only LOOKS: it never logs in, never starts a session, never reads a tool's config.
  *
  * `logged_in` is reported ONLY where the tool says so itself: `claude auth status` prints `loggedIn`. It is a statement about a stored
- * login, not a working token (a login whose token has expired still says true: seen on the machine ticket #1135 was built on), and an
- * unknown stays absent, never a yes.
+ * login, not a working token (a login whose token has expired or been revoked still says true: seen twice, ticket #1135 and ticket
+ * #1520), and an unknown stays absent, never a yes. When a run proves the login is broken the Runner overrides it (`applyLogin`).
  */
 const CANDIDATES: Array<{ id: string; name: string; bins: string[] }> = [
   { id: 'claude-code', name: 'Claude Code', bins: ['claude'] },
@@ -34,7 +35,7 @@ export function findOnPath(bin: string, pathVar: string | undefined = process.en
 
 function versionOf(file: string): Promise<string | undefined> {
   return new Promise((resolve) => {
-    execFile(file, ['--version'], { timeout: 5_000, windowsHide: true }, (error, stdout) => {
+    execFile(file, ['--version'], { timeout: 5_000, windowsHide: true, env: withoutParentSession(process.env) }, (error, stdout) => {
       if (error) return resolve(undefined);
       const match = /\d+\.\d+\.\d+(?:[-+][\w.]+)?/.exec(String(stdout));
       resolve(match ? match[0] : undefined);
@@ -44,7 +45,7 @@ function versionOf(file: string): Promise<string | undefined> {
 
 function loggedInOf(file: string): Promise<boolean | undefined> {
   return new Promise((resolve) => {
-    execFile(file, ['auth', 'status'], { timeout: 5_000, windowsHide: true }, (error, stdout) => {
+    execFile(file, ['auth', 'status'], { timeout: 5_000, windowsHide: true, env: withoutParentSession(process.env) }, (error, stdout) => {
       if (error) return resolve(undefined);
       try {
         const v = (JSON.parse(String(stdout)) as { loggedIn?: unknown }).loggedIn;

@@ -90,6 +90,7 @@ The API (`GET /workspaces/{ws}/agent-wakes`) and the MCP tool `list_agent_wakes`
 | `waiting_for_hours` | The Runner is outside the working hours its owner set; the state carries when the window opens. |
 | `waiting_for_reserve` | The owner asked to keep a share of the limit, and the tool reported that share as used; carries the reset time when the tool gave one. Only for a tool that reports plan usage. |
 | `waiting_for_budget` | The agent used its monthly budget; carries the 1st of next month (UTC) and which budget, `tokens` or `runs`. Raising the budget resumes it sooner. |
+| `waiting_for_login` | The tool's login on the Runner's computer needs renewing (the tool answered a run with a 401 although it says it is signed in). Carries `fix_command`, the command to type on that computer, and no `until`: the run is not failed, it stays queued and starts by itself once the person has signed in again. |
 | `waiting_for_turn` | The agent, or its Runner, is already working on another job; they take one at a time. |
 | `running` | A Runner holds the job. |
 | `needs_approval` | The Run is waiting for a person's approval. |

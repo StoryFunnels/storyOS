@@ -247,7 +247,8 @@ export class FakeServer {
       this.onCompletion?.(w);
       w.completions.push(c);
       if (c.exit === 'limit_reached' && c.limit_reached_until) this.pausedUntil = Date.parse(c.limit_reached_until);
-      w.status = c.exit === 'ok' ? 'done' : c.exit === 'limit_reached' ? 'queued' : c.exit === 'aborted' ? 'canceled' : 'failed';
+      // ticket #1520: a login that needs renewing is not the wake's fault: the server puts it back in the queue (and, like a limit, does not count it as an attempt).
+      w.status = c.exit === 'ok' ? 'done' : c.exit === 'limit_reached' || (c.exit === 'error' && c.reason === 'login_expired') ? 'queued' : c.exit === 'aborted' ? 'canceled' : 'failed';
       if (this.dropCompleteResponses > 0) {
         this.dropCompleteResponses -= 1;
         return void req.socket.destroy();

@@ -9,7 +9,7 @@ const none: AlreadyChanged = { total: 0, by_kind: {}, items: [], items_omitted: 
 describe('watching an agent work (ticket #1499)', () => {
   it('every run state the API can emit has a phase, and exactly working / waiting-for-approval / the waits are live', () => {
     const live = RUN_STATE_NAMES.filter((s) => isLiveWake(w(s)));
-    expect(live.sort()).toEqual(['needs_approval', 'runner_offline', 'running', 'waiting_for_budget', 'waiting_for_hours', 'waiting_for_limit', 'waiting_for_reserve', 'waiting_for_runner', 'waiting_for_turn'].sort());
+    expect(live.sort()).toEqual(['needs_approval', 'runner_offline', 'running', 'waiting_for_budget', 'waiting_for_hours', 'waiting_for_limit', 'waiting_for_login', 'waiting_for_reserve', 'waiting_for_runner', 'waiting_for_turn'].sort());
     expect(phaseOf(w('done'))).toBe('finished');
     expect(phaseOf(w('failed'))).toBe('failed');
     expect(phaseOf(w('canceled'))).toBe('stopped');
