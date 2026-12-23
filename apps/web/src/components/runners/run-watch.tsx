@@ -99,7 +99,7 @@ export function RunWatchCard({ ws, wake, masked = false, title, id }: { ws: stri
           {title ? (
             title.href ? <Link href={title.href} className="block truncate text-body font-semibold text-ink hover:underline">{title.text}</Link> : <b className="block truncate text-body font-semibold text-ink">{title.text}</b>
           ) : (
-            <b className="text-body font-semibold text-ink">{agentName}</b>
+            <b className="block truncate text-body font-semibold text-ink">{agentName}</b>
           )}
         </div>
         <span className="shrink-0 text-label text-muted">{headerClock(wake, now)}</span>
@@ -143,7 +143,7 @@ export function RunWatchFolded({ ws, wake }: { ws: string; wake: WakeDto }) {
         <span className="min-w-0 flex-1">
           <b className="text-body font-semibold text-ink">{wake.agent.name ?? 'The agent'}</b>{' '}
           <StatusMark tone={line.tone} className="ml-1 align-middle">{line.label}</StatusMark>
-          <span className="block text-label text-muted">{count === undefined ? line.sub : endedLine(wake, count, { stoppedBy: answer?.stopped_by?.name })}</span>
+          <span className="block text-label text-muted">{count === undefined ? line.sub : endedLine(wake, count, { stoppedBy: answer?.stopped_by?.name ?? wake.stopped_by?.name })}</span>
         </span>
       </button>
       {open && (

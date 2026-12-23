@@ -1,6 +1,8 @@
 'use client';
 
 import { RunWatchFeed } from '@/components/runners/run-watch';
+import { useRecordRuns } from '@/lib/runners/watch-queries';
+import { isLiveWake } from '@/lib/runners/run-watch';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -493,6 +495,9 @@ const EVENT_LABELS: Record<string, string> = {
 
 export function ActivityPanel({ ws, db, rec }: { ws: string; db: string; rec: string }) {
   const dates = useDateFormat();
+  // "No activity yet." waits for BOTH answers: the events and the agent runs (the live block is activity too), so it never flashes before the run block arrives.
+  const runs = useRecordRuns(ws, rec);
+  const hasRuns = (runs.data?.data ?? []).some((w) => isLiveWake(w) || w.run_id);
   const activity = useQuery({
     queryKey: ['activity', ws, db, rec],
     queryFn: async () => {
@@ -609,7 +614,7 @@ export function ActivityPanel({ ws, db, rec }: { ws: string; db: string; rec: st
           </span>
         </div>
       ))}
-      {(activity.data ?? []).length === 0 && <EmptyState variant="list" title="No activity yet." />}
+      {activity.isSuccess && !runs.isPending && activity.data.length === 0 && !hasRuns && <EmptyState variant="list" title="No activity yet." />}
     </div>
   );
 }
