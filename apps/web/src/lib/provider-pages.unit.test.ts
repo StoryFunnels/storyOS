@@ -151,7 +151,7 @@ describe('every provider page draws the one shared card', () => {
   it('the generic route serves exactly the providers that have no folder of their own, and only those need it', () => {
     const own = new Set(readdirSync(join(SETTINGS, 'integrations')).filter((n) => existsSync(join(SETTINGS, 'integrations', n, 'page.tsx'))));
     const generic = PROVIDER_PAGES.filter((p) => !own.has(p.id)).map((p) => p.id).sort();
-    expect(generic).toEqual(['airtable', 'apify', 'custom-api', 'email', 'openai']);
+    expect(generic).toEqual(['apify', 'custom-api', 'email', 'openai']);
   });
 });
 
