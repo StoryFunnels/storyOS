@@ -409,6 +409,25 @@ issue on the other end. Removing the link does not move it back: a person decide
 A team Linear still owns is unchanged, because its sync would put the state back, and an issue that arrives
 already linked in an import is not moved.
 
+### Copying Linear-hosted images into StoryOS
+
+Images in imported descriptions and comments are still Linear addresses (`uploads.linear.app`). They
+load only while you are signed in to Linear, so they are lost once the team leaves Linear. An admin can
+copy them into StoryOS while the stored Linear key still works. **There is no button for this yet; it is
+an API call** (admin only, and a connected AI cannot run it):
+
+- `POST /workspaces/{ws}/integrations/linear/images/dry-run` reports how many images there are, where, and how
+  many already have a copy. It fetches and writes nothing.
+- `POST /workspaces/{ws}/integrations/linear/images/copy` copies them and points the text at the copy. Only the
+  address changes. It is safe to run again: finished images are skipped and nothing is stored twice.
+
+Both take an optional `{"limit": 1-500, "offset": 0}` (default limit 100). While the answer says
+`complete: false`, run it again with the `next_offset` it gave. Copies keep the editor's image limits
+(PNG, JPEG, GIF or WebP, up to 10 MB). Each image it could not copy is listed with a reason and the place
+it sits in, with the address shortened so no token shows. The run is logged in the audit log (counts only),
+and nobody is notified. `GET .../integrations/linear/ownership` gives an admin, per team,
+`linear_hosted_images`: how many descriptions and comments still hold one.
+
 ### Writing status changes back to Linear (optional, off by default)
 
 While the team on Linear is still in use, you can have StoryOS write a **status change made in
