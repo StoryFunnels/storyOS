@@ -15,7 +15,7 @@ import {
   previewBlocker,
   previewHeadline,
   previewMatches,
-  previewMinutesLeft,
+  previewExpired,
   runIdFromSearch,
   runningLine,
   shouldPollRun,
@@ -187,7 +187,7 @@ export function AirtableImport({ ws }: { ws: string }) {
 
   if (!allowed) {
     return (
-      <Section step={1} title="Import a base">
+      <Section step={1} title="Choose the bases to import">
         <p className="text-body text-muted">Only an admin can import from Airtable{sources.data?.requires_role ? ` (it needs the ${sources.data.requires_role} role)` : ''}. Ask one to do it, or to make you an admin.</p>
       </Section>
     );
@@ -254,7 +254,7 @@ export function AirtableImport({ ws }: { ws: string }) {
 }
 
 function PreviewView({ preview, stale, now }: { preview: AirtablePreview; stale: boolean; now: number }) {
-  const left = previewMinutesLeft(preview.expires_at, now);
+  const expired = previewExpired(preview.expires_at, now);
   const calls = preview.detail?.api_calls;
   return (
     <div className="mt-4 flex flex-col gap-4" data-testid="airtable-preview">
@@ -286,7 +286,7 @@ function PreviewView({ preview, stale, now }: { preview: AirtablePreview; stale:
           The import needs about {calls.import_estimate} Airtable calls; its limit is {calls.limit_for_the_run}. {calls.note}
         </p>
       )}
-      <p className="text-label text-muted">{left > 0 ? `This preview is good for about ${left} more minutes.` : 'This preview has run out. Preview again.'}</p>
+      <p className="text-label text-muted">{expired ? 'This preview has run out. Preview again.' : `This preview is good until ${new Date(preview.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}</p>
     </div>
   );
 }
@@ -341,7 +341,7 @@ function ReportView({ ws, report }: { ws: string; report: RunReport }) {
       )}
       {report.problems.length > 0 && (
         <div className="flex flex-col gap-1">
-          <h3 className="text-body font-semibold text-ink">Problems</h3>
+          <h3 className="text-body font-semibold text-ink">What went wrong</h3>
           {report.problems.map((p, i) => (
             <Problem key={i}>{p}</Problem>
           ))}
