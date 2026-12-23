@@ -41,14 +41,18 @@ export function TeamTimeline({ entries, onAdd }: { entries: Entry[]; onAdd: () =
   const { people, leaveTypes, me } = useTimeOff();
   const [first, setFirst] = useState<Iso>(THIS_MONTH);
   const days = monthDays(first);
-  // Open on today: a month is wider than a phone, and the day people look for is today. Only for the month that holds it.
+  // Open on today: a month is wider than a phone, and the day people look for is today. Only for the month that holds it; every other month opens at day 1.
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (first !== THIS_MONTH) return;
     // Scroll the table's own box, never the page: scrollIntoView would also slide the app shell sideways.
     const box = scroller.current;
-    const cell = box?.querySelector<HTMLElement>('[data-today]');
-    if (!box || !cell) return;
+    if (!box) return;
+    // A new month starts at its first day: the box keeps its scroll position across months, so without this January would open on days 15-31
+    // and a vacation on 1-5 January would be off-screen with nothing saying so. Only the month that holds today is then centred on it.
+    box.scrollLeft = 0;
+    if (first !== THIS_MONTH) return;
+    const cell = box.querySelector<HTMLElement>('[data-today]');
+    if (!cell) return;
     const at = cell.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft;
     box.scrollLeft = at - box.clientWidth / 2 + cell.offsetWidth / 2;
   }, [first]);
