@@ -56,7 +56,7 @@ import {
 import { boardGroupIsReadOnly } from '../views/views.service';
 import type { ChangeSource } from '../db/schema';
 import { isAgencySource } from './agency-source';
-import type { LabelledField } from '@storyos/schemas';
+import type { AgentAvatar, LabelledField } from '@storyos/schemas';
 import type { QueryRecordsInput } from '@storyos/schemas';
 import { readTriggerCondition, TRIGGER_CONDITION_MAX_CHARS } from '../agents/trigger-condition';
 import { builtinIdentifierPrefix, compileFilter, cursorCondition, filterReferencedFields, markBuiltinIdentifier, optionRank, sortExpr } from './query-compiler';
@@ -94,6 +94,7 @@ import { BUDGET_FIELD_NAMES, budgetWriteProblem } from '../runners/agent-budget'
 import { WriteHeldForApprovalException } from '../common/write-held-for-approval.exception';
 import { currentActingAgent, isApprovedAgentWrite } from './agent-write-context';
 import { assertAgentCreateWithinReach } from '../agents/agent-create-reach';
+import { agentsDatabaseOf, loadAgentAvatars } from '../agents/agent-avatar';
 import {
   AGENT_MANAGER_ONLY,
   AGENT_RESTORE_BY_AGENT,
@@ -150,6 +151,8 @@ export interface ProjectedRecord {
   updated_at: Date;
   /** #1204, narrowed by #1294 — latest change made by an agent or MCP write (agency-source.ts); null = never. Automation and human writes do not stamp it. */
   last_ai_change_at: Date | null;
+  /** Ticket #1525 - set only on a record OF the Agents database, on a read by a real caller: that agent's avatar (null = none). */
+  avatar?: AgentAvatar | null;
   /**
    * #571 — carried through ONLY so attachAiFields can read a field's
    * persisted value without a second per-record fetch. Unlike rollup/
@@ -502,6 +505,7 @@ export class RecordsService implements OnModuleInit {
     membership?: Membership,
   ): Promise<ProjectedRecord[]> {
     const out = await this.attachLinksUnnarrowed(projected, defs, membership);
+    if (membership) await this.attachAgentAvatars(out, defs, membership); // ticket #1525
     // #884 — the exit for the record's own title AND for every relation chip it carries.
     if (membership?.role === 'guest') {
       const items: Array<{ id: string; title: string }> = [...out];
@@ -516,6 +520,62 @@ export class RecordsService implements OnModuleInit {
       await this.maskRunnerIdentity(out, defs, membership); // ticket #1227
     }
     return out;
+  }
+
+  /**
+   * ticket #1525 - an agent's avatar rides on every record read that names one: a relation chip whose far side is the Agents database
+   * (an issue's `agents`, a run's `agent`, a trigger's agent) gets `avatar` beside `id`, `title` and `number`, and a record OF the Agents
+   * database (the agents list, the @-mention picker, an agent's own page) gets a top-level `avatar`. null = no avatar set.
+   *
+   * ONE statement for the avatars of the whole page however many agents it names; the relation lookup is one more, memoised for the
+   * request, and a database with neither an agent-pointing relation nor the agent pack's fields costs nothing beyond the memoised lookup of
+   * the workspace's Agents database. Added only for a real caller (`membership`): an internal read keeps the chips exactly as they were.
+   *
+   * ACCESS: a chip exists only for a viewer who may read the agent (attachLinksUnnarrowed's own rule, record-scoped grants included), so the
+   * avatar is attached to exactly the chips that survived it; an agents-database record is only on the page for a viewer who may read it.
+   */
+  private async attachAgentAvatars(projected: ProjectedRecord[], defs: FieldDef[], membership: Membership): Promise<void> {
+    if (projected.length === 0) return;
+    const relationDefs = defs.filter((d) => d.type === 'relation');
+    const looksLikeAgents = defs.some((d) => d.api_name === 'ai_mode') && defs.some((d) => d.api_name === 'enabled');
+    if (relationDefs.length === 0 && !looksLikeAgents) return;
+    const agentsDb = await agentsDatabaseOf(this.db, membership.workspaceId);
+    if (!agentsDb) return;
+
+    // Which of this database's relation fields point AT the Agents database: memoised, one statement for the request.
+    const toAgents = new Set<string>();
+    if (relationDefs.length > 0) {
+      const rels = await memoizeForRequest(`agent-relations:${agentsDb.id}`, () =>
+        this.db.select({ id: relations.id, a: relations.databaseAId, b: relations.databaseBId }).from(relations).where(or(eq(relations.databaseAId, agentsDb.id), eq(relations.databaseBId, agentsDb.id))),
+      );
+      const byId = new Map(rels.map((r) => [r.id, r]));
+      for (const def of relationDefs) {
+        const rel = byId.get(String(def.config['relation_id']));
+        if (!rel) continue;
+        const far = def.config['side'] === 'a' ? rel.b : rel.a;
+        if (far === agentsDb.id) toAgents.add(def.api_name);
+      }
+    }
+
+    let ownPage = false;
+    if (looksLikeAgents) {
+      const [row] = await this.db.select({ databaseId: records.databaseId }).from(records).where(eq(records.id, projected[0]!.id)).limit(1);
+      ownPage = row?.databaseId === agentsDb.id;
+    }
+    if (toAgents.size === 0 && !ownPage) return;
+
+    const ids = new Set<string>();
+    if (ownPage) for (const rec of projected) ids.add(rec.id);
+    for (const rec of projected) for (const api of toAgents) {
+      const chips = rec.values[api];
+      if (Array.isArray(chips)) for (const c of chips) if (c && typeof c === 'object' && typeof (c as { id?: unknown }).id === 'string') ids.add((c as { id: string }).id);
+    }
+    const avatars = await loadAgentAvatars(this.db, membership.workspaceId, ids);
+    if (ownPage) for (const rec of projected) rec.avatar = avatars.get(rec.id) ?? null;
+    for (const rec of projected) for (const api of toAgents) {
+      const chips = rec.values[api];
+      if (Array.isArray(chips)) rec.values[api] = chips.map((c) => (c && typeof c === 'object' && typeof (c as { id?: unknown }).id === 'string' ? { ...(c as object), avatar: avatars.get((c as { id: string }).id) ?? null } : c));
+    }
   }
 
   /**
