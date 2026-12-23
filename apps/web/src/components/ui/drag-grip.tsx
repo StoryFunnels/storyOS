@@ -29,7 +29,11 @@ export const DragGrip = forwardRef<
       {...rest}
       className={cn(
         // text-faint stays: the glyph is a non-text graphic (3:1), its name is the aria-label (#706).
-        'flex touch-none items-center justify-center rounded text-faint opacity-0 transition-opacity focus-visible:opacity-100',
+        'relative flex touch-none items-center justify-center rounded text-faint opacity-0 transition-opacity focus-visible:opacity-100',
+        // Ticket #1532 — on a touch screen the visible button is 20x24 and a finger is wider than that. An invisible
+        // extension makes the target 44x44 without moving or growing anything on screen (a pseudo-element takes
+        // pointer events inside its own box). Only on a coarse pointer, so a mouse sees nothing change.
+        "[@media(hover:none)_and_(pointer:coarse)]:after:absolute [@media(hover:none)_and_(pointer:coarse)]:after:-inset-x-3 [@media(hover:none)_and_(pointer:coarse)]:after:-inset-y-2.5 [@media(hover:none)_and_(pointer:coarse)]:after:content-['']",
         dragging ? 'cursor-grabbing' : 'cursor-grab',
         hoverClass,
         className,
