@@ -42,3 +42,28 @@ export async function fetchLinearUpload(rawUrl: string, apiKey: string, options:
   if (truncated) return { ok: false, reason: 'too_large', status: 200 };
   return { ok: true, bytes, contentType: got.contentType };
 }
+
+export interface LinearUploadProbe {
+  ok: true;
+  contentType: string | null;
+  /** Bytes, from the headers; null when the other side did not say (never guessed). */
+  sizeBytes: number | null;
+  contentDisposition: string | null;
+}
+
+/**
+ * Ticket #1514 - what the dry run asks: the type and size of ONE upload, no body. `HEAD` first; if the host refuses it (405, 501, 403, 400)
+ * a GET for the first byte (`Range: bytes=0-0`, size from `Content-Range`, or the plain `Content-Length` when the range is ignored), whose body
+ * is cancelled unread. Same credential policy and per-hop checks as the copy; one short try, no body read.
+ */
+export async function probeLinearUpload(rawUrl: string, apiKey: string, options: Omit<RemoteFileFetchOptions, 'probe' | 'maxBytes'>): Promise<LinearUploadProbe | { ok: false; reason: LinearUploadFailure; status?: number }> {
+  const common = { ...options, maxBytes: Number.MAX_SAFE_INTEGER, timeoutMs: options.timeoutMs ?? 10_000, maxRateLimitWaits: options.maxRateLimitWaits ?? 1, maxWaitMs: options.maxWaitMs ?? 10_000 };
+  let got = await fetchRemoteFile(rawUrl, linearUploadPolicy(apiKey), { ...common, probe: { method: 'HEAD' } });
+  if (!got.ok && (got.reason === 'http_error' || got.reason === 'forbidden') ) {
+    got = await fetchRemoteFile(rawUrl, linearUploadPolicy(apiKey), { ...common, probe: { method: 'GET', range: 'bytes=0-0' } });
+  }
+  if (!got.ok) return got;
+  // A 206 without a Content-Range says only that one byte came back: the size is then unknown, not 1.
+  const size = got.rangeTotal ?? (got.status === 206 ? null : got.contentLength);
+  return { ok: true, contentType: got.contentType, sizeBytes: size, contentDisposition: got.contentDisposition };
+}

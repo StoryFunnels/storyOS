@@ -55,7 +55,7 @@ const asAdmin = (method: string, url: string, payload?: unknown) => call(app, ad
 const rows = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: Array<Record<string, unknown>> }).rows;
 
 /** What the fake upload host was asked, and what it answers. */
-interface Request { url: string; authorization: string | undefined }
+interface Request { url: string; authorization: string | undefined; method?: string }
 let requests: Request[];
 let hosts: Record<string, () => Response>;
 let during: Record<string, () => Promise<void>>;
@@ -69,7 +69,7 @@ const defaultHosts = (): Record<string, () => Response> => ({
 });
 const transport = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input);
-  requests.push({ url, authorization: new Headers(init?.headers).get('authorization') ?? undefined });
+  requests.push({ url, authorization: new Headers(init?.headers).get('authorization') ?? undefined, method: init?.method });
   await during[url]?.();
   const handler = hosts[url];
   return handler ? handler() : new Response('unexpected', { status: 500 });
@@ -134,7 +134,7 @@ describe('what the importer left behind (the premise)', () => {
   });
 });
 
-describe('the dry run writes nothing and fetches nothing', () => {
+describe('the dry run writes nothing and downloads nothing', () => {
   it('counts the images and where they are, and changes no document, comment or file', async () => {
     const before = { docs: JSON.stringify(await documentRows()), coms: JSON.stringify(await commentRows()), files: (await files()).length };
     const res = await dryRun();
@@ -144,7 +144,9 @@ describe('the dry run writes nothing and fetches nothing', () => {
     // Distinct addresses: mock plain bare pdf shared (in three places, counted once) gone big denied cmt doc = 10. The lookalike host is not one.
     expect(r.counts).toMatchObject({ found: 10, copied: 10, already_done: 0, failed: 0, descriptions_rewritten: 0, comments_rewritten: 0 });
     expect(r.counts.places).toBe(4); // i1 + i2 descriptions, the project document, and the one comment
-    expect(requests, 'a dry run asks Linear for nothing').toEqual([]);
+    // Ticket #1514: a dry run now asks the upload host for each file's headers (HEAD, no body): it downloads and stores nothing.
+    expect(new Set(requests.map((x) => x.url)).size).toBe(10);
+    expect(requests.every((x) => x.method === 'HEAD' || x.method === 'GET'), 'headers only (a refused HEAD falls back to a one-byte GET)').toBe(true);
     expect({ docs: JSON.stringify(await documentRows()), coms: JSON.stringify(await commentRows()), files: (await files()).length }).toEqual(before);
     expect((await rows(sql`select 1 from activity_events where workspace_id = ${ws} and type = 'linear_images.copied'`)).length, 'a dry run is not audited as a copy').toBe(0);
   });

@@ -155,3 +155,15 @@ export function withExtensionOf(filename: string, mime: string): string {
   const ext = EXTENSION_OF_MIME[mime];
   return !ext || extensionOf(filename) ? filename : `${filename}.${ext}`;
 }
+
+/**
+ * The dry run's PREDICTION (ticket #1514), from what the other side DECLARES (a real copy decides from the bytes): is this type on the list?
+ * A generic or missing type falls back to the name's extension. Never used to store or serve anything.
+ */
+export function declaredTypeAllowed(declared: string | null, filename: string): boolean {
+  const mime = (declared ?? '').split(';')[0]!.trim().toLowerCase();
+  if (mime && EXTENSION_OF_MIME[mime]) return true;
+  if (mime && mime !== 'application/octet-stream' && mime !== 'binary/octet-stream') return false;
+  const ext = extensionOf(filename);
+  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'webm', 'mov', 'pdf', 'zip', 'docx', 'xlsx', 'pptx', 'txt', 'csv'].includes(ext);
+}

@@ -436,6 +436,139 @@ describe('running it again', () => {
   }, 120_000);
 });
 
+describe('the dry run reports each file\'s type and size from HEADERS ONLY (ticket #1514)', () => {
+  interface Seen { url: string; method: string; range: string | null; authorization: string | null }
+  let seen: Seen[];
+  let pulls: number;
+  let active: number;
+  let maxActive: number;
+  let handlers: Record<string, (method: string, range: string | null) => Response>;
+  const noBody = (status: number, headers: Record<string, string>) => new Response(null, { status, headers });
+  /** A body that counts if anybody asks it for a single byte (highWaterMark 0: nothing pulls it unless it is read). */
+  const watched = (status: number, headers: Record<string, string>) =>
+    new Response(new ReadableStream<Uint8Array>({ pull(c) { pulls++; c.enqueue(new Uint8Array(1)); } }, { highWaterMark: 0 }), { status, headers });
+  const CDN = 'https://cdn.example.test/feed';
+
+  beforeAll(() => {
+    svc.transport = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const h = new Headers(init?.headers);
+      seen.push({ url, method: String(init?.method ?? 'GET'), range: h.get('range'), authorization: h.get('authorization') });
+      active++; maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 2));
+      active--;
+      const handler = handlers[url];
+      return handler ? handler(String(init?.method ?? 'GET'), h.get('range')) : new Response('unexpected', { status: 500 });
+    }) as typeof fetch;
+  });
+  afterAll(() => { svc.transport = transport; });
+  beforeEach(() => {
+    seen = []; pulls = 0; active = 0; maxActive = 0;
+    handlers = {
+      [U.announced]: () => noBody(200, { 'content-type': 'video/mp4', 'content-length': String(900 * MIB) }),
+      [U.gone]: () => noBody(404, {}),
+      [U.denied]: () => noBody(403, {}),
+      // HEAD refused (405): the fallback is a GET for ONE byte, answered 206 with the whole size in Content-Range; its body is never read.
+      [U.htmlAsMp4]: (m, r) => (m === 'HEAD' ? noBody(405, {}) : r === 'bytes=0-0' ? watched(206, { 'content-type': 'video/mp4', 'content-range': 'bytes 0-0/2048', 'content-length': '1' }) : noBody(500, {})),
+      [U.svgAsMp4]: () => noBody(200, { 'content-type': 'image/svg+xml', 'content-length': '80' }),
+      [U.svg]: () => noBody(200, { 'content-type': 'image/svg+xml; charset=utf-8', 'content-length': '81' }),
+      [U.js]: () => noBody(200, { 'content-type': 'application/javascript', 'content-length': '66' }),
+      [U.rar]: () => noBody(200, { 'content-type': 'application/vnd.rar' }), // no Content-Length at all
+      [U.mkv]: () => noBody(200, { 'content-type': 'video/x-matroska', 'content-length': '3000' }),
+      [U.m4a]: () => noBody(200, { 'content-type': 'audio/mp4', 'content-length': '3000' }),
+      [U.htmlAsTxt]: () => noBody(200, { 'content-type': 'text/plain' }), // allowed type, size not announced: null, never guessed
+      [U.xml]: (_m, _r) => new Response(null, { status: 302, headers: { location: CDN } }),
+      [CDN]: () => noBody(200, { 'content-type': 'text/xml', 'content-length': '50' }),
+    };
+    for (const k of Object.keys(U) as Array<keyof typeof U>) if (!handlers[U[k]] && !['huge', 'lying'].includes(k)) handlers[U[k]] = () => noBody(200, { 'content-type': 'video/mp4', 'content-length': '10' });
+  });
+
+  it('lists each file not yet copied with its place, name, declared type, size and a verdict against the current limit, and a summary to set the limit from', async () => {
+    const before = { files: (await files()).length, disk: await filesOnDisk(), docs: JSON.stringify(await documentRows()), coms: JSON.stringify(await commentRows()) };
+    const res = await asAdmin('POST', `/workspaces/${ws}/integrations/linear/images/dry-run`);
+    expect(res.statusCode, res.body).toBe(200);
+    const r = res.json();
+    expect(r.dry_run).toBe(true);
+    expect(r.counts).toMatchObject({ found: 12, already_done: 0, copied: 12 }); // the 12 that were copied are no longer in the text; these 12 would be tried
+    expect(r.complete).toBe(true);
+    const f = Object.fromEntries((r.files as Array<{ url: string }>).map((x) => [x.url, x])) as unknown as Record<string, { name: string; places: Array<{ kind: string; record_number: number | null }>; declared_type: string | null; size_bytes: number | null; verdict: string; probe_error?: string; http_status?: number }>;
+    const at = (k: keyof typeof U) => f[Object.keys(f).find((u) => u.startsWith(U[k]))!]!;
+    expect(r.files).toHaveLength(12);
+    expect(at('announced')).toMatchObject({ name: 'announced.mp4', declared_type: 'video/mp4', size_bytes: 900 * MIB, verdict: 'over_limit' });
+    expect(at('htmlAsMp4')).toMatchObject({ name: 'login.mp4', declared_type: 'video/mp4', size_bytes: 2048, verdict: 'would_copy' }); // from Content-Range after HEAD was refused; a real copy sniffs the bytes and refuses it
+    expect(at('svgAsMp4')).toMatchObject({ declared_type: 'image/svg+xml', size_bytes: 80, verdict: 'type_not_allowed' });
+    expect(at('svg')).toMatchObject({ size_bytes: 81, verdict: 'type_not_allowed' });
+    expect(at('js')).toMatchObject({ verdict: 'type_not_allowed' });
+    expect(at('rar')).toMatchObject({ declared_type: 'application/vnd.rar', size_bytes: null, verdict: 'type_not_allowed' });
+    expect(at('mkv')).toMatchObject({ verdict: 'type_not_allowed' });
+    expect(at('m4a')).toMatchObject({ verdict: 'type_not_allowed' });
+    expect(at('htmlAsTxt')).toMatchObject({ declared_type: 'text/plain', size_bytes: null, verdict: 'unknown' });
+    expect(at('xml')).toMatchObject({ declared_type: 'text/xml', size_bytes: 50, verdict: 'type_not_allowed' }); // after a redirect to another host
+    expect(at('gone')).toMatchObject({ verdict: 'not_checked', probe_error: 'not_found', http_status: 404, size_bytes: null });
+    expect(at('denied')).toMatchObject({ verdict: 'not_checked', probe_error: 'forbidden', http_status: 403 });
+    expect(at('announced').places.length).toBeGreaterThan(0); // where it sits, as the failure list names it
+    expect(r.summary).toEqual({ probed: 12, largest_bytes: 900 * MIB, over_limit: 1, type_not_allowed: 7, unknown_size: 2, not_checked: 2, limit_bytes: LIMIT });
+    // Nothing was stored, rewritten or audited as a copy.
+    expect({ files: (await files()).length, disk: await filesOnDisk(), docs: JSON.stringify(await documentRows()), coms: JSON.stringify(await commentRows()) }).toEqual(before);
+  });
+
+  it('reads no body bytes: HEAD where the host allows it, otherwise a one-byte ranged GET that is never read; one request at a time', async () => {
+    await asAdmin('POST', `/workspaces/${ws}/integrations/linear/images/dry-run`);
+    expect(pulls, 'nobody asked a response body for a byte').toBe(0);
+    for (const s of seen) expect(s.method === 'HEAD' || (s.method === 'GET' && s.range === 'bytes=0-0'), `${s.method} ${s.range}`).toBe(true);
+    // The refused HEAD was followed by exactly one ranged GET for that file; the 403 file was tried both ways.
+    expect(seen.filter((s) => s.url === U.htmlAsMp4).map((s) => `${s.method}${s.range ?? ''}`)).toEqual(['HEAD', 'GETbytes=0-0']);
+    expect(seen.filter((s) => s.url === U.denied).map((s) => s.method)).toEqual(['HEAD', 'GET']);
+    expect(seen.filter((s) => s.url === U.gone)).toHaveLength(1); // a 404 is not retried
+    expect(maxActive, 'serial').toBe(1);
+  });
+
+  it('sends the key only to uploads.linear.app: the redirect to another host carries none, and the key is never in the report', async () => {
+    const res = await asAdmin('POST', `/workspaces/${ws}/integrations/linear/images/dry-run`);
+    for (const s of seen) {
+      if (new URL(s.url).hostname === 'uploads.linear.app') expect(s.authorization, s.url).toBe(KEY);
+      else expect(s.authorization, `${s.url} must not see the key`).toBeNull();
+    }
+    expect(seen.some((s) => s.url === CDN)).toBe(true);
+    expect(res.body).not.toContain(KEY);
+    expect(res.body).not.toMatch(/uploads\.linear\.app\/[^"]*\?/); // no query strings
+  });
+
+  it('a missing size is null (never 0 or a guess), and a 206 that does not say the total is null, not 1', async () => {
+    handlers[U.announced] = (m) => (m === 'HEAD' ? noBody(405, {}) : watched(206, { 'content-type': 'video/mp4', 'content-length': '1' }));
+    const r = (await asAdmin('POST', `/workspaces/${ws}/integrations/linear/images/dry-run`)).json();
+    const a = (r.files as Array<{ url: string; size_bytes: number | null; verdict: string }>).find((x) => x.url.startsWith(U.announced))!;
+    expect(a).toMatchObject({ size_bytes: null, verdict: 'unknown' });
+    expect(pulls).toBe(0);
+  });
+
+  it('uses the limit in force: a smaller limit turns would-copy files into over-limit ones', async () => {
+    svc.maxFileBytes = 1000;
+    try {
+      const r = (await asAdmin('POST', `/workspaces/${ws}/integrations/linear/images/dry-run`)).json();
+      const login = (r.files as Array<{ url: string; verdict: string }>).find((x) => x.url.startsWith(U.htmlAsMp4))!;
+      expect(login.verdict).toBe('over_limit'); // 2048 > 1000
+      expect(r.summary.limit_bytes).toBe(1000);
+    } finally { svc.maxFileBytes = LIMIT; }
+  });
+
+  it('pages with limit/offset and says where to go on', async () => {
+    const r1 = (await asAdmin('POST', `/workspaces/${ws}/integrations/linear/images/dry-run`, { limit: 5 })).json();
+    expect(r1.files).toHaveLength(5);
+    expect(r1).toMatchObject({ complete: false, next_offset: 5, stopped_because: 'limit' });
+    const r2 = (await asAdmin('POST', `/workspaces/${ws}/integrations/linear/images/dry-run`, { limit: 5, offset: 5 })).json();
+    expect(r2.files).toHaveLength(5);
+    expect(r2.next_offset).toBe(10);
+    const r3 = (await asAdmin('POST', `/workspaces/${ws}/integrations/linear/images/dry-run`, { limit: 5, offset: 10 })).json();
+    expect(r3.files).toHaveLength(2);
+    expect(r3.complete).toBe(true);
+  });
+
+  it('is still admin only', async () => {
+    expect((await call(app, member.token, 'POST', `/workspaces/${ws}/integrations/linear/images/dry-run`)).statusCode).toBe(403);
+  });
+});
+
 describe('nothing that runs in a browser is served as a page (HTTP level, our own file route)', () => {
   const storeRow = async (mime: string, bytes: Buffer, filename = 'attack') => {
     const key = `editor/${ws}/${randomUUID()}`;

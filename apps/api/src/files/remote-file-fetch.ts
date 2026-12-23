@@ -22,7 +22,7 @@ import { rateLimitResetAtMs } from '../integrations/linear-resilience';
 export type RemoteFileFailure = 'unauthorized' | 'forbidden' | 'not_found' | 'too_large' | 'rate_limited' | 'redirect_refused' | 'blocked_address' | 'network' | 'http_error';
 
 export type RemoteFileResult =
-  | { ok: true; body: ReadableStream<Uint8Array> | null; contentType: string | null; contentLength: number | null; contentDisposition: string | null }
+  | { ok: true; body: ReadableStream<Uint8Array> | null; contentType: string | null; contentLength: number | null; contentDisposition: string | null; /** A ranged answer (206): the whole file's size, from `Content-Range`. */ rangeTotal: number | null; status: number }
   | { ok: false; reason: RemoteFileFailure; status?: number };
 
 export interface RemoteFilePolicy {
@@ -39,6 +39,11 @@ export interface RemoteFileFetchOptions {
   timeoutMs?: number;
   /** Redirect hops followed (each re-checked). */
   maxRedirects?: number;
+  /**
+   * PROBE (ticket #1514, the dry run): ask only for the headers. `HEAD`, or a GET for the first byte (`range`), whose body is cancelled unread.
+   * A probe never refuses a file for its announced size (the size is what it is looking for), and the same credential rules apply to every hop.
+   */
+  probe?: { method: 'HEAD' | 'GET'; range?: string };
   /** Times a 429 is waited out before giving up. */
   maxRateLimitWaits?: number;
   /** The longest a single rate-limit wait may be. */
@@ -74,7 +79,7 @@ export async function fetchRemoteFile(rawUrl: string, policy: RemoteFilePolicy, 
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res: Awaited<ReturnType<typeof guardedFetch>>;
     try {
-      res = await guardedFetch(options.transport, url, { method: 'GET', headers: policy.headersFor(url), signal: controller.signal }, { stream: true, followRedirects: false, maxBodyBytes: 4096 });
+      res = await guardedFetch(options.transport, url, { method: options.probe?.method ?? 'GET', headers: { ...policy.headersFor(url), ...(options.probe?.range ? { range: options.probe.range } : {}) }, signal: controller.signal }, { stream: true, followRedirects: false, maxBodyBytes: 4096 });
     } catch (error) {
       return { ok: false, reason: error instanceof SsrfBlockedError ? 'blocked_address' : 'network' };
     } finally {
@@ -116,16 +121,21 @@ export async function fetchRemoteFile(rawUrl: string, policy: RemoteFilePolicy, 
 
     const announced = Number(res.headers.get('content-length'));
     const contentLength = res.headers.get('content-length') !== null && Number.isFinite(announced) && announced >= 0 ? announced : null;
-    if (contentLength !== null && contentLength > options.maxBytes) {
+    const total = /\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '')?.[1];
+    const rangeTotal = total !== undefined ? Number(total) : null;
+    if (options.probe) discard(res.body); // a probe reads no body, whatever the other side sent
+    if (!options.probe && contentLength !== null && contentLength > options.maxBytes) {
       discard(res.body);
       return { ok: false, reason: 'too_large', status: res.status };
     }
     return {
       ok: true,
-      body: res.body ?? null,
+      body: options.probe ? null : (res.body ?? null),
       contentType: res.headers.get('content-type')?.split(';')[0]?.trim() ?? null,
       contentLength,
       contentDisposition: res.headers.get('content-disposition'),
+      rangeTotal,
+      status: res.status,
     };
   }
   return { ok: false, reason: 'redirect_refused' };

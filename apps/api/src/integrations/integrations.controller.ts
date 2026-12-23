@@ -686,11 +686,11 @@ export class LinearIntegrationsController {
   /**
    * Ticket #1478 - the repair for a team that has already cut over: copy the images its descriptions and comments still hold as Linear-hosted
    * addresses into StoryOS and point the text at the copy. Admin-only like everything on this controller; human-only over MCP (coverage.ts); a
-   * run credential is refused (it fetches with the stored Linear key). The dry run reads only StoryOS and writes nothing.
+   * run credential is refused (it fetches with the stored Linear key). The dry run writes nothing; with a stored key it sends HEAD (or a one-byte ranged GET) requests to the upload host and reads no body (ticket #1514).
    */
   @Post('images/dry-run')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Linear-hosted images and files: what a copy would do - how many and where, and how many already have a copy. Fetches nothing, writes nothing. Admin only.' })
+  @ApiOperation({ summary: 'Linear-hosted images and files: what a copy would do - how many and where, and how many already have a copy. With the stored Linear key it also asks the upload host for each not-yet-copied file declared type and size (headers only, nothing downloaded) and gives a verdict against the current limit, plus a summary (largest size, count over the limit). Writes nothing. Admin only.' })
   imagesDryRun(@Req() req: WorkspaceRequest, @Body() body?: unknown) {
     return this.linearImages.run(req.membership.workspaceId, req.user.id, { dryRun: true, ...parseImageCopyOptions(body) }, () => this.linear.apiKeyFor(req.membership.workspaceId));
   }

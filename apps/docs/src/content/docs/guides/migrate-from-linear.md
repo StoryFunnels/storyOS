@@ -417,7 +417,13 @@ lost once the team leaves Linear. An admin can copy them into StoryOS while the 
 works. **There is no button for this yet; it is an API call** (admin only, and a connected AI cannot run it):
 
 - `POST /workspaces/{ws}/integrations/linear/images/dry-run` reports how many there are, where, and how
-  many already have a copy. It fetches and writes nothing.
+  many already have a copy. It downloads and writes nothing. With the Linear key stored, it also asks Linear's
+  upload host for the headers of each file that has no copy yet (no file is downloaded) and lists, per file: where it
+  sits, its name, the type Linear declares, its size in bytes (`null` when Linear does not say, never a guess) and a
+  verdict against the current limit: `would_copy`, `over_limit`, `type_not_allowed`, `unknown` (the size was not
+  announced) or `not_checked` (Linear did not answer; see `probe_error`). `summary` gives the largest size seen and the
+  number over the limit, so the limit can be set from real numbers. The verdict goes by the declared type; the copy
+  itself decides from the file's bytes. Send a small `limit` (default 100); it pages like the copy.
 - `POST /workspaces/{ws}/integrations/linear/images/copy` copies them and points the text at the copy. Only the
   address changes, and a file keeps its name: `[Screen recording.mp4](linear address)` becomes the same link
   to the copy. It is safe to run again: finished files are skipped and nothing is stored twice.

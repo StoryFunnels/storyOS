@@ -8,7 +8,8 @@ import { FilesService, importedFileMaxBytes } from '../files/files.service';
 import { dispositionFilename } from '../files/remote-file-fetch';
 import { recordLinearImageCopyEvent } from '../activity/structural-events';
 import { findLinearUploadNames, findLinearUploadUrls, linearUploadKey, redactLinearUrl, rewriteLinearUploadUrls } from './linear-image-urls';
-import { fetchLinearUploadStream, type LinearUploadFetchOptions } from './linear-upload-fetch';
+import { declaredTypeAllowed } from '../files/file-types';
+import { fetchLinearUploadStream, probeLinearUpload, type LinearUploadFetchOptions } from './linear-upload-fetch';
 
 /**
  * Ticket #1478 - copy the images a workspace still holds as `uploads.linear.app` addresses into StoryOS, and point the text at the copy.
@@ -82,6 +83,36 @@ export interface ImageFailure {
   places_truncated?: boolean;
 }
 
+/** Ticket #1514 - one file the dry run looked at (headers only: nothing was downloaded). */
+export interface DryRunFile {
+  /** Origin + path, query and fragment never shown. */
+  url: string;
+  name: string;
+  places: ImagePlace[];
+  places_truncated?: boolean;
+  /** The type the upload host DECLARED (a real copy decides from the bytes), or null. */
+  declared_type: string | null;
+  /** Bytes from the headers; null when the host did not say (never guessed). */
+  size_bytes: number | null;
+  /** would_copy / over_limit / type_not_allowed against the CURRENT limits; `unknown` when the headers could not say, `not_checked` when the probe failed (see `probe_error`). */
+  verdict: 'would_copy' | 'over_limit' | 'type_not_allowed' | 'unknown' | 'not_checked';
+  probe_error?: ImageFailureReason;
+  http_status?: number;
+}
+
+export interface DryRunSummary {
+  /** Files the dry run asked about this call (those without a copy yet, within `limit`/`offset`). */
+  probed: number;
+  /** Largest size seen, bytes (null when no size was known). */
+  largest_bytes: number | null;
+  over_limit: number;
+  type_not_allowed: number;
+  unknown_size: number;
+  not_checked: number;
+  /** The limit the verdicts were made against: set it from `largest_bytes`. */
+  limit_bytes: number;
+}
+
 export interface ImageCopyReport {
   dry_run: boolean;
   /** False when the run stopped before every image was dealt with (limit, time budget, or a rejected key): run it again. */
@@ -115,6 +146,9 @@ export interface ImageCopyReport {
   };
   failures: ImageFailure[];
   failures_truncated?: boolean;
+  /** Dry run only, and only with a stored Linear key: each not-yet-copied file with its declared type, size and verdict (ticket #1514). */
+  files?: DryRunFile[];
+  summary?: DryRunSummary;
 }
 
 export interface ImageCopyOptions {
@@ -266,9 +300,17 @@ export class LinearImageCopyService {
     if (dryRun) {
       // Nothing is fetched or written: what a real run would do, by what already has a copy.
       report.complete = !truncated;
+      const todo: string[] = [];
       for (const url of all) {
         if (existing.has(linearUploadKey(url))) report.counts.already_done++;
-        else report.counts.copied++;
+        else { report.counts.copied++; todo.push(url); }
+      }
+      // Ticket #1514: with the key, ask the upload host for each file's type and size (headers only, one at a time, no body read).
+      if (apiKey !== null) await this.probeFiles(apiKey, todo.slice(offset, offset + limit), places, names, report);
+      if (apiKey !== null) {
+        // `next_offset` counts addresses in the not-yet-copied list: where the next call picks up.
+        const done = report.summary?.probed ?? 0;
+        if (offset + done < todo.length) { report.complete = false; report.stopped_because ??= 'limit'; report.next_offset = offset + done; }
       }
       return report;
     }
@@ -327,6 +369,41 @@ export class LinearImageCopyService {
       complete: report.complete,
     }).catch((error) => this.logger.error(`linear image copy for ${workspaceId}: the audit event could not be written: ${String(error)}`));
     return report;
+  }
+
+  /** Ticket #1514 - the dry run's headers-only look at each file: serial, short timeout, never a body. */
+  private async probeFiles(apiKey: string, addresses: string[], places: Map<string, ImagePlace[]>, names: Map<string, string>, report: ImageCopyReport): Promise<void> {
+    const limit = this.maxFileBytes ?? importedFileMaxBytes();
+    const files: DryRunFile[] = [];
+    const started = Date.now();
+    let largest: number | null = null;
+    const tally = { over_limit: 0, type_not_allowed: 0, unknown_size: 0, not_checked: 0 };
+    for (const [i, url] of addresses.entries()) {
+      if (Date.now() - started > this.timeBudgetMs) { report.complete = false; report.stopped_because ??= 'time_budget'; break; }
+      const where = places.get(url) ?? [];
+      const base = { url: redactLinearUrl(url), places: where.slice(0, MAX_PLACES_PER_FAILURE), ...(where.length > MAX_PLACES_PER_FAILURE ? { places_truncated: true } : {}) };
+      const got = await probeLinearUpload(url, apiKey, { transport: this.transport, sleep: this.sleep, now: this.now });
+      if (!got.ok) {
+        tally.not_checked++;
+        files.push({ ...base, name: copyName(names.get(url), null, url), declared_type: null, size_bytes: null, verdict: 'not_checked', probe_error: got.reason, ...(got.status ? { http_status: got.status } : {}) });
+      } else {
+        const name = copyName(names.get(url), got.contentDisposition, url);
+        const size = got.sizeBytes;
+        if (size !== null) largest = largest === null ? size : Math.max(largest, size);
+        else tally.unknown_size++;
+        let verdict: DryRunFile['verdict'];
+        if (!declaredTypeAllowed(got.contentType, name)) verdict = 'type_not_allowed';
+        else if (size !== null && size > limit) verdict = 'over_limit';
+        else if (size === null) verdict = 'unknown';
+        else verdict = 'would_copy';
+        if (verdict === 'type_not_allowed') tally.type_not_allowed++;
+        if (verdict === 'over_limit') tally.over_limit++;
+        files.push({ ...base, name, declared_type: got.contentType, size_bytes: size, verdict });
+      }
+      if (i < addresses.length - 1) await (this.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(150); // serial and unhurried: the host is shared
+    }
+    report.files = files;
+    report.summary = { probed: files.length, largest_bytes: largest, ...tally, limit_bytes: limit };
   }
 
   /**

@@ -2987,7 +2987,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Linear-hosted images and files: what a copy would do - how many and where, and how many already have a copy. Fetches nothing, writes nothing. Admin only. */
+        /** Linear-hosted images and files: what a copy would do - how many and where, and how many already have a copy. With the stored Linear key it also asks the upload host for each not-yet-copied file declared type and size (headers only, nothing downloaded) and gives a verdict against the current limit, plus a summary (largest size, count over the limit). Writes nothing. Admin only. */
         post: operations["LinearIntegrationsController_imagesDryRun"];
         delete?: never;
         options?: never;
