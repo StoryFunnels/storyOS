@@ -427,6 +427,67 @@ export const timeOffRequestsSchema = z.object({
 export type TimeOffRequests = z.infer<typeof timeOffRequestsSchema>;
 
 /**
+ * Ticket #1451 - decided history. GET …/time-off/requests/decided: the decisions already made, newest first, read from the audit events
+ * ticket #1436 writes (`time_off.request_approved` / `time_off.request_declined`, kept for good: an event with no record is never purged).
+ *   view=mine (default)  decisions on MY OWN requests: what each was decided, by whom, when, with the note. Any member.
+ *   view=approver        decisions I MADE (an admin: everyone's). A member who is nobody's approver gets an empty list, not a 403.
+ * `from`/`to` are calendar days (UTC) on the day it was decided, `to` inclusive; without `from` the window is the 12 months before `to`
+ * (before today when `to` is absent), and the answer says which window it used. `status` keeps approved or declined only.
+ */
+export const TIME_OFF_DECIDED_DEFAULT_MONTHS = 12;
+export const timeOffDecidedQuerySchema = z
+  .object({
+    view: z.enum(['mine', 'approver']).default('mine'),
+    status: z.enum(['approved', 'declined']).optional(),
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    cursor: z.string().max(500).optional(),
+  })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, { message: 'from must be on or before to', path: ['to'] });
+export type TimeOffDecidedQuery = z.infer<typeof timeOffDecidedQuerySchema>;
+
+export const timeOffDecidedRowSchema = z.object({
+  /** The decision's own id (the audit event): unique per decision, so a booking decided twice is two rows. */
+  id: z.uuid(),
+  booking_id: z.uuid(),
+  user_id: z.string(),
+  /** Who asked. */
+  name: z.string(),
+  /** The kind of leave, as the viewer may read it (leave-visibility.ts: the real kind, for every viewer). */
+  kind: z.enum(TIME_OFF_KINDS),
+  /** The booking's days as they stand now; null (with `booking_status` null) when the booking has since been removed. */
+  start: isoDate.nullable(),
+  end: isoDate.nullable(),
+  pairs: z.array(timeOffSwapPairSchema).optional(),
+  half_day: timeOffHalfDaySchema.optional(),
+  leave_type_id: z.uuid().optional(),
+  /** What was decided. */
+  decision: z.enum(['approved', 'declined']),
+  decided_by: z.object({ user_id: z.string().nullable(), name: z.string().nullable() }),
+  decided_at: z.string(),
+  /** The decider's note, if any. */
+  note: z.string().nullable(),
+  /** What the person wrote with the request, if anything. */
+  request_note: z.string().nullable(),
+  /** True for an approval made by an admin switching approvals off (decided_by is that admin). */
+  auto: z.boolean(),
+  /** The booking's status now: differs from `decision` when it was changed after the decision; null when removed. */
+  booking_status: timeOffStatusSchema.nullable(),
+});
+export type TimeOffDecidedRow = z.infer<typeof timeOffDecidedRowSchema>;
+
+export const timeOffDecidedSchema = z.object({
+  data: z.array(timeOffDecidedRowSchema),
+  /** Pass back as `cursor` for the next page; null on the last. */
+  next_cursor: z.string().nullable(),
+  /** The window used (calendar days, UTC): `from` is the default when the caller sent none; `to` is null = up to now. */
+  from: isoDate,
+  to: isoDate.nullable(),
+});
+export type TimeOffDecided = z.infer<typeof timeOffDecidedSchema>;
+
+/**
  * Ticket #1435 - a person's private calendar feed (an iCal URL they add to Google, Apple or Outlook by URL). Read: GET …/time-off/feed.
  * Turn on: POST …/time-off/feed. New address (the old one stops): POST …/time-off/feed/rotate. Off: DELETE …/time-off/feed.
  * `url` is a capability URL - whoever holds it reads the feed - so it is only ever answered to its own person, and is null while the feed is off.

@@ -34,10 +34,15 @@ type TimeOffAuditType =
   | 'time_off.request_declined'
   | 'time_off.approvals_switched';
 
+/** The two audit types that ARE a decision (ticket #1451 reads them back: GET …/time-off/requests/decided). */
+export const DECISION_EVENT_TYPES = { approved: 'time_off.request_approved', declined: 'time_off.request_declined' } as const satisfies Record<'approved' | 'declined', TimeOffAuditType>;
+
 interface Event {
   workspaceId: string;
   object: { kind: 'person' | 'leave_type' | 'workspace'; id: string; name: string };
   extra?: Record<string, unknown>;
+  /** The instant of the event when a row written in the same transaction must carry exactly the same one (ticket #1451: a decision's decided_at). Default: the database's now(). */
+  at?: Date;
 }
 
 async function write(db: Db | Tx, e: Event & { type: TimeOffAuditType }): Promise<void> {
@@ -51,6 +56,7 @@ async function write(db: Db | Tx, e: Event & { type: TimeOffAuditType }): Promis
     source: actor?.source ?? null,
     agentId: actor?.agentId ?? null,
     agentName: actor?.agentName ?? null,
+    ...(e.at ? { createdAt: e.at } : {}),
   });
 }
 
