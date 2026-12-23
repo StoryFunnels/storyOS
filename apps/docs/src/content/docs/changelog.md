@@ -9,6 +9,7 @@ day the change reached the product.
 
 ## Week of 21 December 2026
 
+- **23 Dec** — **Stripe** is a source: connect with a read-only restricted key, choose what to bring in, and customers, subscriptions, invoices, payments and refunds arrive as linked databases that refresh on a schedule you can change in the Sources dialog. Customers can be matched onto the ones you already have, and an admin can **Replace key** without losing the sources. [Stripe](/guides/stripe/) · [Replace the key](/guides/stripe/#replace-the-key)
 - **21 Dec** — **Teams** can be created, renamed and deleted in **Settings → Teams**, with no API call. Deleting asks first and says how many people lose access and to how many spaces. [Teams](/guides/teams/#make-and-manage-a-team)
 - **21 Dec** — Time off: teammates see each other's real kind of leave, a sick day as sick, instead of "Away". Balances, approvers and notes stay private. [Time off](/guides/time-off/#what-your-teammates-see)
 - **21 Dec** — Time off: press **Subscribe** in the Time off header for a private calendar address (Google Calendar, Apple Calendar, Outlook), and an admin can switch on a morning **Who's out** message in Time off settings. [Calendar feed](/guides/time-off/#the-calendar-feed)
