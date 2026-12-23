@@ -272,6 +272,13 @@ function DatabasePageInner() {
               onNavigate={goToView}
               onSetPinned={pins.setPinned}
               onNewView={() => setNewViewOpen(true)}
+              // Ticket #1527 — the shared order needs edit rights (the API says the same); the pinned order is the person's own.
+              canReorder={!readOnly}
+              onReorderShared={(moves) => viewMutations.reorderViews.mutate(moves)}
+              onReorderPinned={(visibleIds, activeId, overId) => {
+                const next = reorderPinned(pins.pinned, visibleIds, activeId, overId);
+                if (next) pins.reorder(next);
+              }}
             />
           </div>
         )}
