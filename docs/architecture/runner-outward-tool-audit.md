@@ -385,3 +385,7 @@ Verdict is taken from the routes the tool calls that are not a plain GET (a tool
 ## Appendix B: routes by verdict
 
 Every route is in `apps/api/test/helpers/outward-audit.ts` (explicit entries) or derived from its guards. Counts at this commit: gated 30 (27 are record-write routes whose fan-out is staged or logged by origin, #1174), internal 125, public 23, self_guarded 12, unreachable:no_run_credential 20, unreachable:platform_admin_session 11, unreachable:run_button_flag 1, unreachable:runner_token_only 5, unreachable:scope_admin 147, unreachable:session_only 10.
+
+## Added after this audit
+
+- **Coaching notes (ticket #1516):** `GET /workspaces/:ws/agents/:agent/coaching-notes` is INTERNAL (a read). `POST` and `DELETE` carry `@NoRunCredential()` and the service refuses every agent credential too (an agent token and a per-run credential, for its own agent and another). The MCP tool `coach_agent` goes through those routes and is classified with them.

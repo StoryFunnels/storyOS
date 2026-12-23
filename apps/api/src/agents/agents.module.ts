@@ -13,6 +13,8 @@ import { SkillsModule } from '../skills/skills.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { AgentContractController } from './agent-contract.controller';
 import { AgentContractService } from './agent-contract.service';
+import { AgentCoachingController } from './agent-coaching.controller';
+import { AgentCoachingService } from './agent-coaching.service';
 import { AgentPersonalityController } from './agent-personality.controller';
 import { AgentPersonalityService } from './agent-personality.service';
 import { AgentScopeService } from './agent-scope';
@@ -81,10 +83,11 @@ import { TyronChatClientResolver } from './tyron/tyron-chat-client-resolver';
     SkillsModule,
     WorkspacesModule,
   ],
-  controllers: [AgentsController, AgentPersonalityController, AgentContractController, AgentRunStopController, ArchitectController, TyronThreadsController],
+  controllers: [AgentsController, AgentPersonalityController, AgentCoachingController, AgentContractController, AgentRunStopController, ArchitectController, TyronThreadsController],
   providers: [
     AgentsService,
     AgentPersonalityService,
+    AgentCoachingService,
     AgentContractService,
     AgentScopeService,
     AgentWakeSourcesService,

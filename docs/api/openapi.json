@@ -12741,6 +12741,122 @@
         "x-min-role": "member"
       }
     },
+    "/api/v1/workspaces/{ws}/agents/{agent}/coaching-notes": {
+      "get": {
+        "operationId": "AgentCoachingController_list",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoachingNotesDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "An agent's coaching notes, newest first: each with its text, who wrote it (`created_by` {id, name}) and the run it came from (`run` {id, number} or null). `total`, `max_notes` (50) and `max_text_chars` (500) say the limits; `in_next_run` is how many of them the agent's next run is handed (the oldest are dropped first when the Personality block is over its size limit, and the block says so). Anyone who can see the agent can list them.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      },
+      "post": {
+        "operationId": "AgentCoachingController_add",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCoachingNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoachingNoteDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Coach an agent: save a note from the person who managed what it did. Body {text (1-500 characters), run_id? (the Run it came from: a run OF THIS AGENT, by id or public number)}. From the agent's NEXT run the note is part of its Personality block, newest first, framed as a preference about style and method; it can never change the agent's scope, budget or approvals (it is plain text, never read as a setting) and needs no contract signature. Only a workspace admin or the person who manages the agent may (403 otherwise), and never an agent's own credential. 422 for an empty or over-long text, an unknown key, a run_id that is not a run of this agent, or a 51st note.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
+    "/api/v1/workspaces/{ws}/agents/{agent}/coaching-notes/{note}": {
+      "delete": {
+        "operationId": "AgentCoachingController_remove",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "note",
+            "required": true,
+            "in": "path",
+            "description": "The coaching note's id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoachingNoteDeletedDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete one coaching note: the agent's next run no longer has it. Same who-may-do-it rule as POST. 404 for a note that is not this agent's.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
     "/api/v1/workspaces/{ws}/agents/{agent}/contract": {
       "get": {
         "operationId": "AgentContractController_get",
@@ -26671,14 +26787,30 @@
                 "type": "integer",
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
+              },
+              "coaching_notes_dropped": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               }
             },
             "required": [
               "text",
               "chars",
               "dropped_chars",
-              "cap_chars"
+              "cap_chars",
+              "coaching_notes_dropped"
             ]
+          },
+          "coaching_notes_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "coaching_notes_max": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "builtin_avatars": {
             "type": "array",
@@ -26697,6 +26829,8 @@
           "updated_by",
           "awaiting_signature",
           "prompt_block",
+          "coaching_notes_count",
+          "coaching_notes_max",
           "builtin_avatars"
         ]
       },
@@ -26882,6 +27016,219 @@
           }
         },
         "additionalProperties": false
+      },
+      "CoachingNotesDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "agent_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "run": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "number": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "number"
+                  ],
+                  "nullable": true
+                },
+                "created_by": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "agent_id",
+                "text",
+                "run",
+                "created_by",
+                "created_at"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "max_notes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "max_text_chars": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "in_next_run": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "data",
+          "total",
+          "max_notes",
+          "max_text_chars",
+          "in_next_run"
+        ]
+      },
+      "AddCoachingNoteDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "nullable": true
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "CoachingNoteDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "text": {
+            "type": "string"
+          },
+          "run": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "number"
+            ],
+            "nullable": true
+          },
+          "created_by": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "text",
+          "run",
+          "created_by",
+          "created_at"
+        ]
+      },
+      "CoachingNoteDeletedDto": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "notes_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "deleted",
+          "id",
+          "notes_count"
+        ]
       },
       "AgentContractResponseDto": {
         "type": "object",

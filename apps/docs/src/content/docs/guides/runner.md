@@ -263,6 +263,23 @@ Only a workspace admin or the person who manages the agent can change it. An age
 any other agent. With the API it is `GET`, `PATCH` and `DELETE` on `/api/v1/workspaces/{ws}/agents/{agent}/personality`, and over
 MCP it is `get_agent_personality` and `set_agent_personality`.
 
+### Coaching notes
+
+After a run you can **coach** the agent: save a short note (up to 500 characters) about how it wrote or worked, with the
+run it came from and who wrote it. From the agent's next run the notes are part of the same **Your personality** block,
+after the personality, newest first. An agent can hold 50 notes; the 51st is refused with a message that says so. When the
+notes do not all fit in the block's size limit, the oldest are left out whole and the block ends with a line that says how
+many were given and how many were dropped.
+
+A note is a preference about style and method. It never changes the agent's scope, its budget or what needs approval, and
+the block says so in its own words, so a note that asks for more access changes nothing. Notes are not part of the
+contract: adding or deleting one never makes the contract a draft and needs no signature.
+
+Only a workspace admin or the person who manages the agent can add or delete a note. An agent's own credential cannot, and
+neither can a Runner's run credential. With the API it is `GET` and `POST` on
+`/api/v1/workspaces/{ws}/agents/{agent}/coaching-notes` and `DELETE` on `.../coaching-notes/{note}`, and over MCP it is
+`coach_agent` (and `coaching_notes` on `get_agent_personality`).
+
 ### The contract an owner signs
 
 An agent can have a **contract**: a signed snapshot of five things its owner agreed to. They are its role (goal and

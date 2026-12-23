@@ -1,9 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
-import { agentPersonalitySchema, EMPTY_AGENT_PERSONALITY, type AgentPersonality } from '@storyos/schemas';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { AGENT_COACHING_LIMITS, agentPersonalitySchema, EMPTY_AGENT_PERSONALITY, type AgentPersonality } from '@storyos/schemas';
 import type { Db } from '../db/client';
 import { DB } from '../db/db.module';
-import { agentPersonalities } from '../db/schema';
+import { agentCoachingNotes, agentPersonalities } from '../db/schema';
 import { personalityBlock, type PersonalityBlock } from './agent-runtime';
 import { effectivePersonality } from './agent-contract.logic';
 import { loadSignedSnapshot } from './agent-contract.store';
@@ -49,15 +49,31 @@ export class AgentPersonalityStore {
   }
 
   /**
-   * The block the NEXT run of this agent is handed (null = no personality, so no section), read fresh. With a signed contract
-   * (ticket #1517) the dials, voice, Always and Never are the SIGNED ones until a person signs again, and the examples stay live.
-   * This is the one place a run's personality is chosen: the server-run dispatch and the Runner claim both call it.
+   * ticket #1516: the texts of an agent's coaching notes, NEWEST FIRST (the order the block gives them). Read fresh, like the personality:
+   * a note saved a second ago is in the next claim or dispatch. At most the per-agent maximum, so the read is bounded whatever a table holds.
+   */
+  async noteTexts(workspaceId: string, agentId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ text: agentCoachingNotes.text })
+      .from(agentCoachingNotes)
+      .where(and(eq(agentCoachingNotes.workspaceId, workspaceId), eq(agentCoachingNotes.agentRecordId, agentId)))
+      .orderBy(desc(agentCoachingNotes.createdAt), desc(agentCoachingNotes.id))
+      .limit(AGENT_COACHING_LIMITS.maxNotesPerAgent);
+    return rows.map((r) => r.text);
+  }
+
+  /**
+   * The block the NEXT run of this agent is handed (null = no personality and no coaching note, so no section), read fresh. With a
+   * signed contract (ticket #1517) the dials, voice, Always and Never are the SIGNED ones until a person signs again, and the examples
+   * and the coaching notes stay live (neither needs a signature). This is the one place a run's personality is chosen: the server-run
+   * dispatch and the Runner claim both call it.
    */
   async blockFor(workspaceId: string, agentId: string): Promise<PersonalityBlock | null> {
     const stored = await this.get(workspaceId, agentId);
     const signed = await loadSignedSnapshot(this.db, workspaceId, agentId);
-    if (!signed) return stored ? personalityBlock(stored.personality) : null;
-    return personalityBlock(effectivePersonality(stored?.personality ?? EMPTY_AGENT_PERSONALITY, signed.personality));
+    const notes = await this.noteTexts(workspaceId, agentId);
+    if (!signed) return personalityBlock(stored?.personality ?? null, notes);
+    return personalityBlock(effectivePersonality(stored?.personality ?? EMPTY_AGENT_PERSONALITY, signed.personality), notes);
   }
 
   /** Insert or replace the row (`revision` counts the saves). `avatar` undefined keeps the stored one; null removes it. */
