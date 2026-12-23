@@ -74,7 +74,7 @@ Each write returns the resulting record; each `422` is surfaced verbatim.
 | `undo_batch_update` | Revert an `update_records` call by passing its `restorable` list back verbatim. |
 | `enqueue_bulk_record_job` / `get_bulk_record_job` | For selections above one call's limit (up to 50,000): a durable, resumable background update/delete job, then poll its progress. See [bulk operations](/api/conventions/#bulk-operations). |
 | `link_records` | Link a record to targets through a relation field. |
-| `add_comment` | Post a comment. |
+| `add_comment` | Post a comment. Mention a person with a link-style `@Full Name` whose target is `user:<id>` (id from `list_members`; the tool's description shows the exact text); they are notified and it appears in their My work → Waiting. A typed `@Full Name` that matches exactly one member who can see the record is converted too; any other typed `@Name` is returned in `warnings`. |
 | `time_off` | The team calendar ([Time off](/guides/time-off/)): `list` who is away (by default the next four weeks) with your own days left as the server counts them (an admin gets everyone's; a member never sees a teammate's balance); `mark`, `change` or `remove` your own days. An admin turns Time off on or off with `update_workspace` `time_off: true` / `false`. |
 | `request_signature` | Ask outside people to sign a record ([Sign requests](/concepts/sign-requests/)): `create` **emails** each signer (`send: false` saves a draft), `send` / `remind` email them, `revoke` ends every link for good (`confirm: true`), `seal` retries the sealed PDF. Needs edit access. **No tool can sign, enter a code or decline for anyone**, and a signer's link is never returned. |
 | `list_sign_requests` | Read the signature requests: filter by record, `status` or `signer_email` ("who has not signed yet"), or pass an `id` for each signer's progress, the timeline and the sealed copy once everyone has signed. |
@@ -138,7 +138,7 @@ personal view is only reachable from here today.
 | `list_sources` / `list_youtube_channels` | The scheduled syncs feeding a database (provider, schedule, status, last sync); the channels a connected Google account owns, needed to configure a YouTube source. |
 | `get_record_description` | A record's rich-text description (the block editor under its title) — not a custom field called "description". |
 | `list_comments` | A record's comment thread, newest first, each with its id, author, and `source`. |
-| `update_comment` / `delete_comment` | Edit or delete a comment **you** wrote (admins may delete any; editing someone else's is refused). Deleting is final — a comment has no browsable trash. |
+| `update_comment` / `delete_comment` | Edit or delete a comment **you** wrote (admins may delete any; editing someone else's is refused). An edit reads mentions the same way as `add_comment` (it lists the person in Waiting but sends no new notification). Deleting is final — a comment has no browsable trash. |
 | `list_action_gates` / `list_approvals` | Workspace-declared approval gates and the held items. Read-only by design — approving is a person's act, in the app Inbox. |
 | `list_agent_write_gates` | The gates that hold an agent's record create/update for approval. Admins read all or one agent's; an agent's owner reads that agent's only (`agent_id` required); anyone else gets not found. Read-only by design. See [Approval gates](/concepts/approval-gates/#gating-an-agents-record-writes). |
 

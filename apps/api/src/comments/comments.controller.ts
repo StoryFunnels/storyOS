@@ -100,6 +100,7 @@ export class CommentsController {
       req.auth?.source ?? 'human',
       req.auth?.agentId,
       req.auth?.agentName,
+      { resolveTypedMentions: true }, // ticket #1481
     );
   }
 
@@ -120,6 +121,7 @@ export class CommentsController {
       req.user.id,
       req.membership.workspaceId,
       req.auth?.source ?? 'human',
+      { resolveTypedMentions: true }, // ticket #1481
     );
   }
 
