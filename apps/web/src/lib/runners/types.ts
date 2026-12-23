@@ -141,6 +141,9 @@ export interface WakeDto {
   run_state: RunState;
   /** Ticket #1498: true only while the wake is queued or claimed AND the server's own rule lets THIS viewer stop it. Absent (an older API, a guest) = no button. */
   can_stop?: boolean;
+  /** Ticket #1498: who stopped the run and when; null when nobody did. A person who has since left reads "(deactivated)". Absent from an older API. */
+  stopped_by?: { id: string; name: string } | null;
+  stopped_at?: string | null;
   created_at: string;
   finished_at: string | null;
 }
