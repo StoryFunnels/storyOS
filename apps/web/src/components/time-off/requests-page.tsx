@@ -212,7 +212,12 @@ function DecidedList({ query, me, kindName, empty }: { query: ReturnType<typeof 
   if (query.isError) return <p role="alert" className="text-body text-error">Could not load the decisions. Try again in a moment.</p>;
   const rows = query.data.pages.flatMap((p) => p.data);
   const win = query.data.pages[0];
-  if (rows.length === 0) return <EmptyState variant="list" title={empty} body={win ? windowWords(win.from, win.to) : undefined} />;
+  if (rows.length === 0) return (
+    <>
+      <EmptyState variant="list" title={empty} />
+      {win && <p className="mt-2 text-label text-muted">{windowWords(win.from, win.to)}</p>}
+    </>
+  );
   return (
     <>
       <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
