@@ -200,10 +200,12 @@ export class SearchController {
     const hasRecordGrants = Boolean(recordGrantIds?.size);
     if (visible !== null && visible.length === 0 && !hasRecordGrants) return { records: [] };
 
+    // Ticket #1483: a description sitting is ONE row dated at its first save, with `payload.ended_at` the last, so for that type recency is the END.
+    const touchedAt = sql`CASE WHEN ${activityEvents.type} = 'document.edited' THEN COALESCE((${activityEvents.payload} ->> 'ended_at')::timestamptz, ${activityEvents.createdAt}) ELSE ${activityEvents.createdAt} END`;
     const rows = await this.db
       .select({
         record_id: activityEvents.recordId,
-        last: sql<string>`max(${activityEvents.createdAt})`,
+        last: sql<string>`max(${touchedAt})`,
       })
       .from(activityEvents)
       .where(
@@ -213,7 +215,7 @@ export class SearchController {
         ),
       )
       .groupBy(activityEvents.recordId)
-      .orderBy(desc(sql`max(${activityEvents.createdAt})`))
+      .orderBy(desc(sql`max(${touchedAt})`))
       .limit(20);
 
     const ids = rows.map((r) => r.record_id).filter((v): v is string => Boolean(v));

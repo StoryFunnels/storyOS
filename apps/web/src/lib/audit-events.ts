@@ -110,6 +110,22 @@ const sentence = (lead: string, extra: Partial<Omit<AuditSentence, 'lead' | 'kno
 
 type PhraseFn = (payload: Record<string, unknown>) => AuditSentence;
 
+/**
+ * Ticket #1483 - one entry per sitting: the autosaves of one person editing one description are ONE row whose payload carries
+ * `started_at`, `ended_at` and `edit_count`. Names the span ("12 saves, 15:35 to 15:47 UTC"); a lone save, or a row written before this change
+ * (empty payload), has none and reads as before.
+ */
+function editingSpan(p: Record<string, unknown>): string | null {
+  const count = typeof p.edit_count === 'number' ? p.edit_count : 1;
+  const from = str(p.started_at);
+  const to = str(p.ended_at);
+  if (count < 2 || !from || !to) return null;
+  const day = (iso: string) => iso.slice(0, 10);
+  const clock = (iso: string) => iso.slice(11, 16);
+  const end = day(from) === day(to) ? clock(to) : `${day(to)} ${clock(to)}`;
+  return `${count} saves, ${clock(from)} to ${end} UTC`;
+}
+
 const other = (p: Record<string, unknown>) => str(asRecord(p.other).title);
 const runName = (p: Record<string, unknown>) => (typeof asRecord(p.run).number === 'number' ? `run ${asRecord(p.run).number}` : null);
 
@@ -123,7 +139,7 @@ const PHRASES: Record<string, PhraseFn> = {
   'relation.unlinked': (p) => (other(p) ? sentence('Unlinked from', { name: other(p) }) : sentence('Records unlinked')),
   'comment.created': () => sentence('Comment added'),
   'reference.created': () => sentence('Mention added'),
-  'document.edited': (p) => sentence(p.restored_from_version_id ? 'Earlier description version restored' : 'Description edited'),
+  'document.edited': (p) => (p.restored_from_version_id ? sentence('Earlier description version restored') : sentence('Description edited', { detail: editingSpan(p) })),
   'attachment.added': (p) => sentence('Added an attachment', { name: str(p.filename) }),
   'button.pressed': (p) => (str(p.button) ? sentence('Pressed the button', { name: str(p.button) }) : sentence('Pressed a button')),
   'portal_recipient.created': (p) => sentence('Created a portal link for', { name: str(asRecord(p.object).name) }),

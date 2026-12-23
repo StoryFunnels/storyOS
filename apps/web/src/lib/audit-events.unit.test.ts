@@ -218,6 +218,15 @@ describe('describeAuditEvent: what a sentence keeps and what it refuses to inven
     expect(describeAuditEvent('space.exploded', {})).toMatchObject({ known: false });
   });
 
+  it('ticket #1483: a description sitting names its saves and its span; a lone save and an old row read as before; a restore is never a span', () => {
+    const sitting = { edit_count: 50, started_at: '2026-12-21T15:35:02.100Z', ended_at: '2026-12-21T15:47:40.900Z' };
+    expect(describeAuditEvent('document.edited', sitting)).toMatchObject({ lead: 'Description edited', detail: '50 saves, 15:35 to 15:47 UTC' });
+    expect(describeAuditEvent('document.edited', { ...sitting, ended_at: '2026-12-22T00:10:00.000Z' }).detail).toBe('50 saves, 15:35 to 2026-12-22 00:10 UTC');
+    expect(describeAuditEvent('document.edited', { edit_count: 1, started_at: sitting.started_at, ended_at: sitting.started_at }).detail).toBeNull();
+    expect(describeAuditEvent('document.edited', {}).detail).toBeNull();
+    expect(describeAuditEvent('document.edited', { ...sitting, restored_from_version_id: 'v' })).toMatchObject({ lead: 'Earlier description version restored', detail: null });
+  });
+
   it('survives a payload that is not an object', () => {
     for (const p of [null, undefined, 'x', 3, []]) expect(describeAuditEvent('record.created', p).lead).toBe('Record created');
   });

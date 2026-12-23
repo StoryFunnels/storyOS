@@ -5,7 +5,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, gte } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, sql } from 'drizzle-orm';
 import { cursorTimestampSql, encodeKeysetCursor, keysetCondition } from '../activity/keyset-cursor';
 import { historyWindowOpen, historyWindowStart } from '../activity/history-window';
 import { diffBlocks } from '@storyos/schemas/block-diff';
@@ -15,8 +15,19 @@ import { activityEvents, databases, documentVersions, documents, records } from 
 import type { ChangeSource } from '../db/schema';
 import { EntitlementsService } from '../billing/entitlements.service';
 import { MentionsService } from '../mentions/mentions.service';
+import { currentCredentialId, currentRunStamp } from '../common/credential-context';
 
 const MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Ticket #1483 - how long a description may sit idle and still be the SAME sitting. The editor autosaves every few seconds, so one
+ * sitting used to write one `document.edited` row per save (about 50 for one person in 12 minutes). A save by the same person, by the
+ * same kind of credential, within this many seconds of the previous save of that sitting updates that row in place instead of adding one.
+ */
+export const DESCRIPTION_EDIT_SITTING_IDLE_SECONDS = 300;
+
+/** A UTC instant as the ISO-8601 text the payload carries (`started_at` / `ended_at`), millisecond precision, from a SQL expression. */
+const isoUtc = (instant: ReturnType<typeof sql>) => sql`to_char(${instant} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 /** Pulls visible text out of arbitrary editor JSON (BlockNote nests {text} nodes). */
 export function extractText(content: unknown): string {
@@ -58,6 +69,69 @@ export class DocumentsService {
     if (!row) return null;
     const { historyRetentionDays } = await this.entitlements.getLimits(row.workspaceId);
     return historyWindowStart(historyRetentionDays);
+  }
+
+  /**
+   * Ticket #1483 - write the activity entry for one description save, or fold it into the sitting it belongs to.
+   *
+   * ONE ENTRY PER SITTING. The save extends the record's most recent activity row (`ended_at`, `edit_count`) instead of inserting, when ALL hold:
+   *  - that row IS the latest event of this record (a status or field change, a comment, a link or another person's edit after it ends the
+   *    sitting, so the log stays in true order: the next save is a new entry, dated after the change that interrupted);
+   *  - it is a description edit that is not a restore (a restore is its own, separate entry, never absorbed and never absorbing);
+   *  - same person, same source, same agent, same credential and same Runner run, so the attribution on the row stays true for every save in it;
+   *  - its last save is within DESCRIPTION_EDIT_SITTING_IDLE_SECONDS.
+   * `created_at` stays the FIRST save of the sitting (the entry's start); `payload` gains `started_at`, `ended_at` and `edit_count`. A row
+   * written before this change has `{}` and reads as one edit with no end.
+   *
+   * ATOMIC: the transaction first takes a per-record advisory lock, so two saves of one description (two tabs, a retry) run one after the
+   * other and the second sees the first's row; without it both would find "no sitting" and each insert. Version rows are NOT folded: every
+   * save still snapshots the prior text, so any state from inside the sitting stays restorable.
+   *
+   * WHO READS `document.edited` (found by search, not guessed): the record feed and the audit log (the payload is passed through), the
+   * activity purge (by `record_id` and `created_at`, unaffected), the search "recent" list (ordered by the sitting's END, see search.controller.ts)
+   * and the GDPR export. NOT webhooks (`webhookEventSchema` has no document type, guarded by a test), NOT automations or watchers (they
+   * read domain events, which a description save never emits), NOT notifications (mentions are reconciled separately, per save, as before).
+   * The webhook dispatcher reads this table as an outbox: whoever adds a document event type to it must decide again whether the later
+   * saves of a sitting are delivered, because today none can be.
+   */
+  private async recordDescriptionEdit(
+    tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+    entry: { workspaceId: string; recordId: string; actorId: string; source: ChangeSource; agentId?: string; agentName?: string },
+  ): Promise<void> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`description-edit:${entry.recordId}`}))`);
+    const folded = await tx
+      .update(activityEvents)
+      .set({
+        payload: sql`${activityEvents.payload} || jsonb_build_object(
+          'started_at', COALESCE(${activityEvents.payload} ->> 'started_at', ${isoUtc(sql`${activityEvents.createdAt}`)}),
+          'ended_at', ${isoUtc(sql`clock_timestamp()`)},
+          'edit_count', COALESCE((${activityEvents.payload} ->> 'edit_count')::int, 1) + 1)`,
+      })
+      .where(
+        and(
+          sql`${activityEvents.id} = (SELECT e.id FROM activity_events e WHERE e.record_id = ${entry.recordId} ORDER BY e.created_at DESC, e.id DESC LIMIT 1)`,
+          eq(activityEvents.type, 'document.edited'),
+          sql`NOT (${activityEvents.payload} ? 'restored_from_version_id')`,
+          eq(activityEvents.actorId, entry.actorId),
+          sql`${activityEvents.source}::text IS NOT DISTINCT FROM ${entry.source}::text`,
+          sql`${activityEvents.agentId} IS NOT DISTINCT FROM ${entry.agentId ?? null}::uuid`,
+          sql`${activityEvents.tokenId} IS NOT DISTINCT FROM ${currentCredentialId() ?? null}::uuid`,
+          sql`${activityEvents.runId} IS NOT DISTINCT FROM ${currentRunStamp()?.runId ?? null}::uuid`,
+          sql`CASE WHEN ${activityEvents.type} = 'document.edited' THEN COALESCE((${activityEvents.payload} ->> 'ended_at')::timestamptz, ${activityEvents.createdAt}) END > clock_timestamp() - make_interval(secs => ${DESCRIPTION_EDIT_SITTING_IDLE_SECONDS})`,
+        ),
+      )
+      .returning({ id: activityEvents.id });
+    if (folded.length > 0) return;
+    await tx.insert(activityEvents).values({
+      workspaceId: entry.workspaceId,
+      recordId: entry.recordId,
+      actorId: entry.actorId,
+      type: 'document.edited',
+      payload: sql`jsonb_build_object('started_at', ${isoUtc(sql`now()`)}, 'ended_at', ${isoUtc(sql`now()`)}, 'edit_count', 1)`,
+      agentId: entry.agentId,
+      agentName: entry.agentName,
+      source: entry.source,
+    });
   }
 
   /** Lazily created: a record without a document reads as version 0. */
@@ -148,16 +222,7 @@ export class DocumentsService {
           .values({ recordId, content, contentText, version: 1 })
           .returning();
       }
-      await tx.insert(activityEvents).values({
-        workspaceId,
-        recordId,
-        actorId,
-        type: 'document.edited',
-        payload: {},
-        agentId,
-        agentName,
-        source,
-      });
+      await this.recordDescriptionEdit(tx, { workspaceId, recordId, actorId, source, agentId, agentName });
       return { record_id: recordId, content: saved!.content, version: saved!.version, updated_at: saved!.updatedAt };
     });
 
