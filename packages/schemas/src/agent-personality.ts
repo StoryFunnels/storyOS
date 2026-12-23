@@ -139,7 +139,17 @@ export const agentPersonalityResponseSchema = z.object({
    */
   awaiting_signature: z.boolean(),
   /** The exact block the NEXT run will be handed (null when there is none): `text` is what the model reads, `dropped_chars` is how much of it the size limit cut (0 = nothing). */
-  prompt_block: z.object({ text: z.string().nullable(), chars: z.number().int().min(0), dropped_chars: z.number().int().min(0), cap_chars: z.number().int() }),
+  prompt_block: z.object({
+    text: z.string().nullable(),
+    chars: z.number().int().min(0),
+    dropped_chars: z.number().int().min(0),
+    cap_chars: z.number().int(),
+    /** ticket #1516: how many coaching notes were left out of the block by its size limit (the oldest go first; 0 = all of them are in). */
+    coaching_notes_dropped: z.number().int().min(0),
+  }),
+  /** ticket #1516: how many coaching notes the agent has (the list is GET .../coaching-notes), and the most it can have. */
+  coaching_notes_count: z.number().int().min(0),
+  coaching_notes_max: z.number().int(),
   /** The built-in avatar keys, in order, for a picker. */
   builtin_avatars: z.array(z.string()),
 });

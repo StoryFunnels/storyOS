@@ -6,6 +6,11 @@
   `preview`, `start`, `status`, `report`), for every source through the same tool (Linear today; a source added
   later needs no new tool). `start` needs the `preview_id` a preview of yours returned and is refused without
   it. No key or password is accepted or returned, and nobody is invited unless `invite_people` names them.
+- **New tool `coach_agent`** and notes on `get_agent_personality`: `coach_agent` adds or deletes a coaching note (a
+  line of up to 500 characters, optionally with the run it came from) that is part of the agent's Personality block
+  from its next run. `get_agent_personality` now also returns the notes as `coaching_notes`. A note only shapes how the
+  agent writes and works: it never changes scope, budget or approvals, and never makes the contract a draft. The
+  agent's manager or an admin only; an agent's own credential is refused.
 - **New tool `get_agent_contract`**: an agent's contract (a signed snapshot of its role, where it works, its budget,
   what it asks first and its personality), its state, what runs use right now and every unsigned difference, and its
   signed versions. Read-only: signing is a person's act in the app.

@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { NotFoundException } from '@nestjs/common';
 import {
   AGENT_AVATAR_KEYS,
+  AGENT_COACHING_LIMITS,
   AGENT_AVATAR_MAX_BYTES,
   agentPersonalitySchema,
   EMPTY_AGENT_PERSONALITY,
@@ -51,12 +52,21 @@ export class AgentPersonalityService {
     private readonly access: AccessService,
   ) {}
 
-  /** The agent's record (404 for an unknown or another workspace's agent), then its current personality as a response. */
-  async read(membership: Membership, agentRef: string): Promise<AgentPersonalityResponse> {
+  /**
+   * The agent's id once the caller may READ it: 404 for an unknown or another workspace's agent, and for a member with no access to the
+   * Agents database (the same 404 an unknown agent gets). Shared with the coaching notes (ticket #1516), which are read behind the same door.
+   */
+  async readableAgent(membership: Membership, agentRef: string): Promise<{ id: string; createdBy: string | null }> {
     const { agent } = await this.agents.readAgentRecord(membership.workspaceId, agentRef);
     // Reading it needs what reading the agent needs: access to the Agents database. Anyone else gets the 404 an unknown agent gets.
     const agentsDb = await this.db.query.databases.findFirst({ where: and(eq(databases.workspaceId, membership.workspaceId), eq(databases.isSystem, true), eq(databases.systemKey, 'agents'), isNull(databases.deletedAt)), columns: { id: true, spaceId: true } });
     if (!agentsDb || (await this.access.effectiveForDatabase(membership, { id: agentsDb.id, spaceId: agentsDb.spaceId })) === null) throw new NotFoundException('Agent not found');
+    return { id: agent.id, createdBy: agent.created_by ?? null };
+  }
+
+  /** The agent's record (404 for an unknown or another workspace's agent), then its current personality as a response. */
+  async read(membership: Membership, agentRef: string): Promise<AgentPersonalityResponse> {
+    const agent = await this.readableAgent(membership, agentRef);
     return this.present(membership.workspaceId, agent.id);
   }
 
@@ -134,7 +144,10 @@ export class AgentPersonalityService {
       updated_at: stored?.updatedAt.toISOString() ?? null,
       updated_by: stored?.updatedBy ?? null,
       awaiting_signature: awaiting,
-      prompt_block: { text: block?.text ?? null, chars: block?.text.length ?? 0, dropped_chars: block?.droppedChars ?? 0, cap_chars: PERSONALITY_BLOCK_CAP },
+      prompt_block: { text: block?.text ?? null, chars: block?.text.length ?? 0, dropped_chars: block?.droppedChars ?? 0, cap_chars: PERSONALITY_BLOCK_CAP, coaching_notes_dropped: block?.notesDropped ?? 0 },
+      // ticket #1516: every note is either in the block or counted as dropped from it, so the two add up to the notes the agent has.
+      coaching_notes_count: (block?.notesGiven ?? 0) + (block?.notesDropped ?? 0),
+      coaching_notes_max: AGENT_COACHING_LIMITS.maxNotesPerAgent,
       builtin_avatars: [...AGENT_AVATAR_KEYS],
     };
   }
