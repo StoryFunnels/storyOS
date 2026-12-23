@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **New tool `import_from_tool`**: move work in from another tool, one `action` at a time (`sources`, `list`,
+  `preview`, `start`, `status`, `report`), for every source through the same tool (Linear today; a source added
+  later needs no new tool). `start` needs the `preview_id` a preview of yours returned and is refused without
+  it. No key or password is accepted or returned, and nobody is invited unless `invite_people` names them.
 - **New tool `get_agent_contract`**: an agent's contract (a signed snapshot of its role, where it works, its budget,
   what it asks first and its personality), its state, what runs use right now and every unsigned difference, and its
   signed versions. Read-only: signing is a person's act in the app.

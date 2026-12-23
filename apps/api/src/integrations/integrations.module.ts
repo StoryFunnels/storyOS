@@ -9,6 +9,8 @@ import { RelationsModule } from '../relations/relations.module';
 import { SourcesModule } from '../sources/sources.module';
 import { UsersModule } from '../users/users.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
+import { ImportsModule } from '../imports/imports.module';
+import { LinearImportSource } from './linear-import-source';
 import { MigrationFrameworkModule } from '../migration-framework/migration-framework.module';
 import { ConnectionsModule } from '../connections/connections.module';
 import { GithubAppService } from './github-app.service';
@@ -57,6 +59,7 @@ import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.s
     UsersModule,
     WorkspacesModule,
     MigrationFrameworkModule,
+    ImportsModule,
     ConnectionsModule,
     SourcesModule,
     CollaborationModule,
@@ -77,6 +80,7 @@ import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.s
     ShopifyWebhookController,
   ],
   providers: [
+    LinearImportSource,
     GithubAppService,
     GithubService,
     GithubReviewsService,

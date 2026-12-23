@@ -31,6 +31,7 @@ export const TOOL_MIN_ROLE: Record<string, 'member' | 'admin'> = {
   get_effective_access: 'admin',
   get_staged_action: 'admin',
   get_validation_rule_violations: 'admin',
+  import_from_tool: 'member',
   import_skill: 'member',
   install_pack: 'admin',
   list_agent_activity: 'admin',

@@ -18,6 +18,10 @@
 > source (Airtable/Notion/Monday/Fibery, #169–#172) has been built yet — they
 > still plug into the adapter interface as planned.
 
+> **Implementation note (ticket #1503).** A thin shell, `imports/` (`ImportSource`, one set of routes, one MCP tool `import_from_tool`), now sits
+> on top of the framework so every source can be previewed, started and reported from a person's AI without a new tool per source. It is
+> documented, with the interface a new source implements, in [importers.md](../architecture/importers.md). Linear is the first source on it.
+
 ## Context
 
 We have three importers — **Linear** (`integrations/linear.service.ts`), **CSV**
