@@ -1705,8 +1705,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'List/filter/sort records in a database. filter is the structured AST (See also: get_started section "FILTERS" for the ' +
         'full op cheat-sheet). Both a grouped filter — { "and": [{ "field": "priority", "op": "eq", ' +
         '"value": "Urgent" }] } — and a bare single condition — { "field": "priority", "op": "eq", ' +
-        '"value": "Urgent" } — are accepted; no group wrapper is required for one condition. Returns ' +
-        'compact records + next_cursor for pagination.',
+        '"value": "Urgent" } — are accepted; no group wrapper is required for one condition. A database with an ' +
+        'identifier_prefix (describe_database shows it) answers { "field": "identifier", "op": "eq", "value": "ISSUE-5201" } for every ' +
+        'record, however it was created. Returns compact records + next_cursor for pagination.',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id.'),

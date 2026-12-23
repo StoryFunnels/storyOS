@@ -1,11 +1,11 @@
 import { ConflictException, HttpException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
 import { DEFAULT_LINEAR_IMPORT_OPTIONS, LINEAR_IMPORT_SCOPES, LINEAR_RECENT_DAYS, linearStateCategory, resolveLinearImportOptions } from '@storyos/schemas';
 import type { LinearImportOptions, ResolvedLinearImportOptions, StateCategory } from '@storyos/schemas';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { VIA_STORYOS_PATTERN } from './linear-write-back.constants';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { linearCommentPushes, memberships, user, databases as databasesTable, fields as fieldsTable, relations as relationsTable, selectOptions, spaces as spacesTable, workspaces } from '../db/schema';
+import { linearCommentPushes, records as recordsTable, memberships, user, databases as databasesTable, fields as fieldsTable, relations as relationsTable, selectOptions, spaces as spacesTable, workspaces } from '../db/schema';
 import { env } from '../config/env';
 import { spaceCanHoldDatabases } from '../access/access.service';
 import { DatabasesService } from '../databases/databases.service';
@@ -700,6 +700,10 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
   /** Everything already mirrored in an Issues database, by Linear id (paged read; ids and the three bookkeeping fields). */
   private async loadMirror(issuesDbId: string, actorId: string) {
     const out = new Map<string, { id: string; number: number; identifier: string | null; linearDescription: string | null; linearStatus: string | null }>();
+    // Ticket #1479 — in a prefixed database `query()` PROJECTS the `identifier` column as the built-in prefix-number, so reading it there
+    // compares a record's number with itself. The alignment check (ticket #1367) needs what Linear's import STORED, so it is read from
+    // the stored values directly.
+    const identifierDef = (await this.recordsService.fieldDefs(issuesDbId)).find((d) => d.api_name === 'identifier' && d.type === 'text');
     let cursor: string | undefined;
     for (;;) {
       const page = await this.recordsService.query(
@@ -707,13 +711,22 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
         { filter: { field: 'linear_id', op: 'not_empty' }, sorts: [], limit: 200, cursor } as never,
         actorId,
       );
-      for (const r of page.data as Array<{ id: string; number: number; values: Record<string, unknown> }>) {
+      const rows = page.data as Array<{ id: string; number: number; values: Record<string, unknown> }>;
+      const storedIdentifier = new Map<string, string>();
+      if (identifierDef && rows.length > 0) {
+        const stored = await this.db
+          .select({ id: recordsTable.id, text: sql<string | null>`${recordsTable.values}->>${identifierDef.id}` })
+          .from(recordsTable)
+          .where(inArray(recordsTable.id, rows.map((r) => r.id)));
+        for (const row of stored) if (typeof row.text === 'string') storedIdentifier.set(row.id, row.text);
+      }
+      for (const r of rows) {
         const linearId = r.values['linear_id'];
         if (typeof linearId !== 'string') continue;
         const d = r.values['linear_description'];
         const st = r.values['linear_status'];
-        const ident = r.values['identifier'];
-        out.set(linearId, { id: r.id, number: r.number, identifier: typeof ident === 'string' ? ident : null, linearDescription: typeof d === 'string' ? d : null, linearStatus: typeof st === 'string' ? st : null });
+        const ident = storedIdentifier.get(r.id);
+        out.set(linearId, { id: r.id, number: r.number, identifier: ident ?? null, linearDescription: typeof d === 'string' ? d : null, linearStatus: typeof st === 'string' ? st : null });
       }
       if (!page.next_cursor) return out;
       cursor = page.next_cursor;
