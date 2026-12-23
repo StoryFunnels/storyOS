@@ -16,6 +16,9 @@ import type { EffectiveRole } from '../access/access.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SkillsService } from '../skills/skills.service';
 import { AgentPersonalityStore } from '../agents/agent-personality.store';
+import { effectiveTargets, targetEntriesText } from '../agents/agent-contract.logic';
+import { loadSignedSnapshot } from '../agents/agent-contract.store';
+import { parseTargetList } from '../agents/agent-contract.targets';
 import { SKILL_TEXT_CAP } from '../agents/agent-runtime';
 import type { Membership } from '../workspaces/workspace-access.guard';
 import { runnerConnection, offlineSince } from './runner-present';
@@ -831,6 +834,13 @@ export class AgentWakesService {
       const id = info.fieldIds.get(apiName);
       return id ? values[id] : undefined;
     };
+    // ticket #1517: the signed contract (null = none: the live settings as ever). A Runner is handed the SIGNED role, and the databases it is
+    // told it works in are narrowed by the signed list, the same rule a server run follows (agents.service.ts dispatchRun).
+    const signed = await loadSignedSnapshot(this.db, wake.workspaceId, wake.agentId);
+    const liveTargets = typeof text('target_databases') === 'string' ? (text('target_databases') as string) : null;
+    const targetDatabases = signed
+      ? targetEntriesText(effectiveTargets({ databases: parseTargetList(liveTargets), spaces: parseTargetList(text('target_spaces')) }, signed.access).databases) || null
+      : liveTargets;
     const rec = wake.recordId ? await this.db.query.records.findFirst({ where: eq(records.id, wake.recordId), columns: { id: true, databaseId: true, number: true } }) : null;
     return {
       id: wake.id,
@@ -845,15 +855,15 @@ export class AgentWakesService {
       agent: {
         id: wake.agentId,
         name: agent?.title ?? '',
-        goal: plainText(text('goal')),
-        instructions: plainText(text('instructions')),
+        goal: plainText(signed ? signed.role.goal : text('goal')),
+        instructions: plainText(signed ? signed.role.instructions : text('instructions')),
         // ticket #1110: the names only. The ids a line may carry are the server's own link, not something a Runner's tool needs to read.
         skills: typeof text('skills') === 'string' ? skillLabelsText(text('skills')) : null,
         skill_instructions: skills,
         // ticket #1515: the personality block, built by agent-runtime.ts (`personalityBlock`) - the very text a server-run model gets, so a
         // Runner run and a server run are handed one and the same block. null = the agent has none (the Runner then adds no section).
         personality_block: (await this.personalities.blockFor(wake.workspaceId, wake.agentId))?.text ?? null,
-        target_databases: typeof text('target_databases') === 'string' ? (text('target_databases') as string) : null,
+        target_databases: targetDatabases,
         // ticket #1195: where the agent works, resolved at THIS claim (a space target includes databases added since the hire). When
         // `enforced`, the credential minted above is bound to exactly this set; the list is what the manager can open.
         scope: await this.claimScope(wake.workspaceId, wake.agentId),

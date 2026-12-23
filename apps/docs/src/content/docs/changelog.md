@@ -9,6 +9,7 @@ day the change reached the product.
 
 ## Week of 21 December 2026
 
+- **23 Dec** — An agent can have a **contract** over the API and MCP: a signed snapshot of its role, where it works, its budget, what it asks first and its personality, with every version kept and who signed it. A change that gives the agent more waits until the owner or an admin signs it; a change that gives it less takes effect at once. Agents that exist today run as before. [How a contract works](/guides/runner/#the-contract-an-owner-signs) · [MCP tools](/mcp/tools/)
 - **23 Dec** — **Usage** tab on the **Agents** page: runs, tokens and estimated cost for this month, last month or 12 weeks, by agent or by model, with a weekly chart, and a usage line on each agent's budget card. It is what your agents used on your own AI account. [The Usage tab](/guides/runner/#usage-and-estimated-cost)
 - **23 Dec** — Agents get a **raven picture** and a **Personality** card on their page: pick a raven or upload an image, set three dials, a voice, and Always and Never lines. [In the app](/guides/runner/#how-an-agent-sounds-its-personality)
 - **23 Dec** — The **Linear import** now copies videos, PDFs, documents and large pictures too, not only images, and the dry run says what would be copied and what is too big. [Copying Linear-hosted images and files](/guides/migrate-from-linear/#copying-linear-hosted-images-and-files-into-storyos)

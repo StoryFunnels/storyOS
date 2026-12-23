@@ -133,6 +133,11 @@ export const agentPersonalityResponseSchema = z.object({
   updated_at: z.string().nullable(),
   /** The user id of the last person to save it. */
   updated_by: z.string().nullable(),
+  /**
+   * ticket #1517: true when the agent has a SIGNED contract and its dials, voice, Always or Never now differ from the signed ones: the next run is
+   * still handed the signed text (`prompt_block` is that text), and a person signs the contract to start using this one. Examples never wait.
+   */
+  awaiting_signature: z.boolean(),
   /** The exact block the NEXT run will be handed (null when there is none): `text` is what the model reads, `dropped_chars` is how much of it the size limit cut (0 = nothing). */
   prompt_block: z.object({ text: z.string().nullable(), chars: z.number().int().min(0), dropped_chars: z.number().int().min(0), cap_chars: z.number().int() }),
   /** The built-in avatar keys, in order, for a picker. */

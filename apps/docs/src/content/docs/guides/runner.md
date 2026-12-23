@@ -262,6 +262,46 @@ Only a workspace admin or the person who manages the agent can change it. An age
 any other agent. With the API it is `GET`, `PATCH` and `DELETE` on `/api/v1/workspaces/{ws}/agents/{agent}/personality`, and over
 MCP it is `get_agent_personality` and `set_agent_personality`.
 
+### The contract an owner signs
+
+An agent can have a **contract**: a signed snapshot of five things its owner agreed to. They are its role (goal and
+instructions), where it works (its level and target databases and spaces), its monthly budget, what it asks a person
+first (its approval policy) and its personality (the dials, the voice and the Always and Never lines). Examples, coaching,
+skills, its name and avatar, its tools and model are not part of it, and neither is the Enabled switch.
+
+A contract is a readable page over the settings the agent already has. It is not a second permission system: approvals,
+scope, the owner's own access and every admin rule keep deciding what the agent can do, and a contract can only make a
+run use **less** than the live settings allow, never more.
+
+Each time someone signs, a new version is kept with who signed it and when. Versions are never edited.
+
+**Changes wait or not, depending on what they do.** Runs use the settings as they are now, narrowed by the last signed
+version:
+
+| A change to | Takes effect at once (no signature) | Waits for a signature |
+| --- | --- | --- |
+| What it may do (level) | Lowered | Raised |
+| Target databases and spaces | An entry removed, or an agent that was open gets its first target | An entry added, or every entry removed so the agent is no longer bound |
+| Monthly token budget and run cap | Lowered, or a limit added | Raised, or removed |
+| Asks first (approval policy) | An approval added | An approval removed |
+| Goal, instructions, dials, voice, Always, Never | Never | Any change: runs keep the signed text |
+
+A change that is part of both columns (a list with entries added and removed) is split: the removals are in force, the
+additions wait. Switching an agent off is at once and is not part of the contract. Coaching, skills and examples never
+need a signature.
+
+**Who signs.** The person who manages the agent or a workspace admin, signed in to the StoryOS app. An agent never signs,
+and neither does an API token, an AI connection or an MCP session. MCP can read the contract and prepare a change with the
+tools that already change those settings; a person then signs.
+
+**Agents that exist today** have no contract and run exactly as before. Nothing is back-filled. Once an agent has a
+contract, an unsigned change shows as a draft: `GET` the contract and read `changes`.
+
+With the API it is `GET /api/v1/workspaces/{ws}/agents/{agent}/contract` (the state: `unsigned`, `signed` or `draft`, the
+signed version, the settings now, what runs use right now and every difference), `GET .../contract/versions`,
+`GET .../contract/versions/{version}` and `POST .../contract/sign` with the `review_hash` you read. Over MCP it is
+`get_agent_contract`.
+
 ### Skills
 
 If the agent has skills attached, a Runner run is given **each skill's instructions** in its own

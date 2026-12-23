@@ -62,6 +62,10 @@ const DECLARED_SAFE: Record<string, string> = {
   // NB `has_token` / `has_webhook_secret` are *not* listed: `isSecretKey` matches
   // them on the `*_token` / `*_secret` tail, and it is the boolean *value* that
   // spares them at redaction time. They are covered, not exempted.
+  monthlyTokenBudget: "ticket #1517 — the agent's monthly LLM-token budget (a number a person sets), not a credential",
+  monthly_token_budget: "ticket #1517 — the agent's monthly LLM-token budget (a number a person sets), not a credential",
+  needs_signature: "ticket #1517 — a BOOLEAN on an agent's contract: whether a change waits for a person to sign it. 'signature' here is the contract's, not a cryptographic one",
+  awaiting_signature: "ticket #1517 — a BOOLEAN on an agent's personality: it differs from the signed contract and waits for a person to sign. Not a credential",
   key: "a Linear team's key (`ENG`), an identifier, not a credential",
   sourceKey: "ticket #1130 — the idempotency key of a wake's cause (`mention:<comment id>:<agent id>`, `approval:<id>`): it makes a REPLAYED event harmless and is not a credential. It lives on the agent_wakes row and in code, never in a settings or config blob",
   tokens_in: "ticket #1133 — LLM token COUNTS on a Run record (a number the tool reported), not a credential",

@@ -3916,6 +3916,46 @@ export const agentPersonalities = pgTable(
 );
 
 /**
+ * Ticket #1517 (part C of #1345): the VERSIONS of an agent's contract. A row is one SIGNED snapshot of the five things a person agreed
+ * to (role, where it works, budget, what it asks first, personality: `@storyos/schemas` agentContractSnapshotSchema). There is NO row
+ * for a draft, on purpose: a draft is "the agent's live settings minus the last signed version", worked out when it is read, so no
+ * write path (the API, MCP, a bulk edit, an automation, a version restore) can forget to make one, and a row cannot go stale against
+ * the settings it describes. docs/architecture/agent-contracts.md has the whole argument.
+ *
+ * An agent with no row here has no contract and runs on its live settings exactly as it always has: nothing is back-filled.
+ * `status` is `signed` for the version in force (at most ONE per agent: the partial unique index) and `superseded` for the ones a
+ * later signature replaced. The row is never edited after it is written, except to turn `signed` into `superseded`. `signed_by` is
+ * the signing person's user id (a contract is only ever signed from a signed-in session, never by a token). `agent_id` references the
+ * agent's record, whose soft delete leaves the versions readable.
+ */
+export const agentContractStatus = pgEnum('agent_contract_status', ['signed', 'superseded']);
+export const agentContracts = pgTable(
+  'agent_contracts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => records.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    status: agentContractStatus('status').notNull().default('signed'),
+    snapshot: jsonb('snapshot').notNull(),
+    /** sha256 of the snapshot in canonical form: two signatures of the same settings have the same hash. */
+    snapshotHash: text('snapshot_hash').notNull(),
+    signedBy: text('signed_by').notNull(),
+    signedAt: timestamp('signed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('agent_contracts_agent_version_uq').on(t.agentId, t.version),
+    // One version in force per agent: the database refuses a second `signed` row, so two signatures racing cannot both win.
+    uniqueIndex('agent_contracts_one_signed_uq').on(t.agentId).where(sql`${t.status} = 'signed'`),
+    index('agent_contracts_workspace_idx').on(t.workspaceId),
+  ],
+);
+
+/**
  * Ticket #1521: what an INSTALLATION (not a workspace) has to remember between boots. A key and one jsonb, nothing else, on purpose:
  * the first user is the status-history backfill (`status_history_backfill`: where it stopped, the counts so far, and when it finished),
  * and a second background job that must run once per installation can add a key instead of a table.

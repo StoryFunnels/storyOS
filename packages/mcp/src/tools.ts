@@ -914,6 +914,8 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   // ticket #1515 - the personality is a person's setting. `write` scope for the set (never run credentials: the API refuses them and an agent's own token).
   get_agent_personality: 'read',
   set_agent_personality: 'write',
+  // ticket #1517 - read-only on purpose: a contract is SIGNED by a person in the app (no token, MCP session or agent can), so the tool only reads it; a draft is prepared with update_record / set_agent_personality (see coverage.ts).
+  get_agent_contract: 'read',
   // #231 — read-only on purpose: the rules that refuse an agent's writes are not the agent's to change (see coverage.ts).
   list_validation_rules: 'read',
   get_validation_rule_violations: 'read',
@@ -7451,6 +7453,36 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         clear
           ? client.DELETE('/api/v1/workspaces/{ws}/agents/{agent}/personality', params as never)
           : client.PATCH('/api/v1/workspaces/{ws}/agents/{agent}/personality', { ...params, body: given as never } as never),
+      );
+      return text(res);
+    }),
+  );
+
+  reg(
+    'get_agent_contract',
+    {
+      title: "An agent's contract and its versions",
+      short:
+        "An agent's contract: its state (unsigned, signed or draft), the signed version, what its settings say now, what runs use right now, and every difference with whether it tightens or needs a signature. `version` reads one signed version, `versions: true` lists them. [Full notes: get_started section \"TOOL NOTES get_agent_contract\"]",
+      description:
+        "An agent's CONTRACT: a snapshot of its role (goal and instructions), where it works (level and target databases/spaces), its monthly budget, what it asks a person first (approval policy) and its personality (dials, voice, Always, Never) that a person SIGNED in the StoryOS app. Without `version` it returns the whole picture: `state` is `unsigned` (nobody signed one: the agent runs on its live settings exactly as it always has, nothing is held back), `signed` (the last signed version is in force and nothing needs a signature) or `draft` (a setting was changed that needs a signature). `current` is the last signed version with `signed_by` {id, name}, `signed_at`, its `snapshot` and `changed_from_previous`. `live` is what the agent's settings say now, in the same shape (it is what the next version would say). `in_force` is what runs are held to RIGHT NOW. `changes` lists every setting whose live value differs from the signed one: `kind` `tightens` (less access, a lower level or budget, one more thing to approve first: in force AT ONCE, no signature needed), `widens` (more access, a higher level, a budget raised or removed, an approval removed, or every target removed so the agent is no longer bound to any: runs keep the signed value until a person signs), `mixed` (a list with entries added and removed: the removals are in force, the additions wait) or `changes` (role and personality text: runs keep the signed text until a person signs); `in_force` per change says what runs use. `needs_signature` is true when any change is held back. `can_sign` is whether the CALLER may sign: only the agent's manager or a workspace admin in a signed-in session, so it is always false over MCP. With `versions: true` it lists every signed version, newest first, with who signed it and when (no snapshots). With `version` (a number, 1 = the first signature) it returns that one version: the snapshot, who signed it and when. Versions are never edited. A contract is a readable page over the settings the agent already has, NOT a second permission system: approvals, scope, the manager's own access and admin rules keep deciding what the agent can do, and a contract can only make a run use LESS than the live settings, never more. Agents that never had a contract run as before. A change is prepared with the tools that already change those settings (update_record on the agent for goal, instructions, scopes, target_databases, target_spaces, monthly_token_budget, monthly_run_cap, approval_policy; set_agent_personality for the personality): the contract then shows it as a draft with its `changes`. There is no tool that signs: only a person signed in to StoryOS can (the API refuses a token, an MCP connection, an agent and a run credential). Anyone who can see the agent can read its contract.",
+      inputSchema: {
+        workspace: z.string(),
+        agent: z.string().describe("The agent record's uuid or public number (from get_agents/query_records)."),
+        version: z.number().int().min(1).optional().describe('Which signed version (1 = the first signature).'),
+        versions: z.boolean().optional().describe('true lists every signed version (newest first, no snapshots).'),
+      },
+    },
+    handle<{ workspace: string; agent: string; version?: number; versions?: boolean }>(async ({ workspace, agent, version, versions }) => {
+      if (version !== undefined && versions) throw new Error('Pass either `version` (one version) or `versions: true` (the list), not both.');
+      const ws = await resolveWorkspace(client, workspace);
+      const base = { ws: ws.id, agent };
+      const res = await unwrap<unknown>(
+        version !== undefined
+          ? client.GET('/api/v1/workspaces/{ws}/agents/{agent}/contract/versions/{version}', { params: { path: { ...base, version } } } as never)
+          : versions
+            ? client.GET('/api/v1/workspaces/{ws}/agents/{agent}/contract/versions', { params: { path: base } } as never)
+            : client.GET('/api/v1/workspaces/{ws}/agents/{agent}/contract', { params: { path: base } } as never),
       );
       return text(res);
     }),
