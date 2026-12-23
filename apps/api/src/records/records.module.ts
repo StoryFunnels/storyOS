@@ -19,6 +19,7 @@ import { TitleLocalBackfillSubscriber } from './title-local-backfill.subscriber'
 import { WatcherEmailService } from './watcher-email.service';
 import { BulkRecordJobsService } from './bulk-record-jobs.service';
 import { ViewCreateContextService } from './view-create-context.service';
+import { StatusHistoryService } from '../status-history/status-history.service';
 
 @Module({
   // #31: BillingModule provides EntitlementsService, which RecordsService needs
@@ -40,7 +41,7 @@ import { ViewCreateContextService } from './view-create-context.service';
     forwardRef(() => AttachmentsModule),
   ],
   controllers: [RecordsController, RecordIdentifiersController, RecordLocateController],
-  providers: [RecordsService, RollupInvalidationSubscriber, PositionRepairSubscriber, TitleLocalBackfillSubscriber, WatcherEmailService, BulkRecordJobsService, ViewCreateContextService],
-  exports: [RecordsService, BulkRecordJobsService],
+  providers: [RecordsService, RollupInvalidationSubscriber, PositionRepairSubscriber, TitleLocalBackfillSubscriber, WatcherEmailService, BulkRecordJobsService, ViewCreateContextService, StatusHistoryService],
+  exports: [RecordsService, BulkRecordJobsService, StatusHistoryService],
 })
 export class RecordsModule {}

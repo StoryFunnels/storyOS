@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { RecordsService } from '../records/records.service';
 import { chunk } from '../common/chunk';
+import type { ChangeSource } from '../db/schema';
 
 export const DEFAULT_CHUNK_SIZE = 500;
 
@@ -29,7 +30,12 @@ export class ChunkedApplyService {
     databaseId: string,
     payloads: Array<Record<string, unknown>>,
     actorId: string | null,
-    options: { chunkSize?: number; onProgress?: (progress: ChunkedApplyProgress) => void } = {},
+    options: {
+      chunkSize?: number;
+      onProgress?: (progress: ChunkedApplyProgress) => void;
+      /** Ticket #1511 — what the new records' status history says made them (the audit trail keeps saying `automation`). */
+      statusSource?: ChangeSource;
+    } = {},
   ): Promise<string[]> {
     const chunks = chunk(payloads, options.chunkSize ?? DEFAULT_CHUNK_SIZE);
     const createdIds: string[] = [];
@@ -39,6 +45,7 @@ export class ChunkedApplyService {
         suppressAutomations: true,
         // #481 — a migration/import apply, never a person typing each row.
         source: 'automation',
+        statusSource: options.statusSource,
       });
       created.forEach((r) => createdIds.push(r.id));
       options.onProgress?.({

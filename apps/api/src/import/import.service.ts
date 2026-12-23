@@ -758,7 +758,7 @@ export class ImportService {
       payloads.push(values);
     });
 
-      createdIds = await this.chunkedApply.createChunked(membership.workspaceId, databaseId, payloads, actorId);
+      createdIds = await this.chunkedApply.createChunked(membership.workspaceId, databaseId, payloads, actorId, { statusSource: 'import' }); // ticket #1511
       /**
        * #378 — updates are NOT rolled back by #372's compensation: there is no
        * before-image to restore them to. So they run AFTER the creates, when

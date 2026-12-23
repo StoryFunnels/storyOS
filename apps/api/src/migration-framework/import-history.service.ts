@@ -2,8 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { recordFieldChanges, records } from '../db/schema';
+import { recordFieldChanges, recordStatusChanges, records } from '../db/schema';
 import { EntitlementsService } from '../billing/entitlements.service';
+import { insertStatusChanges, optionIdOrNull } from '../status-history/capture';
+import { liveStateFieldIds } from '../status-history/state-field';
 
 /** One state change to replay: when it really happened, who did it, and the option it left and entered. */
 export interface ImportedFieldChange {
@@ -66,6 +68,9 @@ export class ImportHistoryService {
     items: Array<{ recordId: string; changes: ImportedFieldChange[] }>,
   ): Promise<number> {
     let written = 0;
+    // Ticket #1511 — when the replayed field is a STATE, its replay is also the status history (real times, `origin = replay`). Decided
+    // once, and NOT by `keepsFieldHistory`: the status table is kept on every plan.
+    const isState = (await liveStateFieldIds(this.db, [fieldId])).has(fieldId);
     for (let i = 0; i < items.length; i += 200) {
       const chunk = items.slice(i, i + 200);
       const rows = chunk.flatMap(({ recordId, changes }) =>
@@ -93,6 +98,26 @@ export class ImportHistoryService {
             ),
           );
         for (let j = 0; j < rows.length; j += 500) await tx.insert(recordFieldChanges).values(rows.slice(j, j + 500));
+        if (isState) {
+          // The same replace-as-a-set rule: this import's own status rows for these records (the live ones it wrote at import time
+          // and an earlier replay) give way to the source's history. A row a person, an agent or an automation wrote is untouched.
+          await tx
+            .delete(recordStatusChanges)
+            .where(
+              and(
+                inArray(recordStatusChanges.recordId, chunk.map((x) => x.recordId)),
+                eq(recordStatusChanges.fieldId, fieldId),
+                eq(recordStatusChanges.source, 'import'),
+              ),
+            );
+          await insertStatusChanges(
+            tx as unknown as Db,
+            { workspaceId, databaseId, source: 'import', origin: 'replay' },
+            chunk.flatMap(({ recordId, changes }) =>
+              changes.map((c) => ({ recordId, fieldId, from: optionIdOrNull(c.oldValue), to: optionIdOrNull(c.newValue), at: c.at })),
+            ),
+          );
+        }
       });
       written += rows.length;
     }
