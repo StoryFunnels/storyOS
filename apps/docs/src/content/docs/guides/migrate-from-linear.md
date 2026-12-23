@@ -425,7 +425,7 @@ recordings, PDFs, documents), which load only while you are signed in to Linear.
 a team that still has descriptions or comments with Linear-hosted images says, for example, that they "still hold
 images that live in Linear" and stop loading if the Linear workspace is closed. Only admins see that line,
 and it counts descriptions and comments, not images, so it can stay above zero for an image that can never be
-copied. **There is no button for the repair yet; it is an API call** (admin only, and a connected AI cannot run it):
+copied. **There is no button for the repair yet; it is an API call** (admin only, and a connected AI cannot run it). Run the dry run first, then the copy with a small `limit`:
 
 - `POST /workspaces/{ws}/integrations/linear/images/dry-run` reports how many there are, where, and how
   many already have a copy. It downloads and writes nothing. With the Linear key stored, it also asks Linear's
