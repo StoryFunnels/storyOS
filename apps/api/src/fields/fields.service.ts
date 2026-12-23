@@ -68,6 +68,8 @@ import { ValidationEnforcer } from '../validation-rules/validation-enforcer';
 import { isPickOneOp, pickOneValueType } from '../records/rollup-pick-one';
 import type { CompilerContext } from '../records/query-compiler';
 import { OPTION_ORDER } from './option-order';
+import { insertBulkStatusMove, insertStatusChanges } from '../status-history/capture';
+import { liveStateFieldIds } from '../status-history/state-field';
 
 type Field = typeof fields.$inferSelect;
 
@@ -2131,10 +2133,12 @@ export class FieldsService {
           .returning({ id: selectOptions.id, label: selectOptions.label });
         for (const o of created) optionIds.set(o.label, o.id);
       }
+      const introduced: Array<{ recordId: string; value: string }> = [];
       for (const u of updates) {
         if (toChoice && u.value !== null) {
           const id = optionIds.get(u.value as string)!;
           u.value = targetType === 'multi_select' ? [id] : id;
+          if (typeof u.value === 'string') introduced.push({ recordId: u.id, value: u.value });
         }
         await tx
           .update(records)
@@ -2148,6 +2152,15 @@ export class FieldsService {
       }
       await tx.update(fields).set({ type: targetType, config: {} }).where(eq(fields.id, fieldId));
       await this.syncCategoriesForType(tx, fieldId, targetType); // #1014
+      // Ticket #1511 — converting free text INTO a state gives each record that had a value its first status, now. (Between two choice
+      // types the option ids, and so every record's status, are unchanged: nothing is written. A field that BECOMES a state keeps no
+      // earlier history: its records start "unknown", never back-dated.)
+      if (introduced.length > 0 && (await liveStateFieldIds(tx, [fieldId])).has(fieldId)) {
+        const owner = await tx.query.databases.findFirst({ where: eq(databases.id, databaseId), columns: { workspaceId: true } });
+        if (owner) {
+          await insertStatusChanges(tx, { workspaceId: owner.workspaceId, databaseId, source: 'human' }, introduced.map((x) => ({ recordId: x.recordId, fieldId, from: null, to: x.value })));
+        }
+      }
       // #172: options survive any conversion between optioned types (select ↔
       // multi_select ↔ workflow); they're only dropped when leaving that family.
       if (OPTIONED_FIELD_TYPES.has(field.type) && !OPTIONED_FIELD_TYPES.has(targetType)) {
@@ -2365,6 +2378,12 @@ export class FieldsService {
     await this.db.transaction(async (tx) => {
       if (count > 0) {
         if (field.type !== 'multi_select') {
+          // Ticket #1511 — removing an option moves every record that held it (to the reassigned option, or to no status). On a state
+          // field that is a status change of each of those records, written BEFORE their value is rewritten, in this transaction.
+          if ((await liveStateFieldIds(tx, [fieldId])).has(fieldId)) {
+            const owner = await tx.query.databases.findFirst({ where: eq(databases.id, databaseId), columns: { workspaceId: true } });
+            if (owner) await insertBulkStatusMove(tx, { workspaceId: owner.workspaceId, databaseId, fieldId, source: 'human' }, optionId, input.reassign_to ?? null);
+          }
           await tx
             .update(records)
             .set({

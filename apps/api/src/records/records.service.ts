@@ -64,6 +64,7 @@ import type { CompilerContext, SortSpec } from './query-compiler';
 import { keyBetween, keysAfter, keysBetween } from './rank';
 import { withoutStalePending } from './ai-field-state';
 import { diffSnapshots } from './record-diff';
+import { initialStatusChanges, insertStatusChanges, statusChangesFromDiff } from '../status-history/capture';
 import { diffBlocks, jsonEqual, type BlockChange } from '@storyos/schemas/block-diff';
 import { EntitlementsService } from '../billing/entitlements.service';
 import { summarizeChanges } from './record-change-summary';
@@ -3493,6 +3494,11 @@ export class RecordsService implements OnModuleInit {
        * records made later continue after the highest imported number.
        */
       numbers?: number[];
+      /**
+       * Ticket #1511 — what the STATUS HISTORY rows of this batch say made them, when that differs from `source` (the CSV import is
+       * written as `automation`, which the audit trail has always said; its status history says `import`). Omitted: the write's source.
+       */
+      statusSource?: ChangeSource;
     } = {},
   ): Promise<ProjectedRecord[]> {
     const source: ChangeSource = options.source ?? 'human';
@@ -3621,6 +3627,13 @@ export class RecordsService implements OnModuleInit {
             agentId,
             agentName,
           })),
+        );
+        // Ticket #1511 — a new record's first status (a field default included) is a change from "no status": that is what makes
+        // "when did it enter this status" known for a card that never moves again.
+        await insertStatusChanges(
+          tx as unknown as Db,
+          { workspaceId, databaseId, source: options.statusSource ?? source },
+          inserted.flatMap((row) => initialStatusChanges(row.id, defs, row.values as Record<string, unknown>)),
         );
         for (const [i, row] of inserted.entries()) {
           const plans = linkPlans[i]!;
@@ -4138,6 +4151,16 @@ export class RecordsService implements OnModuleInit {
             }));
             if (rows.length > 0) await tx.insert(recordFieldChanges).values(rows);
           }
+          /*
+           * Ticket #1511 — a change of a STATUS field is also kept in `record_status_changes`, for the life of the record. Deliberately
+           * OUTSIDE the `historyDays` guard above: that guard decides whether the plan-gated version history is written, and this
+           * table exists so progress at a glance (ticket #1492) has the answer on every plan, however short the history window.
+           */
+          await insertStatusChanges(
+            tx as unknown as Db,
+            { workspaceId, databaseId, source },
+            statusChangesFromDiff(recordId, defs, diff),
+          );
         }
         // Naming a relation in an update sets it to exactly these targets.
         if (linkPlans.length) {
@@ -4780,6 +4803,9 @@ export class RecordsService implements OnModuleInit {
         agentId,
         agentName,
       });
+      // Ticket #1511 — a restore can move a record's status like any edit (restoring writes no `record_field_changes` row today; this
+      // table is written regardless).
+      await insertStatusChanges(tx as unknown as Db, { workspaceId, databaseId, source }, statusChangesFromDiff(recordId, defs, diff));
       // #231 — restoring an old snapshot is a write like any other: it must not be a way around a rule.
       const restoredChanged = new Set<string>(Object.keys(diff).filter((k) => k !== 'title'));
       if (diff['title'] !== undefined) {

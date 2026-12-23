@@ -14,6 +14,7 @@ import {
   real,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -1634,6 +1635,67 @@ export const recordFieldChanges = pgTable(
     index('record_field_changes_created_idx').on(t.createdAt),
     // #541 AC — "queryable in bulk for a date range" for one agent.
     index('record_field_changes_agent_created_idx').on(t.agentId, t.createdAt),
+  ],
+);
+
+/**
+ * Ticket #1511 — one row per change of a record's STATUS (a state field, see status-history/state-field.ts), kept for the life of the
+ * record and deleted with it. It exists because the two places that hold this today are both cleaned up by plan: `activity_events`
+ * (Free 30 days) and `record_field_changes` (Free 14 days). "When did this card enter its current status" and "how long did work take"
+ * (ticket #1492, progress at a glance) need weeks to quarters of it, on every plan.
+ *
+ * NOT a history feature. No reader of version history, the audit log or the activity feed touches this table (a test pins that), so a
+ * person sees exactly what their plan sold. It is internal capture for the progress widgets (ticket #1512), which read it through
+ * `StatusHistoryService`. It is also NOT purged by either retention job (a test pins that with a clock after 2026-12-27).
+ *
+ * Deliberate shapes:
+ * - `record_id` CASCADES: a hard-deleted record (and its database, and its workspace) takes its status history with it. A record in the
+ *   trash keeps its rows, and a restore finds them again.
+ * - `field_id` is NOT an FK, for the reason `record_field_changes.field_id` is not one: a deleted field must not make rows disappear
+ *   from under a reader that is mid-page, and a field restored from the trash finds its history. Readers join to LIVE fields.
+ * - `from_option_id` / `to_option_id` are plain ids, not FKs: a deleted option must not delete or crash the history of records that
+ *   passed through it. The `*_label` / `*_category` columns are what the option said WHEN the change was written, so a deleted or
+ *   renamed option still reads as what it was ("Done", completed). null `from` = the status was empty before (the initial status of a new
+ *   record is a row from null); null `to` = the status was cleared.
+ * - No actor, no agent name: the widgets never need who, and a long-lived table must not keep a person longer than the plan sold.
+ * - `at` is the time the change HAPPENED, as the source states it (the write's own transaction time; an importer's replayed time).
+ *   It defaults to now(), so a row written beside its activity event in the same transaction carries the SAME instant: that equality is
+ *   what lets the backfill meet the live writer on the unique key below and never double a change.
+ * - `origin` says how the row came to be: `write` (captured by the write itself; for a `source = import` row that is the import's own
+ *   time, not the source system's), `replay` (an importer replayed the source system's history at its real time), `backfill` (rebuilt
+ *   from activity / version history by the one-off backfill).
+ */
+export const recordStatusChanges = pgTable(
+  'record_status_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    databaseId: uuid('database_id')
+      .notNull()
+      .references(() => databases.id, { onDelete: 'cascade' }),
+    recordId: uuid('record_id')
+      .notNull()
+      .references(() => records.id, { onDelete: 'cascade' }),
+    fieldId: uuid('field_id').notNull(),
+    fromOptionId: uuid('from_option_id'),
+    toOptionId: uuid('to_option_id'),
+    fromLabel: text('from_label'),
+    toLabel: text('to_label'),
+    fromCategory: text('from_category'),
+    toCategory: text('to_category'),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    source: changeSource('source').notNull().default('human'),
+    origin: text('origin').notNull().default('write'),
+  },
+  (t) => [
+    // The natural key. Also the per-record read ("when did THIS record enter its current status": newest row for (record, field)).
+    // NULLS NOT DISTINCT: a `from null` or `to null` row must collide with its twin, or a re-run of the backfill would double it.
+    unique('record_status_changes_key_uq').on(t.recordId, t.fieldId, t.at, t.fromOptionId, t.toOptionId).nullsNotDistinct(),
+    // "Transitions of database X in a window" (the throughput and cycle-time reads), and "the latest row of every record of X".
+    index('record_status_changes_db_field_at_idx').on(t.databaseId, t.fieldId, t.at),
+    check('record_status_changes_origin_check', sql`${t.origin} IN ('write', 'replay', 'backfill')`),
   ],
 );
 
