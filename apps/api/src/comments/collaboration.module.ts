@@ -6,6 +6,7 @@ import { RecordsModule } from '../records/records.module';
 import { UsersModule } from '../users/users.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { MembersDbModule } from '../members/members-db.module';
+import { StatusHistoryBackfillModule } from '../status-history/status-history-backfill.module';
 import { ActivityController } from '../activity/activity.controller';
 import { ActivityService } from '../activity/activity.service';
 import { AuditLogController } from '../activity/audit-log.controller';
@@ -20,7 +21,7 @@ import { CommentsController } from './comments.controller';
 import { CommentsService } from './comments.service';
 
 @Module({
-  imports: [BillingModule, WorkspacesModule, DatabasesModule, RecordsModule, MentionsModule, UsersModule, MembersDbModule, SlackSubscriptionsModule],
+  imports: [BillingModule, WorkspacesModule, DatabasesModule, RecordsModule, MentionsModule, UsersModule, MembersDbModule, SlackSubscriptionsModule, StatusHistoryBackfillModule],
   controllers: [CommentsController, ActivityController, DatabaseActivityController, RecordVersionsController, AuditLogController],
   // #268 — SlackService is provided directly (it only needs the global DB) rather
   // than importing the whole IntegrationsModule: adding that module edge shifts

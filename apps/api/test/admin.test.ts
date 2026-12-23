@@ -59,6 +59,16 @@ describe('GET /admin/overview — MN-104', () => {
     expect(body.workspacesByPlan).toHaveProperty('free');
     expect(typeof body.estimatedMrrUsd).toBe('number');
   });
+
+  it('reports whether the status-history backfill has finished, counts only (ticket #1521); the test installation has finished', async () => {
+    const res = await as(operator.token, 'GET', '/admin/overview');
+    const b = res.json().statusHistoryBackfill;
+    expect(b.state).toBe('finished');
+    expect(b.purgesHeld).toBe(false);
+    expect(typeof b.finishedAt).toBe('string');
+    // Counts and timestamps only: nothing here can carry a title, a workspace name or a person.
+    expect(Object.keys(b).sort()).toEqual(['batches', 'failedAttempts', 'finishedAt', 'lastFailureAt', 'lastFailureCode', 'matched', 'purgesHeld', 'startedAt', 'state', 'unusable', 'written']);
+  });
 });
 
 describe('GET /admin/overview — Est. MRR counts live-mode Stripe subscriptions only (#1391)', () => {

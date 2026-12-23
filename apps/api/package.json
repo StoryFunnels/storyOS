@@ -18,7 +18,8 @@
     "icons:migrate": "nest build && node dist/icons/migrate-emoji-icons.js",
     "views:migrate-number-refs": "nest build && node dist/views/migrate-number-field-refs.js",
     "views:scan-number-refs": "nest build && node dist/views/scan-number-field-refs-cli.js",
-    "status-history:backfill": "nest build && node dist/status-history/backfill-cli.js",
+    "status-history:backfill": "node dist/status-history/backfill-cli.js",
+    "status-history:backfill:dev": "nest build && node dist/status-history/backfill-cli.js",
     "openapi:generate": "nest build && node dist/openapi.js",
     "seed:agent-uat": "nest build && node dist/seed/agent-uat.js",
     "seed:agency": "nest build && node dist/seed/agency.js"
