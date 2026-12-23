@@ -1,4 +1,5 @@
 import type { IntegrationEndpoint, IntegrationFacts } from '@/lib/provider-pages';
+import { githubSyncProblem, type GithubSync } from '@/lib/github-sync-status';
 import { mirrorHealth, timeAgo, type SyncStatus } from '@/lib/linear-mirror';
 
 /**
@@ -11,6 +12,8 @@ export interface GithubCfg {
   has_token: boolean;
   repos: string[];
   ignored_deliveries?: { repos: Array<{ repo: string; count: number }>; other_count: number };
+  /** Ticket #1477: the server's verdict on whether the sync works. "Working" is shown only when `sync.working` is true. */
+  sync?: GithubSync;
 }
 export interface LinearCfg {
   has_key: boolean;
@@ -30,9 +33,12 @@ export function githubFacts(cfg: GithubCfg): IntegrationFacts {
   const connected = Boolean(cfg.connected || cfg.has_token);
   const ignored = (cfg.ignored_deliveries?.repos.length ?? 0) + (cfg.ignored_deliveries?.other_count ?? 0);
   const tracked = cfg.repos.length;
+  const ignoredProblem = ignored > 0 ? `${ignored} ${plural(ignored, 'repository', 'repositories')} you don’t track ${plural(ignored, 'is', 'are')} still sending events.` : null;
+  // Ticket #1477: a saved credential is not a working sync. The sync verdict comes first; the untracked-events note is the fallback.
+  const syncProblem = connected ? githubSyncProblem(cfg.sync, tracked) : null;
   return {
     connected,
-    problem: connected && ignored > 0 ? `${ignored} ${plural(ignored, 'repository', 'repositories')} you don’t track ${plural(ignored, 'is', 'are')} still sending events.` : null,
+    problem: connected ? (syncProblem ?? ignoredProblem) : null,
     detail: connected ? `${tracked} ${plural(tracked, 'repository', 'repositories')} tracked` : null,
   };
 }
