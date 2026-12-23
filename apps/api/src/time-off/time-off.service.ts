@@ -677,14 +677,17 @@ export class TimeOffService {
     const [person] = await this.db.select({ name: user.name }).from(user).where(eq(user.id, pre.userId));
     const [decider] = await this.db.select({ name: user.name }).from(user).where(eq(user.id, me.userId));
     const text = note?.trim() || null;
+    // ONE instant for the booking's decided_at and the audit event's created_at: the decided history (ticket #1451) reads the event and
+    // GET /requests reads the booking, and two clocks (the event's default is the transaction's now()) made them differ by a millisecond.
+    const at = new Date();
     const row = await this.db.transaction(async (tx) => {
       const [updated] = await tx
         .update(timeOffBookings)
-        .set({ status: decision, decidedBy: me.userId, decidedAt: new Date(), decisionNote: text, updatedAt: new Date() })
+        .set({ status: decision, decidedBy: me.userId, decidedAt: at, decisionNote: text, updatedAt: at })
         .where(and(eq(timeOffBookings.id, id), eq(timeOffBookings.workspaceId, workspaceId), eq(timeOffBookings.status, 'pending')))
         .returning();
       if (!updated) throw codedException(409, 'time_off_not_pending', 'This request has already been decided or changed', { booking_id: id });
-      const event = { workspaceId, object: { kind: 'person' as const, id: pre.userId, name: person?.name ?? '' }, extra: { booking: { id, kind: pre.kind }, note: text, request_note: pre.requestNote } };
+      const event = { workspaceId, object: { kind: 'person' as const, id: pre.userId, name: person?.name ?? '' }, extra: { booking: { id, kind: pre.kind }, note: text, request_note: pre.requestNote }, at };
       await (decision === 'approved' ? recordRequestApproved(tx, event) : recordRequestDeclined(tx, event));
       return updated;
     });

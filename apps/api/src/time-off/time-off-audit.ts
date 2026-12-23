@@ -41,6 +41,8 @@ interface Event {
   workspaceId: string;
   object: { kind: 'person' | 'leave_type' | 'workspace'; id: string; name: string };
   extra?: Record<string, unknown>;
+  /** The instant of the event when a row written in the same transaction must carry exactly the same one (ticket #1451: a decision's decided_at). Default: the database's now(). */
+  at?: Date;
 }
 
 async function write(db: Db | Tx, e: Event & { type: TimeOffAuditType }): Promise<void> {
@@ -54,6 +56,7 @@ async function write(db: Db | Tx, e: Event & { type: TimeOffAuditType }): Promis
     source: actor?.source ?? null,
     agentId: actor?.agentId ?? null,
     agentName: actor?.agentName ?? null,
+    ...(e.at ? { createdAt: e.at } : {}),
   });
 }
 

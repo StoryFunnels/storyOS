@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { createTestApp } from './helpers/app';
 import { signUpUser } from './helpers/users';
 import { call, joinAs } from './helpers/members';
@@ -255,6 +255,15 @@ describe('the same privacy rules as GET /requests', () => {
     const declined = mine.find((m) => m.id === bookingOf('D2'))!;
     const row = (await decided(omar, 'status=declined')).data[0]!;
     expect(row).toMatchObject({ kind: declined.kind, start: declined.start, end: declined.end, note: declined.note, decided_at: declined.decided_at, decided_by: declined.decided_by, name: declined.name });
+  });
+
+  it('the booking\'s decided_at and the decision\'s are ONE instant, to the microsecond (two clocks made them differ by a millisecond)', async () => {
+    for (const key of ['D1', 'D2', 'D3', 'D4'] as const) {
+      const res = await db.execute(sql`SELECT (b.decided_at = e.created_at) AS same FROM time_off_bookings b, activity_events e WHERE b.id = ${D[key].booking}::uuid AND e.id = ${D[key].event}::uuid AND b.decided_at IS NOT NULL`);
+      const rows = ((res as unknown as { rows?: unknown[] }).rows ?? res) as unknown[];
+      // D1 and D2 were moved in time by later tests of this file only after this one runs; a booking whose decided_* was cleared has no row here.
+      expect(rows, key).toEqual([{ same: true }]);
+    }
   });
 
   it('an approver never reads a request of someone they did not decide: Dana asks for Pia\'s window and gets nothing of Pia\'s', async () => {
