@@ -1,0 +1,77 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
+import { agentPersonalitySchema, EMPTY_AGENT_PERSONALITY, type AgentPersonality } from '@storyos/schemas';
+import type { Db } from '../db/client';
+import { DB } from '../db/db.module';
+import { agentPersonalities } from '../db/schema';
+import { personalityBlock, type PersonalityBlock } from './agent-runtime';
+
+/** One agent's stored personality row, with the personality already parsed through the schema (never the raw jsonb). */
+export interface StoredAgentPersonality {
+  personality: AgentPersonality;
+  avatar: { kind: 'builtin'; key: string } | { kind: 'upload'; file_id: string } | null;
+  revision: number;
+  updatedAt: Date;
+  updatedBy: string | null;
+}
+
+/**
+ * ticket #1515 - the one place an agent's personality row is read and written. It has NO permission logic (that is
+ * AgentPersonalityService's): it is what a RUN reads, and a run must read the row as it is NOW, so nothing here is cached. An edit
+ * made a second ago is what the next claim or dispatch hands the model.
+ *
+ * Depends on the database only, so the Runner claim (RunnersModule) and the server-run dispatch (AgentsModule) both use it without
+ * importing each other.
+ */
+@Injectable()
+export class AgentPersonalityStore {
+  private readonly logger = new Logger(AgentPersonalityStore.name);
+
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  async get(workspaceId: string, agentId: string): Promise<StoredAgentPersonality | null> {
+    const row = await this.db.query.agentPersonalities.findFirst({ where: and(eq(agentPersonalities.workspaceId, workspaceId), eq(agentPersonalities.agentId, agentId)) });
+    if (!row) return null;
+    const parsed = agentPersonalitySchema.safeParse(row.personality ?? {});
+    if (!parsed.success) {
+      // Cannot happen through the API (every write is validated); a row written some other way is reported and read as empty, never guessed at.
+      this.logger.warn(`agent ${agentId}: the stored personality does not match the schema (${parsed.error.issues[0]?.message ?? 'invalid'}); it is read as empty`);
+    }
+    return {
+      personality: parsed.success ? parsed.data : EMPTY_AGENT_PERSONALITY,
+      avatar: (row.avatar as StoredAgentPersonality['avatar']) ?? null,
+      revision: row.revision,
+      updatedAt: row.updatedAt,
+      updatedBy: row.updatedBy,
+    };
+  }
+
+  /** The block the NEXT run of this agent is handed (null = no personality, so no section), read fresh. */
+  async blockFor(workspaceId: string, agentId: string): Promise<PersonalityBlock | null> {
+    const stored = await this.get(workspaceId, agentId);
+    return stored ? personalityBlock(stored.personality) : null;
+  }
+
+  /** Insert or replace the row (`revision` counts the saves). `avatar` undefined keeps the stored one; null removes it. */
+  async save(
+    workspaceId: string,
+    agentId: string,
+    input: { personality: AgentPersonality; avatar?: StoredAgentPersonality['avatar'] },
+    actorId: string,
+  ): Promise<void> {
+    const avatarSet = input.avatar !== undefined;
+    await this.db
+      .insert(agentPersonalities)
+      .values({ workspaceId, agentId, personality: input.personality, avatar: avatarSet ? input.avatar : null, updatedBy: actorId })
+      .onConflictDoUpdate({
+        target: agentPersonalities.agentId,
+        set: {
+          personality: input.personality,
+          ...(avatarSet ? { avatar: input.avatar } : {}),
+          revision: sql`${agentPersonalities.revision} + 1`,
+          updatedBy: actorId,
+          updatedAt: new Date(),
+        },
+      });
+  }
+}

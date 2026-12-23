@@ -234,6 +234,27 @@ who the agent is, that workspace data comes from its tools, that it must comment
 the agent's own instructions. On one test wake this cut the input from about 29,000 tokens to about
 12,000 with the eight default tools. That is one measurement, not a promise for your agents.
 
+### How an agent sounds: its personality
+
+An agent can have a personality: how it writes and works, separate from what it is asked to do. It is made of
+three dials from 0 to 100 (warm to formal, brief to thorough, asks first to decides on its own), a voice (up to 1,000
+characters), up to 8 Always lines and 8 Never lines (200 characters each), and up to 5 good and 5 bad examples,
+each with the reason it is good or bad. An agent also has an avatar: one of the 28 built-in ravens, or an image you
+upload (png, jpeg, gif or webp, up to 2 MB).
+
+Every run of the agent is handed the personality as one **Your personality** block, in the same place whether
+StoryOS runs the model or a Runner does: after the rules and right before the goal. It shapes tone and manner only. It
+never changes the agent's scope, its budget or what needs approval, and it says so in its own first lines. An
+agent with no personality is handed nothing, so its runs are exactly what they were.
+
+The block has a size limit of 4,000 characters. When a personality is longer, the end of it is left out and the
+block ends with a line that says how many characters were dropped, so a cut is never silent. The examples go first.
+An edit is used by the agent's next run: nothing is cached.
+
+Only a workspace admin or the person who manages the agent can change it. An agent's own credential cannot, for itself or for
+any other agent. With the API it is `GET`, `PATCH` and `DELETE` on `/api/v1/workspaces/{ws}/agents/{agent}/personality`, and over
+MCP it is `get_agent_personality` and `set_agent_personality`.
+
 ### Skills
 
 If the agent has skills attached, a Runner run is given **each skill's instructions** in its own

@@ -38,6 +38,7 @@ export function instructionsText(wake: ClaimedWake): string {
     'Anything that sends something outside StoryOS goes through StoryOS approvals.',
     '',
   ];
+  if (wake.agent.personality_block) lines.push(wake.agent.personality_block, '');
   if (wake.agent.goal) lines.push('## Goal', wake.agent.goal, '');
   if (wake.agent.instructions) lines.push('## Instructions', wake.agent.instructions, '');
   if (wake.agent.skills) lines.push('## Skills', wake.agent.skills, '');

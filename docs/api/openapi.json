@@ -12636,6 +12636,111 @@
         "x-min-role": "admin"
       }
     },
+    "/api/v1/workspaces/{ws}/agents/{agent}/personality": {
+      "get": {
+        "operationId": "AgentPersonalityController_get",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPersonalityResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "An agent's personality (three 0-100 traits, voice, Always and Never lines, good and bad examples), its avatar, and the exact block its next run will be handed. Always the whole shape with empty defaults; `revision` is 0 when never set.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      },
+      "patch": {
+        "operationId": "AgentPersonalityController_patch",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchAgentPersonalityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPersonalityResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Change an agent's personality and/or avatar. Each key you send REPLACES that part whole (traits, voice, always, never, examples); a key you leave out is kept; `avatar: null` removes it. Unknown keys and out-of-range values are 422. Only a workspace admin or the person who manages the agent may do it, and never an agent's own credential (403). The next run of the agent uses it.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      },
+      "delete": {
+        "operationId": "AgentPersonalityController_remove",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "description": "The agent record's uuid or public number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPersonalityResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove an agent's personality and avatar (it then runs with no personality section, as before). Same who-may-do-it rule as PATCH.",
+        "tags": [
+          "agents"
+        ],
+        "x-min-role": "member"
+      }
+    },
     "/api/v1/workspaces/{ws}/agent-runs/{run}/stop": {
       "post": {
         "operationId": "AgentRunStopController_stop",
@@ -26171,6 +26276,457 @@
           "sources",
           "withheld_count"
         ]
+      },
+      "AgentPersonalityResponseDto": {
+        "type": "object",
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "personality": {
+            "type": "object",
+            "properties": {
+              "traits": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "formality": {
+                    "description": "0 = warm, 100 = formal",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "detail": {
+                    "description": "0 = brief, 100 = thorough",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "initiative": {
+                    "description": "0 = asks first, 100 = decides on its own",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "additionalProperties": false
+              },
+              "voice": {
+                "default": "",
+                "type": "string",
+                "maxLength": 1000
+              },
+              "always": {
+                "default": [],
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "never": {
+                "default": [],
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "examples": {
+                "default": {
+                  "good": [],
+                  "bad": []
+                },
+                "type": "object",
+                "properties": {
+                  "good": {
+                    "default": [],
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 600
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "bad": {
+                    "default": [],
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 600
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "avatar": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "builtin"
+                    ]
+                  },
+                  "key": {
+                    "type": "string",
+                    "enum": [
+                      "fern",
+                      "bramble",
+                      "ledger",
+                      "pip",
+                      "moss",
+                      "wren",
+                      "sorrel",
+                      "juniper",
+                      "thistle",
+                      "rook",
+                      "hazel",
+                      "alder",
+                      "sage",
+                      "linden",
+                      "briar",
+                      "clover",
+                      "ash",
+                      "rowan",
+                      "yarrow",
+                      "tansy",
+                      "holly",
+                      "larch",
+                      "ivy",
+                      "elder",
+                      "bracken",
+                      "willow",
+                      "poppy",
+                      "aspen"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "key"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "upload"
+                    ]
+                  },
+                  "file_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "file_id",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "nullable": true
+          },
+          "has_personality": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "updated_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "updated_by": {
+            "type": "string",
+            "nullable": true
+          },
+          "prompt_block": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "nullable": true
+              },
+              "chars": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "dropped_chars": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cap_chars": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "text",
+              "chars",
+              "dropped_chars",
+              "cap_chars"
+            ]
+          },
+          "builtin_avatars": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "agent_id",
+          "personality",
+          "avatar",
+          "has_personality",
+          "revision",
+          "updated_at",
+          "updated_by",
+          "prompt_block",
+          "builtin_avatars"
+        ]
+      },
+      "PatchAgentPersonalityDto": {
+        "type": "object",
+        "properties": {
+          "traits": {
+            "type": "object",
+            "properties": {
+              "formality": {
+                "description": "0 = warm, 100 = formal",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "detail": {
+                "description": "0 = brief, 100 = thorough",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "initiative": {
+                "description": "0 = asks first, 100 = decides on its own",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false
+          },
+          "voice": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "always": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "never": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "examples": {
+            "type": "object",
+            "properties": {
+              "good": {
+                "default": [],
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "bad": {
+                "default": [],
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "avatar": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "builtin"
+                    ]
+                  },
+                  "key": {
+                    "type": "string",
+                    "enum": [
+                      "fern",
+                      "bramble",
+                      "ledger",
+                      "pip",
+                      "moss",
+                      "wren",
+                      "sorrel",
+                      "juniper",
+                      "thistle",
+                      "rook",
+                      "hazel",
+                      "alder",
+                      "sage",
+                      "linden",
+                      "briar",
+                      "clover",
+                      "ash",
+                      "rowan",
+                      "yarrow",
+                      "tansy",
+                      "holly",
+                      "larch",
+                      "ivy",
+                      "elder",
+                      "bracken",
+                      "willow",
+                      "poppy",
+                      "aspen"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "key"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "upload"
+                    ]
+                  },
+                  "file_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "file_id"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
       },
       "ProposeDto": {
         "type": "object",

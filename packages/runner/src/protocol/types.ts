@@ -91,6 +91,11 @@ export interface ClaimedWake {
     skills: string | null;
     /** #1184: each attached skill's instructions, resolved by the server at claim. Absent from an older server (the names above are all it sends). */
     skill_instructions?: ClaimedSkill[];
+    /**
+     * ticket #1515: the agent's personality as ONE ready block of text, built by the server (the same text a server-run model gets). null = the
+     * agent has none; absent from an older server. It goes into the system prompt AS IS, between the rules and the goal.
+     */
+    personality_block?: string | null;
     target_databases: string | null;
     /** #1180: absent from an older server. */
     model?: string | null;

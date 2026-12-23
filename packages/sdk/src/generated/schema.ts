@@ -5118,6 +5118,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/agents/{agent}/personality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An agent's personality (three 0-100 traits, voice, Always and Never lines, good and bad examples), its avatar, and the exact block its next run will be handed. Always the whole shape with empty defaults; `revision` is 0 when never set. */
+        get: operations["AgentPersonalityController_get"];
+        put?: never;
+        post?: never;
+        /** Remove an agent's personality and avatar (it then runs with no personality section, as before). Same who-may-do-it rule as PATCH. */
+        delete: operations["AgentPersonalityController_remove"];
+        options?: never;
+        head?: never;
+        /** Change an agent's personality and/or avatar. Each key you send REPLACES that part whole (traits, voice, always, never, examples); a key you leave out is kept; `avatar: null` removes it. Unknown keys and out-of-range values are 422. Only a workspace admin or the person who manages the agent may do it, and never an agent's own credential (403). The next run of the agent uses it. */
+        patch: operations["AgentPersonalityController_patch"];
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/agent-runs/{run}/stop": {
         parameters: {
             query?: never;
@@ -9155,6 +9174,104 @@ export interface components {
                 description: string;
             })[];
             withheld_count: number;
+        };
+        AgentPersonalityResponseDto: {
+            /** Format: uuid */
+            agent_id: string;
+            personality: {
+                /** @default {} */
+                traits: {
+                    /** @description 0 = warm, 100 = formal */
+                    formality?: number;
+                    /** @description 0 = brief, 100 = thorough */
+                    detail?: number;
+                    /** @description 0 = asks first, 100 = decides on its own */
+                    initiative?: number;
+                };
+                /** @default  */
+                voice: string;
+                /** @default [] */
+                always: string[];
+                /** @default [] */
+                never: string[];
+                /**
+                 * @default {
+                 *       "good": [],
+                 *       "bad": []
+                 *     }
+                 */
+                examples: {
+                    /** @default [] */
+                    good: {
+                        text: string;
+                        reason: string;
+                    }[];
+                    /** @default [] */
+                    bad: {
+                        text: string;
+                        reason: string;
+                    }[];
+                };
+            };
+            avatar: ({
+                /** @enum {string} */
+                kind: "builtin";
+                /** @enum {string} */
+                key: "fern" | "bramble" | "ledger" | "pip" | "moss" | "wren" | "sorrel" | "juniper" | "thistle" | "rook" | "hazel" | "alder" | "sage" | "linden" | "briar" | "clover" | "ash" | "rowan" | "yarrow" | "tansy" | "holly" | "larch" | "ivy" | "elder" | "bracken" | "willow" | "poppy" | "aspen";
+            } | {
+                /** @enum {string} */
+                kind: "upload";
+                /** Format: uuid */
+                file_id: string;
+                url: string;
+            }) | null;
+            has_personality: boolean;
+            revision: number;
+            updated_at: string | null;
+            updated_by: string | null;
+            prompt_block: {
+                text: string | null;
+                chars: number;
+                dropped_chars: number;
+                cap_chars: number;
+            };
+            builtin_avatars: string[];
+        };
+        PatchAgentPersonalityDto: {
+            traits?: {
+                /** @description 0 = warm, 100 = formal */
+                formality?: number;
+                /** @description 0 = brief, 100 = thorough */
+                detail?: number;
+                /** @description 0 = asks first, 100 = decides on its own */
+                initiative?: number;
+            };
+            voice?: string;
+            always?: string[];
+            never?: string[];
+            examples?: {
+                /** @default [] */
+                good: {
+                    text: string;
+                    reason: string;
+                }[];
+                /** @default [] */
+                bad: {
+                    text: string;
+                    reason: string;
+                }[];
+            };
+            avatar?: ({
+                /** @enum {string} */
+                kind: "builtin";
+                /** @enum {string} */
+                key: "fern" | "bramble" | "ledger" | "pip" | "moss" | "wren" | "sorrel" | "juniper" | "thistle" | "rook" | "hazel" | "alder" | "sage" | "linden" | "briar" | "clover" | "ash" | "rowan" | "yarrow" | "tansy" | "holly" | "larch" | "ivy" | "elder" | "bracken" | "willow" | "poppy" | "aspen";
+            } | {
+                /** @enum {string} */
+                kind: "upload";
+                /** Format: uuid */
+                file_id: string;
+            }) | null;
         };
         ProposeDto: {
             goal: string;
@@ -17342,6 +17459,76 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AgentPersonalityController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent record's uuid or public number */
+                agent: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPersonalityResponseDto"];
+                };
+            };
+        };
+    };
+    AgentPersonalityController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent record's uuid or public number */
+                agent: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPersonalityResponseDto"];
+                };
+            };
+        };
+    };
+    AgentPersonalityController_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent record's uuid or public number */
+                agent: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchAgentPersonalityDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPersonalityResponseDto"];
+                };
             };
         };
     };

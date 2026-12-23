@@ -3882,3 +3882,35 @@ export const signRequestEvents = pgTable(
   },
   (t) => [index('sign_events_request_idx').on(t.requestId, t.createdAt), index('sign_events_signer_idx').on(t.signerId, t.type, t.createdAt)],
 );
+
+/**
+ * Ticket #1515 (part A of #1345): an agent's personality and avatar. One row per agent (its record in the Agents database), absent
+ * until someone sets one: an agent with no row runs exactly as it always has.
+ *
+ * Its own table rather than fields on the agent record, on purpose: a field would have to be added to every workspace's Agents
+ * database (a data migration over a system database), would be readable and writable through the ordinary records API, and could not
+ * be validated as one object. Here the shape is ONE zod-validated jsonb (`@storyos/schemas` agentPersonalitySchema), so the parts
+ * that build on it (the signed contract snapshot, #1517; the coaching notes the block builder appends, #1516) read it whole or add a
+ * key without a migration. `revision` counts saves, so a contract can say which version it was signed against.
+ *
+ * `avatar` is `{kind:'builtin', key}` or `{kind:'upload', file_id}` (a `workspace_files` id, checked at write time, never a URL).
+ */
+export const agentPersonalities = pgTable(
+  'agent_personalities',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => records.id, { onDelete: 'cascade' }),
+    personality: jsonb('personality').notNull().default(sql`'{}'::jsonb`),
+    avatar: jsonb('avatar'),
+    revision: integer('revision').notNull().default(1),
+    updatedBy: text('updated_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('agent_personalities_agent_uq').on(t.agentId), index('agent_personalities_workspace_idx').on(t.workspaceId)],
+);
