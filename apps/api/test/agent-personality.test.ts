@@ -110,7 +110,8 @@ describe('reading', () => {
     const b = res.json();
     expect(b).toMatchObject({ agent_id: agentId, has_personality: false, revision: 0, avatar: null, updated_at: null });
     expect(b.personality).toEqual({ traits: {}, voice: '', always: [], never: [], examples: { good: [], bad: [] } });
-    expect(b.prompt_block).toEqual({ text: null, chars: 0, dropped_chars: 0, cap_chars: PERSONALITY_BLOCK_CAP });
+    expect(b.prompt_block).toEqual({ text: null, chars: 0, dropped_chars: 0, cap_chars: PERSONALITY_BLOCK_CAP, coaching_notes_dropped: 0 });
+    expect(b).toMatchObject({ coaching_notes_count: 0, coaching_notes_max: 50 }); // ticket #1516, additive
     expect(b.builtin_avatars).toEqual([...AGENT_AVATAR_KEYS]);
     expect(b.builtin_avatars).toHaveLength(28);
   });

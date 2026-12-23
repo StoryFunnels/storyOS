@@ -3956,6 +3956,36 @@ export const agentContracts = pgTable(
 );
 
 /**
+ * Ticket #1516 (part B of #1345): COACHING NOTES. A person reads what an agent did on a run and saves a note: the text, the run it came
+ * from and who wrote it. The block builder (`agents/agent-runtime.ts` personalityBlock) appends them, newest first, to the agent's
+ * Personality block from the NEXT run on.
+ *
+ * Its own table, not a key in `agent_personalities.personality`: a note has its own author, time and run, is added and deleted one at
+ * a time (two people coaching at once must not overwrite each other, which a read-modify-write of one jsonb would do), and the personality
+ * object is the thing a contract snapshots, while notes are deliberately NOT in a contract and need no signature.
+ *
+ * `source_run_id` is the Run record the note came from (a record, so a real FK; set null if that run is ever hard-deleted, the note stays).
+ * `text` is plain text and is only ever put into a prompt, never parsed into a setting.
+ */
+export const agentCoachingNotes = pgTable(
+  'agent_coaching_notes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    agentRecordId: uuid('agent_record_id')
+      .notNull()
+      .references(() => records.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    sourceRunId: uuid('source_run_id').references(() => records.id, { onDelete: 'set null' }),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('agent_coaching_notes_agent_idx').on(t.agentRecordId, t.createdAt), index('agent_coaching_notes_workspace_idx').on(t.workspaceId)],
+);
+
+/**
  * Ticket #1521: what an INSTALLATION (not a workspace) has to remember between boots. A key and one jsonb, nothing else, on purpose:
  * the first user is the status-history backfill (`status_history_backfill`: where it stopped, the counts so far, and when it finished),
  * and a second background job that must run once per installation can add a key instead of a table.
