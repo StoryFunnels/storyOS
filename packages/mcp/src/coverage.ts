@@ -292,7 +292,7 @@ export const EXCLUDED: CoverageRule[] = [
     // Ticket #1478. Must sit BEFORE the generic /integrations rule below (its reason is about storing credentials; these routes store none).
     match: /^POST \/api\/v1\/workspaces\/\{ws\}\/integrations\/linear\/images\/(dry-run|copy)$/,
     reason:
-      'HUMAN-ONLY BY DESIGN (ticket #1478). The copy fetches images from Linear under the admin\'s stored Linear key and rewrites the text of many records and comments in one call, as a one-off repair a person runs while the key still works. An agent able to start it could spend that key and rewrite a workspace\'s text on its own initiative; a run credential cannot reach it either (it needs admin scope). `get_linear_ownership` reads how many descriptions and comments still hold Linear-hosted images (`linear_hosted_images`, admin only), which is what an agent needs to tell a person to run it.',
+      'HUMAN-ONLY BY DESIGN (ticket #1478, widened to files in ticket #1514: recordings, PDFs, documents). The copy fetches images and files from Linear under the admin\'s stored Linear key and rewrites the text of many records and comments in one call, as a one-off repair a person runs while the key still works. An agent able to start it could spend that key and rewrite a workspace\'s text on its own initiative; a run credential cannot reach it either (it needs admin scope). `get_linear_ownership` reads how many descriptions and comments still hold Linear-hosted images (`linear_hosted_images`, admin only; it counts files too), which is what an agent needs to tell a person to run it.',
   },
   {
     // Ticket #1470. Must sit BEFORE the generic /integrations rule below: that rule's reason is about storing credentials, and this route

@@ -2987,7 +2987,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Linear-hosted images: what a copy would do - how many images and where, and how many already have a copy. Fetches nothing, writes nothing. Admin only. */
+        /** Linear-hosted images and files: what a copy would do - how many and where, and how many already have a copy. Fetches nothing, writes nothing. Admin only. */
         post: operations["LinearIntegrationsController_imagesDryRun"];
         delete?: never;
         options?: never;
@@ -3004,7 +3004,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Copy the images that descriptions and comments hold as Linear-hosted addresses into StoryOS, and point the text at the copy (only the address changes). Uses the stored Linear key, sent only to Linear's upload host. Safe to run again: finished images are skipped and nothing is stored twice. Answers with the report (`counts`, `failures` with the reason for each image it could not copy, `complete`); at most `limit` (default 100, max 500) images per call, so run it again, sending the `next_offset` it gave, while `complete` is false. Admin only; logged in the audit log (counts only). */
+        /** Copy the images and files (screen recordings, PDFs, documents) that descriptions and comments hold as Linear-hosted addresses into StoryOS, and point the text at the copy (only the address changes; a file keeps its name). The type is decided by the file's bytes against an allow-list (png, jpeg, gif, webp, mp4, webm, mov, pdf, zip, docx, xlsx, pptx, txt, csv); anything else is `type_not_allowed` (with `detected_type`). A file is streamed and may be up to IMPORTED_FILE_MAX_BYTES (250 MB by default); a larger one stays a Linear link and is `too_large` (with `limit_bytes`). Uses the stored Linear key, sent only to Linear's upload host. Safe to run again: finished files are skipped and nothing is stored twice. Answers with the report (`counts` incl. `copied_files`, `failures` with the reason for each file it could not copy, `complete`); at most `limit` (default 100, max 500) images per call, so run it again, sending the `next_offset` it gave, while `complete` is false. Admin only; logged in the audit log (counts only). */
         post: operations["LinearIntegrationsController_imagesCopy"];
         delete?: never;
         options?: never;

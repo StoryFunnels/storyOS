@@ -387,6 +387,11 @@ export interface GuardedFetchResult {
   truncated: boolean;
   /** Only with `opts.binary`: the body as raw bytes (`text` is then empty). `truncated` says the cap was hit. */
   bytes?: Buffer;
+  /**
+   * Only with `opts.stream` (and a non-redirect answer): the body, NOT read. The caller owns it and must read it or cancel it. `text` is empty
+   * and `truncated` false; the size cap is the caller's to enforce while it reads (ticket #1514: a file larger than memory is never held).
+   */
+  body?: ReadableStream<Uint8Array> | null;
 }
 
 /** Like readBodyCapped but keeps the raw bytes (a file, not text) and stops reading the moment the cap is exceeded. */
@@ -433,6 +438,8 @@ export async function guardedFetch(
     maxBodyBytes?: number;
     followRedirects?: boolean;
     binary?: boolean;
+    /** Ticket #1514: hand back the body unread (see `GuardedFetchResult.body`). A redirect answer is still read (capped) here, as it is not a file. */
+    stream?: boolean;
     /** Header names (case-insensitive) to drop when a redirect leaves the origin the request started on. `Authorization`, `Cookie` and `Proxy-Authorization` are ALWAYS dropped there. */
     stripOnCrossOrigin?: string[];
   } = {},
@@ -480,6 +487,7 @@ export async function guardedFetch(
       url = next.toString();
       continue;
     }
+    if (opts.stream) return { status: res.status, headers: res.headers, finalUrl: url, text: '', truncated: false, body: res.body };
     if (opts.binary) {
       const { bytes, truncated } = await readBytesCapped(res, maxBodyBytes);
       return { status: res.status, headers: res.headers, finalUrl: url, text: '', truncated, bytes };

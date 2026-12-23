@@ -30,7 +30,7 @@ const TEAM = { id: 'team-img', key: 'IM', name: 'Pinewood Images' };
 const OLD = '2020-01-01T00:00:00.000Z';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const up = (name: string) => `https://uploads.linear.app/pinewood/${name}/img`;
-const U = { mock: up('mockup'), plain: up('plain'), bare: up('bare'), second: up('second'), cmt: up('comment'), doc: up('project-doc'), gone: up('gone'), big: up('big'), pdf: up('report'), denied: up('denied'), shared: up('shared') };
+const U = { mock: up('mockup'), plain: up('plain'), bare: up('bare'), second: up('second'), cmt: up('comment'), doc: up('project-doc'), gone: up('gone'), big: up('big'), rar: up('report'), denied: up('denied'), shared: up('shared') };
 
 const issue = (n: number, description: string | null) => ({ ...manyIssues(1)[0]!, id: `i${n}`, identifier: `IM-${n}`, title: `Pinewood issue ${n}`, description, updatedAt: OLD });
 const comment = (n: number, issueId: string, body: string) => ({
@@ -38,7 +38,7 @@ const comment = (n: number, issueId: string, body: string) => ({
   user: { name: 'Pat Pinewood' }, botActor: null, externalUser: null, issue: { id: issueId },
 });
 const DESCRIPTIONS = {
-  i1: `Intro line\n\n![UAT mockup](${U.mock})\n\n![](${U.plain})\n\nplain https://uploads.linear.app/pinewood/bare/img end\n\n[a PDF](${U.pdf})\n\nLookalikes: https://uploads.linear.app.evil.test/x and [link](https://example.com/pic.png) and [dup](${U.shared})`,
+  i1: `Intro line\n\n![UAT mockup](${U.mock})\n\n![](${U.plain})\n\nplain https://uploads.linear.app/pinewood/bare/img end\n\n[an archive](${U.rar})\n\nLookalikes: https://uploads.linear.app.evil.test/x and [link](https://example.com/pic.png) and [dup](${U.shared})`,
   i2: `Second issue\n\n![shared](${U.shared})\n\n![gone](${U.gone})\n\n![big](${U.big})\n\n![nope](${U.denied})`,
   i3: 'No pictures here at all',
 };
@@ -64,7 +64,7 @@ const defaultHosts = (): Record<string, () => Response> => ({
   [U.mock]: png, [U.plain]: png, [U.bare]: png, [U.second]: png, [U.cmt]: png, [U.doc]: png, [U.shared]: png,
   [U.gone]: () => new Response('not found', { status: 404 }),
   [U.denied]: () => new Response('no', { status: 403 }),
-  [U.pdf]: () => new Response(Buffer.from('%PDF-1.4 fake'), { status: 200, headers: { 'content-type': 'application/pdf' } }),
+  [U.rar]: () => new Response(Buffer.from('Rar!\x1a\x07\x00 fake'), { status: 200, headers: { 'content-type': 'application/vnd.rar' } }),
   [U.big]: () => new Response(new Uint8Array(11 * 1024 * 1024), { status: 200, headers: { 'content-type': 'image/png' } }),
 });
 const transport = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -110,6 +110,7 @@ beforeAll(async () => {
   db = app.get<Db>(DB);
   svc = app.get(LinearImageCopyService);
   svc.transport = transport;
+  svc.maxFileBytes = 10 * 1024 * 1024; // this suite is about pictures: it keeps the image-era 10 MB so its 11 MB fixture is still 'too large' (the file limit is tested in linear-file-copy.test.ts)
   svc.sleep = async () => undefined;
   admin = await signUpUser(app, 'Linear Images Admin');
   ws = (await asAdmin('POST', '/workspaces', { name: 'Linear Images WS' })).json().id;
@@ -189,7 +190,7 @@ describe('the real run', () => {
   });
 
   it('copies every image it can, in descriptions, a comment and a project document, and reports the rest', () => {
-    // 10 found. Copied: mock plain bare shared cmt doc = 6. Failed: gone (404), big (too large), denied (403), pdf (not an image) = 4.
+    // 10 found. Copied: mock plain bare shared cmt doc = 6. Failed: gone (404), big (too large), denied (403), pdf (a type not on the allow-list) = 4.
     expect(report.counts.found).toBe(10);
     expect(report.counts.copied! + report.counts.already_done! + report.counts.failed!).toBe(report.counts.found);
     expect(report.counts.copied).toBe(6);
@@ -200,7 +201,7 @@ describe('the real run', () => {
 
   it('lists each image it could not copy, with the reason, the place and no query token', () => {
     const byReason = Object.fromEntries(report.failures.map((f) => [f.url, f.reason]));
-    expect(byReason).toEqual({ [U.gone]: 'not_found', [U.big]: 'too_large', [U.denied]: 'forbidden', [U.pdf]: 'not_an_image' });
+    expect(byReason).toEqual({ [U.gone]: 'not_found', [U.big]: 'too_large', [U.denied]: 'forbidden', [U.rar]: 'type_not_allowed' });
     expect(report.failures.find((f) => f.url === U.gone)).toMatchObject({ http_status: 404, places: [{ kind: 'description' }] });
     expect(JSON.stringify(report)).not.toContain('?');
   });
@@ -235,9 +236,9 @@ describe('the real run', () => {
     }
   });
 
-  it('left alone the addresses it could not copy, the lookalike host, the other host, and the PDF', async () => {
+  it('left alone the addresses it could not copy, the lookalike host, the other host, and the archive', async () => {
     const left = urlsIn([(await documentRows()).map((r) => r['content']), (await commentRows()).map((r) => r['body'])]);
-    expect(new Set(left)).toEqual(new Set([U.gone, U.big, U.denied, U.pdf]));
+    expect(new Set(left)).toEqual(new Set([U.gone, U.big, U.denied, U.rar]));
     expect(JSON.stringify((await documentRows()).map((r) => r['content']))).toContain('https://uploads.linear.app.evil.test/x');
     expect(JSON.stringify((await documentRows()).map((r) => r['content']))).toContain('https://example.com/pic.png');
     expect(runRequests.map((r) => r.url)).not.toContain('https://uploads.linear.app.evil.test/x');
@@ -274,7 +275,7 @@ describe('the real run', () => {
   it('is audited with counts only: no address, no title, no key', async () => {
     const [ev] = await rows(sql`select actor_id, payload from activity_events where workspace_id = ${ws} and type = 'linear_images.copied'`);
     expect(ev).toBeTruthy();
-    expect(ev!['payload']).toMatchObject({ images_found: 10, images_copied: 6, images_failed: 4, complete: true, failures_by_reason: { not_found: 1, too_large: 1, forbidden: 1, not_an_image: 1 } });
+    expect(ev!['payload']).toMatchObject({ images_found: 10, images_copied: 6, images_failed: 4, complete: true, failures_by_reason: { not_found: 1, too_large: 1, forbidden: 1, type_not_allowed: 1 } });
     expect(JSON.stringify(ev!['payload'])).not.toMatch(/uploads\.linear|Pinewood|\/api\/v1\/files/);
     const log = JSON.stringify((await asAdmin('GET', `/workspaces/${ws}/audit-log?limit=50`)).json());
     expect(log).toContain('linear_images.copied');
@@ -299,8 +300,8 @@ describe('running it again', () => {
     expect(res.statusCode, res.body).toBe(200);
     const r = res.json();
     expect(r.counts).toMatchObject({ found: 4, copied: 0, failed: 4, descriptions_rewritten: 0, comments_rewritten: 0 });
-    expect(r.failures.map((f: { url: string }) => f.url).sort()).toEqual([U.big, U.denied, U.gone, U.pdf].sort());
-    expect(requests.map((x) => x.url).sort(), 'only the four unfinished images are asked for again').toEqual([U.big, U.denied, U.gone, U.pdf].sort());
+    expect(r.failures.map((f: { url: string }) => f.url).sort()).toEqual([U.big, U.denied, U.gone, U.rar].sort());
+    expect(requests.map((x) => x.url).sort(), 'only the four unfinished images are asked for again').toEqual([U.big, U.denied, U.gone, U.rar].sort());
     expect({ files: (await files()).length, docs: JSON.stringify(await documentRows()), coms: JSON.stringify(await commentRows()) }).toEqual(before);
   });
 

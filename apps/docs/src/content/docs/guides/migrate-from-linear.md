@@ -409,24 +409,38 @@ issue on the other end. Removing the link does not move it back: a person decide
 A team Linear still owns is unchanged, because its sync would put the state back, and an issue that arrives
 already linked in an import is not moved.
 
-### Copying Linear-hosted images into StoryOS
+### Copying Linear-hosted images and files into StoryOS
 
-Images in imported descriptions and comments are still Linear addresses (`uploads.linear.app`). They
-load only while you are signed in to Linear, so they are lost once the team leaves Linear. An admin can
-copy them into StoryOS while the stored Linear key still works. **There is no button for this yet; it is
-an API call** (admin only, and a connected AI cannot run it):
+Images and files in imported descriptions and comments (screen recordings, PDFs, documents) are still
+Linear addresses (`uploads.linear.app`). They load only while you are signed in to Linear, so they are
+lost once the team leaves Linear. An admin can copy them into StoryOS while the stored Linear key still
+works. **There is no button for this yet; it is an API call** (admin only, and a connected AI cannot run it):
 
-- `POST /workspaces/{ws}/integrations/linear/images/dry-run` reports how many images there are, where, and how
+- `POST /workspaces/{ws}/integrations/linear/images/dry-run` reports how many there are, where, and how
   many already have a copy. It fetches and writes nothing.
 - `POST /workspaces/{ws}/integrations/linear/images/copy` copies them and points the text at the copy. Only the
-  address changes. It is safe to run again: finished images are skipped and nothing is stored twice.
+  address changes, and a file keeps its name: `[Screen recording.mp4](linear address)` becomes the same link
+  to the copy. It is safe to run again: finished files are skipped and nothing is stored twice.
 
-Both take an optional `{"limit": 1-500, "offset": 0}` (default limit 100). While the answer says
-`complete: false`, run it again with the `next_offset` it gave. Copies keep the editor's image limits
-(PNG, JPEG, GIF or WebP, up to 10 MB). Each image it could not copy is listed with a reason and the place
-it sits in, with the address shortened so no token shows. The run is logged in the audit log (counts only),
-and nobody is notified. `GET .../integrations/linear/ownership` gives an admin, per team,
-`linear_hosted_images`: how many descriptions and comments still hold one.
+Both take an optional `{"limit": 1-500, "offset": 0}` (default limit 100). A large file takes a while, so
+for recordings send a small `limit` (5 is a good start). While the answer says `complete: false`, run it
+again with the `next_offset` it gave.
+
+**Which files are copied.** The type is decided by the file's own bytes, not by the name or by what Linear
+says it is. Allowed: PNG, JPEG, GIF, WebP; MP4, WebM, QuickTime (`.mov`) video; PDF; zip; Word, Excel and
+PowerPoint (`.docx`, `.xlsx`, `.pptx`); plain text and CSV. Videos, PDFs and pictures open in the browser;
+the rest download. Anything else is not copied and is listed as `type_not_allowed` with what it looks like
+(`html`, `svg`, `xml`, `matroska`, `unknown`, and so on). Web pages, SVG, XML and scripts are never copied
+or served as a page.
+
+**How big.** A file may be up to 250 MB by default (`IMPORTED_FILE_MAX_BYTES`, never more than 1 GB). It is
+read as a stream, so size costs disk, not memory. A file over the limit is not copied: it stays in the text
+as a Linear link and is listed as `too_large` with the limit; raise the limit and run it again.
+
+Each file it could not copy is listed with a reason and the place it sits in, with the address shortened
+so no token shows. The counts say how many files were copied besides pictures (`copied_files`). The run is
+logged in the audit log (counts only), and nobody is notified. `GET .../integrations/linear/ownership`
+gives an admin, per team, `linear_hosted_images`: how many descriptions and comments still hold one.
 
 ### Writing status changes back to Linear (optional, off by default)
 

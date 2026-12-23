@@ -2,8 +2,8 @@ import { Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { recordLinearImageCopyEvent } from '../activity/structural-events';
-import { findLinearUploadUrls, LINEAR_UPLOAD_HOST, linearUploadKey, redactLinearUrl, rewriteLinearUploadUrls } from './linear-image-urls';
-import type { ImageCopyReport, ImageFailureReason, ImageOutcome, ImagePlace, LinearImageCopyService } from './linear-image-copy.service';
+import { findLinearUploadNames, findLinearUploadUrls, LINEAR_UPLOAD_HOST, linearUploadKey, redactLinearUrl, rewriteLinearUploadUrls } from './linear-image-urls';
+import type { ExistingCopy, ImageCopyReport, ImageFailureReason, ImageOutcome, ImagePlace, LinearImageCopyService } from './linear-image-copy.service';
 import { markdownToBlocks, type Block } from './markdown-to-blocks';
 
 /**
@@ -53,6 +53,12 @@ export interface ImportImageFailure {
   url: string;
   reason: ImportImageFailureReason;
   http_status?: number;
+  /** `type_not_allowed`: what the bytes are, as one fixed word. */
+  detected_type?: string;
+  /** `too_large`: the limit (bytes) the file was over. */
+  limit_bytes?: number;
+  /** The name the file had in the text. */
+  name?: string;
   places: ImagePlace[];
   places_truncated?: boolean;
 }
@@ -64,6 +70,8 @@ export interface ImportImageReport {
   found: number;
   /** Stored as a new copy by this run. */
   copied: number;
+  /** Of `copied`, the ones that are not pictures (video, PDF, documents): ticket #1514. */
+  copied_files: number;
   /** Already had a copy (from an earlier import or the repair), reused. */
   already_done: number;
   failed: number;
@@ -75,7 +83,7 @@ export interface ImportImageReport {
   failures_truncated?: boolean;
 }
 
-export const emptyImageReport = (cap = IMPORT_IMAGE_CAP): ImportImageReport => ({ cap, found: 0, copied: 0, already_done: 0, failed: 0, not_attempted: 0, failures: [] });
+export const emptyImageReport = (cap = IMPORT_IMAGE_CAP): ImportImageReport => ({ cap, found: 0, copied: 0, copied_files: 0, already_done: 0, failed: 0, not_attempted: 0, failures: [] });
 
 type Verdict = ImageOutcome | { status: 'not_attempted' };
 
@@ -92,7 +100,9 @@ interface Dependencies {
 export class ImportImages {
   private readonly logger = new Logger('LinearImportImages');
   private readonly cap: number;
-  private existing: Map<string, string> | null = null;
+  private existing: Map<string, ExistingCopy> | null = null;
+  /** The name each address had in the text it was met in (kept from the first place), so a copy is called what people called it (ticket #1514). */
+  private readonly names = new Map<string, string>();
   /** One verdict per address for the whole run: an image shown in ten places is fetched once. */
   private readonly verdicts = new Map<string, Verdict>();
   private readonly where = new Map<string, { places: ImportPlace[]; total: number }>();
@@ -113,6 +123,7 @@ export class ImportImages {
     if (!markdown.includes(LINEAR_UPLOAD_HOST)) return plain;
     const addresses = findLinearUploadUrls(plain);
     if (addresses.length === 0) return plain;
+    for (const [address, name] of findLinearUploadNames(plain)) if (!this.names.has(address)) this.names.set(address, name);
     try {
       await this.settle(addresses);
     } catch (error) {
@@ -122,13 +133,18 @@ export class ImportImages {
     }
     for (const a of addresses) this.note(a, place);
     const copies = new Map<string, string>();
+    const pictures = new Map<string, string>();
     for (const a of addresses) {
       const v = this.verdicts.get(a);
-      if (v && (v.status === 'copied' || v.status === 'already_done')) copies.set(a, v.copyUrl);
+      if (v && (v.status === 'copied' || v.status === 'already_done')) {
+        copies.set(a, v.copyUrl);
+        if (v.kind === 'image') pictures.set(a, v.copyUrl);
+      }
     }
     if (copies.size === 0) return plain;
-    // Image syntax becomes image blocks; any other address that was copied (a link to it, a bare address) is rewritten in place.
-    return rewriteLinearUploadUrls(markdownToBlocks(markdown, { images: copies }), copies).value;
+    // Picture syntax becomes image blocks (only for a copy that IS a picture: an image block pointing at a video would show nothing); any other
+    // address that was copied (a link to it, a PDF or a recording, a bare address) is rewritten in place, so its name stays the link's text.
+    return rewriteLinearUploadUrls(markdownToBlocks(markdown, { images: pictures }), copies).value;
   }
 
   /** Decide, fetch and store the addresses this run has no verdict for yet. */
@@ -146,7 +162,7 @@ export class ImportImages {
     }
     if (toTry.length === 0) return;
     const state: { complete: boolean; stopped_because?: ImageCopyReport['stopped_because']; counts: { not_attempted: number } } = { complete: true, counts: { not_attempted: 0 } };
-    const outcomes = await this.deps.copier.copyImages(this.deps.workspaceId, this.deps.actorId, this.deps.apiKey, toTry, existing, state);
+    const outcomes = await this.deps.copier.copyImages(this.deps.workspaceId, this.deps.actorId, this.deps.apiKey, toTry, existing, state, this.names);
     for (const a of toTry) {
       const o = outcomes.get(a);
       if (!o) {
@@ -178,7 +194,7 @@ export class ImportImages {
     r.found = this.verdicts.size;
     const unlisted: Array<[string, Verdict]> = [];
     for (const [address, v] of this.verdicts) {
-      if (v.status === 'copied') r.copied++;
+      if (v.status === 'copied') { r.copied++; if (v.kind === 'file') r.copied_files++; }
       else if (v.status === 'already_done') r.already_done++;
       else {
         if (v.status === 'failed') r.failed++;
@@ -196,6 +212,9 @@ export class ImportImages {
         url: redactLinearUrl(address),
         reason: v.status === 'failed' ? v.reason : 'not_attempted',
         ...(v.status === 'failed' && v.httpStatus ? { http_status: v.httpStatus } : {}),
+        ...(v.status === 'failed' && v.detectedType ? { detected_type: v.detectedType } : {}),
+        ...(v.status === 'failed' && v.limitBytes ? { limit_bytes: v.limitBytes } : {}),
+        ...(this.names.get(address) ? { name: this.names.get(address)!.slice(0, 200) } : {}),
         places: w.places.map((p) => names.get(`${p.kind}:${p.recordId}`) ?? { kind: p.kind, record_id: p.recordId, database_id: p.databaseId, database: '', record_number: null, record_title: '' }),
         ...(w.total > w.places.length ? { places_truncated: true } : {}),
       });

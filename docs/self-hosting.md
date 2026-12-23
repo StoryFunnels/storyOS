@@ -45,6 +45,7 @@ Set in `.env` next to `docker-compose.yml`. Only `BETTER_AUTH_SECRET` and `CONNE
 | `STORAGE_DRIVER` | `local` | `s3` for MinIO/S3/R2 |
 | `S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY` | endpoint/bucket default to the bundled MinIO; **keys have no default** | `S3_ACCESS_KEY` and `S3_SECRET_KEY` are required with `STORAGE_DRIVER=s3` or `--profile minio` (api and minio refuse to start without them, or with the old `storyos` / `storyos-minio`) |
 | `ATTACHMENT_MAX_BYTES` | 20971520 (20 MB) | per-file upload cap |
+| `IMPORTED_FILE_MAX_BYTES` | 262144000 (250 MB) | largest file an import copies from another service (streamed; hard ceiling 1 GB) |
 | `PDF_RENDERER_URL` | unset | base URL of the optional PDF renderer (`http://gotenberg:3000` with `--profile pdf`). Unset = PDF export is unavailable, which is the normal default. See [PDF export](#pdf-export-optional) |
 | `WEB_FORWARD_SECRET` | unset | Optional, at least 16 characters. Sign requests: the signer page is rendered by the web server, which forwards the signer's own IP and device to the API (`X-Signer-IP`, `X-Signer-User-Agent`) together with this secret (`X-Web-Forward-Secret`). Set the **same** value on the API and the web server and the signer audit trail (and the signed PDF's audit page) shows the signer's address; unset, the forwarded values are ignored and it shows the web server's. Never exposed to the browser. |
 | `RATE_LIMIT_PER_MINUTE` | 300 | per token/session |
