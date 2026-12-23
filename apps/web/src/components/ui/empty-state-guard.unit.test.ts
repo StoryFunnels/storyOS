@@ -116,6 +116,7 @@ const NOT_AN_EMPTY_STATE: Record<string, { n: number; why: string }> = {
   'components/my-work/my-work-toolbar.tsx': { n: 1, why: 'the line inside the Filter popover when there are no groups to filter: popover content, like a picker' },
   'components/pack-install-dialog.tsx': { n: 1, why: '"No notes from the author.": the value of one labelled section of the install dialog' },
   'components/runners/agent-wake-facts.tsx': { n: 1, why: '"No database chosen.": an inline value of the "Works in" facts row (ticket #1289), not a pane' },
+  'components/runners/usage-tab.tsx': { n: 1, why: '"No budget": the value of the budget cell in one agent row of the Usage table (the agent has no monthly limit), not an empty list; the empty Usage tab itself is an EmptyState' },
   'components/runners/runs-on-line.tsx': { n: 1, why: '"Runs on No Runner yet": an inline value in one sentence with its own Change action, not a pane' },
   'components/skills/skill-editor.tsx': { n: 2, why: 'a hint under the trigger field of the skill editor, and the "nobody else … to share it with yet" line beside the share-with control: both are form copy inside the editor, not a pane' },
   'components/social/post-social-editor.tsx': { n: 2, why: 'a connection hint and the "No image" <option> inside the post editor form' },

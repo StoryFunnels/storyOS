@@ -40,6 +40,7 @@ import { AgentAdvanced } from './agent-advanced';
 import { CatchUpBox } from './catch-up-box';
 import { RunList } from './run-list';
 import { BudgetCard } from './budget-card';
+import { BudgetUsageLine } from './usage-tab';
 import { canChangeBudget } from '@/lib/runners/budget';
 import { RunnerUnknownLine } from './runner-unknown-line';
 import { WakeSourcesValue, WorksInValue } from './agent-wake-facts';
@@ -269,6 +270,7 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
           saving={saveSettings.isPending}
           onSave={(values) => saveSettings.mutateAsync({ agentId: agent.id, values, ensureFields: !budgetFieldsReady })}
           onRetry={() => void budget.refetch()}
+          footer={<BudgetUsageLine ws={ws} agentId={agent.id} />}
         />
       )}
       {/* Ticket #1180 — only an agent a Runner serves has tools and a model to choose; a guest is never shown it (same gate as the machine name). */}

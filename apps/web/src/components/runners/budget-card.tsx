@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { apiErrorMessage } from '@/lib/api';
@@ -51,6 +52,7 @@ export function BudgetCard({
   onSave,
   onRetry,
   time,
+  footer,
 }: {
   status: 'loading' | 'error' | 'ready';
   budget: BudgetDto | null;
@@ -64,6 +66,8 @@ export function BudgetCard({
   onRetry: () => void;
   /** The zone and locale dates are read in; omitted = the viewer's own. Tests pin it. */
   time?: TimeOpts;
+  /** Ticket #1502: the one line under the card that says what the agent used on its own AI account (never a budget control). */
+  footer?: ReactNode;
 }) {
   return (
     <section id="budget" className="scroll-mt-4 rounded-[var(--radius-card)] border border-border-default bg-card" data-testid="agent-budget">
@@ -82,6 +86,7 @@ export function BudgetCard({
       ) : (
         <Body budget={budget} agentName={agentName} canEdit={canEdit} ownerName={ownerName} saving={saving} onSave={onSave} time={time} />
       )}
+      {footer}
     </section>
   );
 }
