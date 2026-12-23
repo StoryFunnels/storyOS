@@ -20,6 +20,19 @@ describe('the signer page forwards the browser, not itself (ticket #1467)', () =
     expect(signerForwardHeaders(inc, undefined)).toEqual({});
     expect(signerForwardHeaders(inc, 'short')).toEqual({});
   });
+  it('an EMPTY secret forwards nothing (ticket #1500: docker compose passes WEB_FORWARD_SECRET= as an empty string when it is unset)', () => {
+    const inc = h({ 'x-forwarded-for': '203.0.113.9', 'user-agent': 'UA' });
+    expect(signerForwardHeaders(inc, '')).toEqual({});
+    // the default argument reads process.env at call time, the path the running server takes
+    const before = process.env['WEB_FORWARD_SECRET'];
+    try {
+      process.env['WEB_FORWARD_SECRET'] = '';
+      expect(signerForwardHeaders(inc)).toEqual({});
+    } finally {
+      if (before === undefined) delete process.env['WEB_FORWARD_SECRET'];
+      else process.env['WEB_FORWARD_SECRET'] = before;
+    }
+  });
   it('never forwards a client-supplied X-Signer-* or secret header: only x-forwarded-for / x-real-ip / user-agent are read', () => {
     const out = signerForwardHeaders(h({ 'x-signer-ip': '6.6.6.6', 'x-signer-user-agent': 'forged', 'x-web-forward-secret': 'forged-secret-123456' }), SECRET);
     expect(out).toEqual({ 'x-web-forward-secret': SECRET });

@@ -23,6 +23,8 @@ import { runAsImportRun, setImportRunMode } from '../common/import-run-context';
 import { RelationLinkerService } from '../migration-framework/relation-linker.service';
 import { pickOption } from '../migration-framework/select-options';
 import { markdownToBlocks } from './markdown-to-blocks';
+import { IMPORT_IMAGE_CAP, ImportImages, type ImportImageReport } from './linear-import-images';
+import { LinearImageCopyService } from './linear-image-copy.service';
 import { LinearSourceAdapter } from './linear-source-adapter';
 import { CROSS_TEAM_RELATION_POLICY, emptyRelationReport, ensureDuplicateStateCategory, ensureRelationFields, fetchTeamRelations, planIssueRelations, relationWarnings } from './linear-relations';
 import type { DuplicateStateReport, RelationReport } from './linear-relations';
@@ -182,6 +184,12 @@ interface LinearSyncStatus {
    * the page an hour after it was found. Updated per team when that team's writes are done; see `mergeSkippedIssues`.
    */
   skipped_issues?: SkippedLinearIssue[];
+  /**
+   * Ticket #1478 (part 2) - the last import run that met Linear-hosted images: when, what was copied, and every image still pointing at Linear
+   * with why and where. Kept across later runs that meet none (an hourly mirror must not wipe the list an admin is working through); the
+   * repair (`POST .../images/copy`) is how the listed images get copied once the cause is gone, and its dry run says what is left.
+   */
+  images?: ImportImageReport & { at: string };
 }
 
 /** One Linear issue the import left out because its number is held by another record. */
@@ -655,6 +663,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
   private readonly shutdown = new AbortController();
   /** Swappable in tests (ticket #1396): how often a running sync refreshes its lock. */
   heartbeatMs = RUN_HEARTBEAT_MS;
+  /** Ticket #1478 (part 2) - the most Linear-hosted images one import run fetches into StoryOS; past it they stay as Linear links, reported as `not_attempted`. Swappable in tests. */
+  imageCopyCap = IMPORT_IMAGE_CAP;
   /** Ticket #1396 - the manual run most recently started, by workspace. A run outlives the request that started it, so this is how a test (and a caller that wants the outcome) waits for it. */
   private readonly background = new Map<string, Promise<unknown>>();
   /** Ticket #1424 - the cutover job most recently started, by workspace and team. Same reason as `background`. */
@@ -675,6 +685,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     private readonly access: AccessService,
     private readonly importHistory: ImportHistoryService,
     private readonly attachmentsAndDocuments: LinearAttachmentsService,
+    private readonly imageCopy: LinearImageCopyService,
   ) {}
 
   onModuleInit() {
@@ -738,11 +749,13 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     recordId: string,
     markdown: string | null | undefined,
     actorId: string,
+    images?: ImportImages,
   ) {
     if (!markdown || !markdown.trim()) return;
     const current = await this.documentsService.get(recordId);
-    if (current.version !== 0) return; // already has a description — leave it alone
-    const blocks = markdownToBlocks(markdown);
+    if (current.version !== 0) return; // already has a description — leave it alone (and so no image of it is fetched again)
+    // Ticket #1478 (part 2): Linear-hosted images are copied into StoryOS only now, for a description that is about to be written.
+    const blocks = images ? await images.blocks(markdown, { databaseId, recordId, kind: 'description' }) : markdownToBlocks(markdown);
     if (blocks.length === 0) return;
     await this.documentsService
       .put(workspaceId, databaseId, recordId, blocks, 0, actorId)
@@ -808,6 +821,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
         stale,
         next_due_at: enabled ? new Date((lastAttempt ? new Date(lastAttempt).getTime() : now.getTime()) + interval * 60_000).toISOString() : null,
         last_run: status.last_run ?? null,
+        /** Ticket #1478 (part 2) - the last import that met Linear-hosted images: `copied`, `already_done`, `failed`, `not_attempted`, and `failures` (each image still pointing at Linear: its address without the query, why, and which record). Null until one did. */
+        images: status.images ?? null,
         /** Ticket #1392 — non-null only while the run waits for Linear's rate limit: when it resumes, and what Linear's code was. */
         waiting: status.waiting ?? null,
         /** Ticket #1392 — non-null when the last run stopped on a rate limit; `until` is when Linear says it comes back. Cleared by the next success. */
@@ -1579,6 +1594,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
           // Ticket #1393 — what this run read under: an incremental run is planned only while the choice is unchanged.
           synced_options: { scope: summary.options.scope, include_history: summary.options.include_history },
           skipped_issues: after.sync_status?.skipped_issues,
+          // Ticket #1478 (part 2): the images report is replaced by a run that met images and kept through the runs that meet none.
+          images: summary.images.found > 0 ? { ...summary.images, at: new Date().toISOString() } : before.sync_status?.images,
           // The issues left out NOW (kept across runs, written per team by runSync), not only those this run read: an hourly incremental
           // run does not read an unchanged issue, and the page must not stop naming it.
           last_run: {
@@ -2055,6 +2072,8 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     const fetcher = this.runFetcher(membership.workspaceId);
     const fetchedTeams = await this.fetchTeams(membership.workspaceId, { forSync: true, fetcher });
     const { apiKey, settings, notVisible } = fetchedTeams;
+    // Ticket #1478 (part 2): copies the Linear-hosted images of every description, comment and document this run writes (linear-import-images.ts).
+    const images = new ImportImages({ db: this.db, copier: this.imageCopy, workspaceId: membership.workspaceId, actorId, apiKey, cap: this.imageCopyCap });
     // Ticket #1370 — a team StoryOS owns is not synced: not read, not written, not marked. `only` is the cutover's own final read of
     // ONE team that is still Linear's; it narrows the run, it never widens it past the ownership guard below.
     const skippedStoryosOwned = run.only ? [] : storyosOwnedKeys(settings, fetchedTeams.teams.map((t) => t.key));
@@ -2204,7 +2223,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
       const milestoneDeps = {
         db: this.db, databases: this.databasesService, fields: this.fields, records: this.recordsService, relations: this.relationsService, relationLinker: this.relationLinker,
         upsert: (databaseId: string, linearId: string, values: Record<string, unknown>) => this.upsertByLinearId(membership, databaseId, linearId, values, actorId),
-        describe: (databaseId: string, recordId: string, markdown: string | null) => this.importDescription(membership.workspaceId, databaseId, recordId, markdown, actorId),
+        describe: (databaseId: string, recordId: string, markdown: string | null) => this.importDescription(membership.workspaceId, databaseId, recordId, markdown, actorId, images),
       };
       const milestonesPack = await ensureMilestonesPack(milestoneDeps, membership, issuesDb, projectsDb);
 
@@ -2247,7 +2266,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
           target_date: project.targetDate,
           url: project.url,
         }, actorId);
-        await this.importDescription(membership.workspaceId, projectsDb.id, id, project.description, actorId);
+        await this.importDescription(membership.workspaceId, projectsDb.id, id, project.description, actorId, images);
         projectIds.set(project.id, id);
         summary.projects++;
       }
@@ -2324,7 +2343,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
           estimate: issue.estimate,
           url: issue.url,
         }, actorId, { source: 'import', ...(numbering.mode === 'linear_numbers' ? { number: linearIssueNumber(issue, team.key) } : {}) });
-        await this.importDescription(membership.workspaceId, issuesDb.id, id, issue.description, actorId);
+        await this.importDescription(membership.workspaceId, issuesDb.id, id, issue.description, actorId, images);
         issueIds.set(issue.id, id);
         summary.issues++;
         if (run.onProgress && summary.issues % CUTOVER_PROGRESS_EVERY === 0) await run.onProgress({ issues_total: data.issues.nodes.length, issues_written: summary.issues }).catch(() => undefined);
@@ -2420,7 +2439,10 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
         const person = c.user ?? c.externalUser;
         const memberId = person ? authorMatcher.match(person) : null;
         const header = { type: 'paragraph', content: [{ type: 'text', text: `${author} · ${c.createdAt.slice(0, 16).replace('T', ' ')} UTC (from Linear)`, styles: { bold: true } }] };
-        const body = markdownToBlocks(c.body ?? '');
+        // Ticket #1478 (part 2): a comment already imported is not written again, so its images are not fetched again either.
+        const body = c.body && c.body.includes('uploads.linear.app') && !(await this.commentsService.hasExternal(recordId, c.url))
+          ? await images.blocks(c.body, { databaseId: issuesDb.id, recordId, kind: 'comment' })
+          : markdownToBlocks(c.body ?? '');
         const outcome = await this.commentsService.importExternal(recordId, actorId, memberId ? body : [header, ...body], new Date(c.createdAt), c.url, memberId);
         summary.comments.fetched++;
         if (outcome === 'created') summary.comments.created++;
@@ -2463,6 +2485,7 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
         membership, actorId, teamLabel: team.key, issuesDb, projectsDb,
         issueRecordIds: issueIds, mirrored, projectRecordIds: projectIds, leftOutIssues: leftOut,
         attachments: teamAttachments,
+        images,
         documents: documentsForTeam(extras.documents, new Set(projectIds.keys())),
         run: extras,
       });
@@ -2509,7 +2532,13 @@ export class LinearService implements OnModuleInit, OnModuleDestroy {
     }
     // Ticket #1390 — what the status outbox holds right now, so a failing or unmapped write-back shows in the numbers an admin already reads after a sync.
     const outbox = (await statusPushCounts(this.db, membership.workspaceId)).total;
-    const withExtras = { ...summary, attachments: extras.attachments, documents, status_write_back: { pending: outbox.pending, failed: outbox.failed, unmapped: outbox.unmapped } };
+    // Ticket #1478 (part 2) - the Linear-hosted images this run copied into StoryOS, and each one that could not be (why, where).
+    const imageReport = await images.report();
+    await images.audit(imageReport);
+    if (imageReport.not_attempted > 0) {
+      linkWarnings.push(`${imageReport.not_attempted} Linear-hosted image(s) were not tried (${imageReport.stopped_because ?? 'stopped early'}) and still point at Linear: run POST .../integrations/linear/images/copy to copy them`);
+    }
+    const withExtras = { ...summary, images: imageReport, attachments: extras.attachments, documents, status_write_back: { pending: outbox.pending, failed: outbox.failed, unmapped: outbox.unmapped } };
     const warnings = [...linkWarnings, ...extras.finish()];
     return warnings.length > 0 ? { ...withExtras, warnings } : withExtras;
   }

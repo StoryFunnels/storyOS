@@ -7,7 +7,6 @@ import { DocumentsService } from '../documents/documents.service';
 import { EDITOR_IMAGE_MAX_BYTES, FilesService } from '../files/files.service';
 import { sniffImageMime } from '../files/image-sniff';
 import { recordLinearImageCopyEvent } from '../activity/structural-events';
-import { LinearService } from './linear.service';
 import { findLinearUploadUrls, linearUploadKey, redactLinearUrl, rewriteLinearUploadUrls } from './linear-image-urls';
 import { fetchLinearUpload, type LinearUploadFetchOptions } from './linear-upload-fetch';
 
@@ -17,7 +16,7 @@ import { fetchLinearUpload, type LinearUploadFetchOptions } from './linear-uploa
  * WHY. Linear keeps an uploaded image private: without a Linear sign-in the address answers 401, and when a team leaves Linear the
  * images go with it. The importer keeps the address as text (markdown-to-blocks.ts), so a team that has cut over reads descriptions and
  * comments whose pictures only Linear can serve. This is the REPAIR for a team that has already cut over, while its Linear key still
- * works. (Copying inside the import itself is the second part of the ticket; `copyImages` below is the step it reuses.)
+ * works. (Copying inside the import itself is the second part of the ticket, linear-import-images.ts; `copyImages` below is the step it reuses.)
  *
  * WHAT IT TOUCHES. Descriptions (a record's document - an issue's description, a project document is one too) and comments of the
  * whole workspace, found by the address itself rather than by "which records came from Linear": the set is defined by the thing we are
@@ -150,7 +149,6 @@ export class LinearImageCopyService {
 
   constructor(
     @Inject(DB) private readonly db: Db,
-    private readonly linear: LinearService,
     private readonly files: FilesService,
     private readonly documents: DocumentsService,
   ) {}
@@ -185,12 +183,16 @@ export class LinearImageCopyService {
 
   // ───────────────────────────────── the run ─────────────────────────────────
 
-  async run(workspaceId: string, actorId: string, options: ImageCopyOptions): Promise<ImageCopyReport> {
+  /**
+   * `readKey` is how the caller reads the stored Linear key (`LinearService.apiKeyFor`). It is passed in rather than injected because the
+   * IMPORT (LinearService) reuses `copyImages` below, and a service cannot hold the one that holds it.
+   */
+  async run(workspaceId: string, actorId: string, options: ImageCopyOptions, readKey: () => Promise<string>): Promise<ImageCopyReport> {
     const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(options.limit ?? DEFAULT_LIMIT)));
     const offset = Math.max(0, Math.floor(options.offset ?? 0));
     let apiKey: string | null = null;
     try {
-      apiKey = await this.linear.apiKeyFor(workspaceId);
+      apiKey = await readKey();
     } catch (error) {
       if (!options.dryRun) throw error; // a real run needs the key: "Configure a Linear API key first"
     }

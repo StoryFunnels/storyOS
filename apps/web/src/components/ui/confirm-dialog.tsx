@@ -81,7 +81,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               }
             }}
           >
-            {opts.message && <p className="mb-5 text-reading text-muted">{opts.message}</p>}
+            {opts.message && (
+              // A blank line in the message is a paragraph break (ticket #1478): one <p> would run the paragraphs together.
+              <div className="mb-5 flex flex-col gap-2 text-reading text-muted">
+                {opts.message.split('\n\n').map((para) => (
+                  <p key={para}>{para}</p>
+                ))}
+              </div>
+            )}
             {opts.requireTyped && (
               <div className="mb-5">
                 <div className="mb-2">
