@@ -390,12 +390,12 @@ describe('#750 — access scoping: a record-scoped guest sees only their own rec
     expect(res.statusCode, res.body).toBe(200);
     // #474 — a grouped count is still a count: it must not leak the second
     // record into the total just because it shares the granted one's group.
-    expect(res.json().groups).toEqual([{ key: optId, value: 1 }]);
+    expect(res.json().groups).toEqual([{ key: optId, label: 'Only Kind', value: 1 }]); // ticket #1484: the label rides next to the key
 
     const adminRes = await as(admin.token, 'POST', `/workspaces/${wsId}/databases/${database.id}/records/aggregate/grouped`, {
       op: 'count',
       group_by: field.apiName,
     });
-    expect(adminRes.json().groups).toEqual([{ key: optId, value: 2 }]);
+    expect(adminRes.json().groups).toEqual([{ key: optId, label: 'Only Kind', value: 2 }]);
   });
 });
