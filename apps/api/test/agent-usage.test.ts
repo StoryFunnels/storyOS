@@ -6,7 +6,9 @@ import { call, grant, joinAs, setRestricted } from './helpers/members';
 import type { Person } from './helpers/members';
 import { connectTestDb } from './helpers/db';
 import { AgentUsageService } from '../src/runners/agent-usage.service';
-import { USAGE_PERIODS, usagePeriod, weekStart, weeksOf } from '../src/runners/agent-usage';
+import { AccessService } from '../src/access/access.service';
+import { DB } from '../src/db/db.module';
+import { USAGE_PERIODS, trendWindow, usagePeriod, weekStart, weeksOf } from '../src/runners/agent-usage';
 import { addCost } from '../src/runners/run-record';
 import type { Membership } from '../src/workspaces/workspace-access.guard';
 
@@ -311,6 +313,166 @@ describe('the periods and the weeks, as pure rules', () => {
     expect(usagePeriod('last_12_weeks', new Date('2026-06-22T00:00:00.000Z')).endsAt.toISOString()).toBe('2026-06-29T00:00:00.000Z');
   });
 });
+
+describe('ticket #1522: weeks per agent, models per agent, and eight bars that reach back before the month', () => {
+  // Hand-added from the ten Runs in beforeAll (R1..R10), never read back from the code under test.
+  const zero = { runs: 0, tokens_in: null, tokens_out: null, estimated_cost_usd: null, runs_without_cost: 0, runs_without_tokens: 0, runs_unfinished: 0 };
+  const noCost = (runs: number, tin: number | null, tout: number | null, extra: Partial<typeof zero> = {}) => ({ runs, tokens_in: tin, tokens_out: tout, estimated_cost_usd: null, runs_without_cost: runs, runs_without_tokens: tin === null ? runs : 0, runs_unfinished: 0, ...extra });
+  const memberMembership = () => ({ workspaceId: ws, userId: other.id, role: 'member' }) as unknown as Membership;
+  /** The service as a person who may read every agent EXCEPT `hiddenIds`: the real service, with the one access answer swapped. */
+  const seenWithout = (...hiddenIds: string[]) => {
+    const real = app.get(AccessService);
+    const access = {
+      effectiveForDatabase: (...a: Parameters<AccessService['effectiveForDatabase']>) => real.effectiveForDatabase(...a),
+      effectiveForRecords: async (_m: unknown, rows: ReadonlyArray<{ id: string }>) => new Map(rows.map((r) => [r.id, hiddenIds.includes(r.id) ? null : 'creator'])),
+    } as unknown as AccessService;
+    return new AgentUsageService(app.get(DB), access);
+  };
+
+  it('this month: eight whole weeks ending with the current one, the first two starting in April, while the totals stay June only', async () => {
+    const out = await read('this_month');
+    expect(out.totals.runs).toBe(5); // unchanged: June only
+    expect(out.trend_weeks.map((w) => w.week_start)).toEqual(['2026-04-27', '2026-05-04', '2026-05-11', '2026-05-18', '2026-05-25', '2026-06-01', '2026-06-08', '2026-06-15']);
+    const by = Object.fromEntries(out.trend_weeks.map((w) => [w.week_start, w]));
+    // 27 April: R7 (Thu 30 April, alpha, cost 0.3, tokens 5+5) and R6 (Fri 1 May, beta, nothing reported). Both are OUTSIDE June, and in the bar.
+    expect(by['2026-04-27']).toMatchObject({ runs: 2, tokens_in: 5, tokens_out: 5, estimated_cost_usd: 0.3, runs_without_cost: 1, runs_without_tokens: 1, runs_unfinished: 0 });
+    // 25 May: R5 (beta, tokens 20+10, no cost): the cost is null, never 0.
+    expect(by['2026-05-25']).toMatchObject({ runs: 1, tokens_in: 20, tokens_out: 10, estimated_cost_usd: null, runs_without_cost: 1 });
+    expect(by['2026-06-01']).toMatchObject({ runs: 1, tokens_in: 10, tokens_out: 5, estimated_cost_usd: 0.0123 }); // R4
+    expect(by['2026-06-08']).toMatchObject({ runs: 1, tokens_in: 1000, tokens_out: 500, estimated_cost_usd: 1.5 }); // R3
+    expect(by['2026-06-15']).toMatchObject({ runs: 3, tokens_in: 300, tokens_out: 150, estimated_cost_usd: 0.3, runs_without_cost: 1, runs_without_tokens: 1, runs_unfinished: 1 }); // R1 R2 R10
+    for (const w of ['2026-05-04', '2026-05-11', '2026-05-18']) expect(by[w], 'an empty week is listed, null and not 0').toMatchObject({ week_start: w, ...zero, by_agent: [] });
+  });
+
+  it('weekly usage per agent: who ran in each week, most estimated cost first, a missing cost null', async () => {
+    const by = Object.fromEntries((await read('this_month')).trend_weeks.map((w) => [w.week_start, w]));
+    expect(by['2026-04-27']!.by_agent.map((a) => [a.agent.id, a.runs, a.estimated_cost_usd])).toEqual([[alpha, 1, 0.3], [beta, 1, null]]); // R7 / R6
+    expect(by['2026-04-27']!.by_agent[1]).toMatchObject({ agent: { name: 'Usage Beta', deleted: false }, ...noCost(1, null, null) });
+    expect(by['2026-05-25']!.by_agent).toHaveLength(1); // R5 alone
+    expect(by['2026-05-25']!.by_agent[0]).toMatchObject({ agent: { id: beta }, ...noCost(1, 20, 10) });
+    expect(by['2026-06-15']!.by_agent.map((a) => a.agent.id)).toEqual([alpha, gamma]); // R1 R2 | R10
+    expect(by['2026-06-15']!.by_agent[0]).toMatchObject({ runs: 2, tokens_in: 300, tokens_out: 150, estimated_cost_usd: 0.3, runs_without_cost: 0 });
+    expect(by['2026-06-15']!.by_agent[1]).toMatchObject({ runs: 1, tokens_in: null, estimated_cost_usd: null, runs_without_cost: 1, runs_unfinished: 1 }); // R10, in progress
+    for (const w of Object.values(by)) {
+      expect(w.by_agent.reduce((n, a) => n + a.runs, 0), `${w.week_start}: the agents add up to the week`).toBe(w.runs);
+    }
+  });
+
+  it('models per agent: each agent carries its own models for the period, as the Runner named them, most cost first, no-model runs in a group of their own', async () => {
+    const out = await read('last_12_weeks');
+    const mine = (id: string) => out.by_agent.find((a) => a.agent.id === id)!.by_model;
+    // Alpha: sonnet R1 R2 R7 R8 (4 runs, in 312, out 162, 7.6), opus R3 (1 run, 1000/500, 1.5).
+    expect(mine(alpha).map((m) => m.model)).toEqual(['claude-sonnet-5-6', 'claude-opus-5-6']);
+    expect(mine(alpha)[0]).toMatchObject({ runs: 4, tokens_in: 312, tokens_out: 162, estimated_cost_usd: 7.6, runs_without_cost: 0 });
+    expect(mine(alpha)[1]).toMatchObject({ runs: 1, tokens_in: 1000, tokens_out: 500, estimated_cost_usd: 1.5 });
+    // Beta: haiku R4 (cost 0.0123), then R5 + R6 that named no model (in 20, out 10, no cost at all).
+    expect(mine(beta)).toEqual([
+      { model: 'claude-haiku-4-5-20251001', runs: 1, tokens_in: 10, tokens_out: 5, estimated_cost_usd: 0.0123, runs_without_cost: 0, runs_without_tokens: 0, runs_unfinished: 0 },
+      { model: null, ...noCost(2, 20, 10, { runs_without_tokens: 1 }) },
+    ]);
+    // Gamma: R10 in progress, no model.
+    expect(mine(gamma)).toEqual([{ model: null, ...noCost(1, null, null, { runs_unfinished: 1 }) }]);
+    for (const a of out.by_agent) expect(a.by_model.reduce((n, m) => n + m.runs, 0), `${a.agent.name}: its models add up to its runs`).toBe(a.runs);
+    // "Used by" for a model is the agents whose by_model has it: sonnet is Alpha only; the unnamed model is Beta and Gamma.
+    const usedBy = (model: string | null) => out.by_agent.filter((a) => a.by_model.some((m) => m.model === model)).map((a) => a.agent.name);
+    expect(usedBy('claude-sonnet-5-6')).toEqual(['Usage Alpha']);
+    expect(usedBy(null)).toEqual(['Usage Beta', 'Usage Gamma']);
+  });
+
+  it('last month: the bars end with the week the month ends in and never count a run after it (R4 on 1 June is not in any bar)', async () => {
+    const out = await read('last_month');
+    expect(out.trend_weeks.map((w) => w.week_start)).toEqual(['2026-04-06', '2026-04-13', '2026-04-20', '2026-04-27', '2026-05-04', '2026-05-11', '2026-05-18', '2026-05-25']);
+    expect(out.trend_weeks.reduce((n, w) => n + w.runs, 0)).toBe(3); // R7, R6, R5 (R4 is 1 June 00:00 exactly: out)
+    expect(out.totals.runs).toBe(2); // unchanged: May only
+    const w = trendWindow(usagePeriod('last_month', NOW), NOW);
+    expect(w.endsAt.toISOString()).toBe('2026-06-01T00:00:00.000Z');
+  });
+
+  it('last 12 weeks: the bars are the last eight of the twelve', async () => {
+    const out = await read('last_12_weeks');
+    expect(out.trend_weeks.map((w) => w.week_start)).toEqual(out.by_week.slice(4).map((w) => w.week_start));
+    expect(out.trend_weeks.map((w) => w.runs)).toEqual(out.by_week.slice(4).map((w) => w.runs));
+  });
+
+  it('one agent: the bars and the models are that agent\'s, and a member and an admin read the same numbers', async () => {
+    const out = await read('this_month', beta);
+    expect(out.trend_weeks.reduce((n, w) => n + w.runs, 0)).toBe(3); // R6 R5 R4
+    expect(out.trend_weeks.every((w) => w.by_agent.every((a) => a.agent.id === beta))).toBe(true);
+    const asMember = await app.get(AgentUsageService).usage(memberMembership(), { period: 'this_month' }, NOW);
+    expect(asMember).toEqual(await read('this_month'));
+    expect(asMember!.visibility).toBe('full');
+  });
+
+  it('with nothing hidden the read is the full one: visibility full, and the same numbers as the real service', async () => {
+    const out = await seenWithout().usage(memberMembership(), { period: 'last_12_weeks' }, NOW);
+    expect(out).toEqual(await read('last_12_weeks'));
+    expect(out!.visibility).toBe('full');
+  });
+
+  describe('a member who cannot read one agent (Beta) cannot find it in ANY number', () => {
+    const periods = ['this_month', 'last_month', 'last_12_weeks'] as const;
+    const hiddenRead = async (period: (typeof periods)[number]) => (await seenWithout(beta).usage(memberMembership(), { period }, NOW))!;
+
+    it('the answer never names Beta or its id, says visibility limited, and its runs are in no total, week, model, agent row or bar', async () => {
+      for (const period of periods) {
+        const out = await hiddenRead(period);
+        const json = JSON.stringify(out);
+        expect(json, period).not.toContain(beta);
+        expect(json, period).not.toContain('Usage Beta');
+        expect(out.visibility).toBe('limited');
+      }
+      const out = await hiddenRead('last_12_weeks');
+      // Without Beta (R4 R5 R6): runs 9 - 3 = 6; in 1342 - 30 = 1312; out 677 - 15 = 662; cost 9.1123 - 0.0123 = 9.1; missing cost: only R10; missing tokens: only R10.
+      expect(out.totals).toEqual({ runs: 6, tokens_in: 1312, tokens_out: 662, estimated_cost_usd: 9.1, runs_without_cost: 1, runs_without_tokens: 1, runs_unfinished: 1 });
+      expect(out.by_agent.map((a) => a.agent.id)).toEqual([alpha, gamma]);
+      expect(out.by_model.map((m) => m.model)).toEqual(['claude-sonnet-5-6', 'claude-opus-5-6', null]); // no haiku: that was Beta's R4
+      expect(out.by_model[2]).toMatchObject({ runs: 1 }); // only R10: R5 and R6 were Beta's
+    });
+
+    it('no two numbers differ by Beta: every sum inside the answer closes, week by week, so subtracting one from another finds nothing', async () => {
+      for (const period of periods) {
+        const out = await hiddenRead(period);
+        const sum = (rows: Array<{ runs: number; tokens_in: number | null }>) => ({ runs: rows.reduce((n, r) => n + r.runs, 0), tin: rows.reduce((n, r) => n + (r.tokens_in ?? 0), 0) });
+        const want = { runs: out.totals.runs, tin: out.totals.tokens_in ?? 0 };
+        expect(sum(out.by_agent), `${period} by_agent`).toEqual(want);
+        expect(sum(out.by_model), `${period} by_model`).toEqual(want);
+        expect(sum(out.by_week), `${period} by_week`).toEqual(want);
+        for (const a of out.by_agent) expect(a.by_model.reduce((n, m) => n + m.runs, 0)).toBe(a.runs);
+        for (const w of out.trend_weeks) {
+          expect(w.by_agent.reduce((n, a) => n + a.runs, 0), `${period} ${w.week_start}`).toBe(w.runs);
+          // A week the period holds whole is the same number in by_week and in the bar: the bar is not a second, fuller count.
+          const inPeriod = out.by_week.find((b) => b.week_start === w.week_start);
+          if (inPeriod && w.week_start >= out.period.from.slice(0, 10) && period !== 'last_month') expect(inPeriod.runs, `${period} ${w.week_start}`).toBe(w.runs);
+        }
+      }
+      // The week of 1 June is Beta's R4 alone: with Beta hidden it is EMPTY in the bar and in by_week, the same, not 1 in one and 0 in the other.
+      const june = await hiddenRead('this_month');
+      expect(june.trend_weeks.find((w) => w.week_start === '2026-06-01')).toMatchObject({ runs: 0, estimated_cost_usd: null, by_agent: [] });
+      expect(june.by_week.find((w) => w.week_start === '2026-06-01')).toMatchObject({ runs: 0, estimated_cost_usd: null });
+      expect(june.totals.runs).toBe(4); // 5 minus R4
+      // Beta's R5 (week of 25 May) and R6 (week of 27 April, with R7 of Alpha) are gone from the bars too.
+      expect(june.trend_weeks.find((w) => w.week_start === '2026-05-25')).toMatchObject({ runs: 0 });
+      expect(june.trend_weeks.find((w) => w.week_start === '2026-04-27')).toMatchObject({ runs: 1, estimated_cost_usd: 0.3, runs_without_cost: 0 });
+    });
+
+    it('asking for the hidden agent is the 404 a missing agent gets, and a run with no agent is nobody\'s to hide', async () => {
+      expect(await seenWithout(beta).usage(memberMembership(), { period: 'this_month', agentId: beta }, NOW)).toBeNull();
+      expect(await seenWithout(beta).usage(memberMembership(), { period: 'this_month', agentId: alpha }, NOW)).not.toBeNull();
+    });
+  });
+
+  it('over HTTP: the new fields are there for an admin and a member, and the old ones are untouched', async () => {
+    for (const who of [admin, other]) {
+      const res = await usage(who, '?period=this_month');
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json();
+      expect(body.trend_weeks).toHaveLength(8);
+      expect(body.visibility).toBe('full');
+      expect(Object.keys(body)).toEqual(expect.arrayContaining(['period', 'totals', 'by_agent', 'by_model', 'by_week', 'cost_note']));
+    }
+  });
+});
+
 
 describe('AC4: a person sees only runs they may already see', () => {
   it('an admin and a member (an open Runs database) see it; the agent filter narrows it to one agent', async () => {
