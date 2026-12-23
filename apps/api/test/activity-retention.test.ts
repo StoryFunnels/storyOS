@@ -564,7 +564,7 @@ describe('the purge may not start before 2026-12-27 (ticket #1385)', () => {
     const rec = await mk('gate');
     const old = await seed(rec, 'comment.created', at('2026-09-01T00:00:00Z'));
     const heldRun = await service.purge({ now: before, pauseMs: 0, retentionDays: 90 });
-    expect(heldRun).toEqual({ deleted: 0, batches: 0, capped: false, disabled: false, held: true });
+    expect(heldRun).toEqual({ deleted: 0, batches: 0, capped: false, disabled: false, held: true, heldFor: 'date' });
     expect((await present([old])).size, 'still there: the row is 117 days old at a 90-day window, so only the gate kept it').toBe(1);
     const open = await service.purge({ now: on, pauseMs: 0, retentionDays: 90 });
     expect(open).toMatchObject({ held: false });
