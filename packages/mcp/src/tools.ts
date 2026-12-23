@@ -2330,7 +2330,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       // ticket #1481: the mention format is all a model reads at call time, so it is in the listed text (the description budget is tight:
       // the full rules - guests, personal spaces, what a warning means - are in docs/concepts/mentions-and-notifications).
       description:
-        'Post a comment on a record (uuid or public number). Mention a person as [@Ada Lovelace](user:<id>), id from list_members. A typed @Full Name of one member converts; other typed @Names return in `warnings`.',
+        'Comment on a record. Mention a person as [@Ada Lovelace](user:<id>), id from list_members; a typed @Full Name may convert, else `warnings`.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
@@ -2852,7 +2852,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Update comment',
       description:
-        'Replace the text of a comment you authored (id from list_comments), in place. Mention as in add_comment: [@Ada Lovelace](user:<id>); typed @Names that stay plain text return in `warnings`.',
+        'Edit your own comment (id from list_comments). Mentions as in add_comment: [@Ada Lovelace](user:<id>); unresolved @Names go in `warnings`.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
