@@ -124,6 +124,22 @@ repository only the second workspace watches is imported there, and the first wo
 "Not tracked, but sending events" as before. A workspace that has disconnected, or moved to another
 installation, receives nothing.
 
+## Sync status
+
+The connection card says **Working** only when the sync is. That means every repository you track has synced
+cleanly at least once, its latest run was clean, and a sync finished in the last 45 minutes. Otherwise it says
+why in words, for example that no repositories are selected, or that some have not synced yet and **Sync now**
+will run it.
+
+Under **Sync status**: **Last event received** (the last webhook GitHub sent for a repository you track, or "None
+received yet") and **Last sync** (when a sync last finished, whether or not it went well), the number of pull
+requests written, and one row per tracked repository with its own state: **Synced**, **Partly synced**,
+**Failed**, **Skipped** or **Never synced**, when, how many PRs were written and how many failed, and the
+reason when it was not clean (for example that only part of the repository was read). Repositories that are
+not fine are listed first. A pull request that fails does not stop the rest, and a refused issues call (an App
+without Issues access, or issues turned off) no longer stops that repository's pull requests. The status is
+also in `GET /api/v1/workspaces/{ws}/integrations/github`, as `sync`.
+
 ## "Not tracked, but sending events"
 
 If this box appears, GitHub is sending StoryOS events for repositories you haven't selected, and

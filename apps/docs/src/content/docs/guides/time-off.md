@@ -55,6 +55,19 @@ existed can go in too.
 You only ever write your **own** days. Your teammates' days are on the same calendar, and listed under
 yours as "Name · Vacation".
 
+### The team timeline
+
+Above the calendar, a **Month | Team** switch changes the view. **Team** shows one row per person and one
+column per day, a month at a time: use **Previous month** and **Next month**. It opens at the first of the
+month and centres on today only in the month that holds it. The choice is kept in the address (`?view=team`), so
+a reload or a shared link opens the same view.
+
+Each bar is one stretch of time off, and hovering it gives the person, the kind of leave and the dates.
+A **hatched** bar is waiting for approval, a **half** bar is a half day, and a swap shows as **Day off** or
+**Day worked**. Public holidays are marked on their days. The timeline is read only: marking days, **Undo**
+and your balance stay in the month view. A **Left** column of days left appears only when you may see
+everyone's balance (an admin); for a member the column is not there at all.
+
 ### What your teammates see
 
 Everyone on the calendar sees **who is away, when and what kind of leave it is** (vacation, sick, unpaid, a named
@@ -131,6 +144,14 @@ approve anyone's time off, and **nobody approves their own**.
    has left the workspace, the request stays pending and the admins are asked.
 
 ![The Requests page: Priya's pending vacation with her days left before the request and her note, with Decline and Approve buttons](/images/time-off-requests.png)
+
+**Decided.** On **Time off → Requests** an approver also has a **Decided** tab next to **Waiting**: the
+requests they approved or declined, newest first, each with who asked, the days, the decision, who made it and
+when, and both notes. An admin sees everyone's decisions. It shows decisions from the last 12 months, says
+which dates it covers, and **Show more** loads older ones. Time off that was approved automatically, because
+approvals were switched off, says so. A person's own **Approved** requests are listed under **My requests**
+the same way. The history is read from the audit log, so it keeps a decision even after the booking is changed
+or removed (it then says "Days since removed").
 
 You can add a short note (up to 500 characters) when you ask. The approver sees it on the request; teammates do
 not.
@@ -314,12 +335,14 @@ those records' history. Their name is blanked in the audit-log lines about their
   all on `PATCH /api/v1/workspaces/{ws}` (admin). A person's approver is `approver_id` in their terms.
   `GET .../time-off/requests` returns `{ mine, waiting_for_me }`; `POST .../time-off/requests/{booking}/approve`
   and `.../decline` take `{ note? }` (your own request answers 403 `time_off_own_request`).
+  `GET .../time-off/requests/decided` lists past decisions, newest first, with the same filters, paginated by a cursor.
 - **Who sees what (REST)**: on `GET .../time-off`, balances (`carried_over`, `days_left`, `used`, `booked`,
   `requested`) are present only on your own entry, and on every entry for an admin. A teammate's bookings carry
   their real `kind`, as the person's own do.
 - **MCP**: setting terms and naming leave types has no MCP tool yet. The `time_off` tool lists who is away (by default the next four weeks, with everyone's days
   left where you may see them), and marks, changes or removes your own days. `time_off_requests` lists your
-  requests and those waiting for you, and approves or declines (approver or admin). An admin turns Time off on or off with
+  requests and those waiting for you, reads past decisions with `action: decided` (`view` `mine`, or `approver` for the ones
+  you made; `status`, `from`, `to`, `limit`, `cursor`), and approves or declines (approver or admin). An admin turns Time off on or off with
   `update_workspace` and `time_off: true` or `false`. See [MCP tools](/mcp/tools/).
 - The Time off database answers the ordinary database and record routes and MCP read tools
   (`list_databases`, `query_records`) like any database, and refuses every write.

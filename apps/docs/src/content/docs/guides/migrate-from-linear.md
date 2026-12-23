@@ -304,7 +304,7 @@ importing account, and the comment opens with a header naming the Linear author,
 comment. They are marked as not written by a person, and importing them sends no notifications.
 If the author joins the workspace later, the next run **re-authors** the comment already imported as them: it
 never imports it a second time. Reactions, file
-attachments (images stay as links), @mentions as StoryOS mentions, reply threading and later edits in
+attachments (images in the text are copied, see [Copying Linear-hosted images](#copying-linear-hosted-images-into-storyos)), @mentions as StoryOS mentions, reply threading and later edits in
 Linear are not carried: comments are flat, in time order, and a comment already imported is not
 updated.
 
@@ -411,10 +411,21 @@ already linked in an import is not moved.
 
 ### Copying Linear-hosted images and files into StoryOS
 
-Images and files in imported descriptions and comments (screen recordings, PDFs, documents) are still
-Linear addresses (`uploads.linear.app`). They load only while you are signed in to Linear, so they are
-lost once the team leaves Linear. An admin can copy them into StoryOS while the stored Linear key still
-works. **There is no button for this yet; it is an API call** (admin only, and a connected AI cannot run it):
+**An import copies the images itself.** When an import writes a description, a comment or a project
+document, the images in it that Linear hosts (`uploads.linear.app`) are copied into StoryOS first, and the
+text points at the copy, so they keep loading after the team leaves Linear. Text that is already imported is
+never rewritten, so a later run fetches nothing for it. An image that cannot be copied does not stop the
+import: its Linear link stays, and the run's report lists it with the reason and the place it sits in. At most
+300 images are fetched in one run; the rest are reported as not attempted and stay as links until the repair
+below copies them.
+
+**For text imported before that, or images left as links,** an admin can copy them into StoryOS while the
+stored Linear key still works. The repair also covers other files attached in descriptions and comments (screen
+recordings, PDFs, documents), which load only while you are signed in to Linear. The **cut-over** screen reminds you: before you press **Hand to StoryOS**,
+a team that still has descriptions or comments with Linear-hosted images says, for example, that they "still hold
+images that live in Linear" and stop loading if the Linear workspace is closed. Only admins see that line,
+and it counts descriptions and comments, not images, so it can stay above zero for an image that can never be
+copied. **There is no button for the repair yet; it is an API call** (admin only, and a connected AI cannot run it). Run the dry run first, then the copy with a small `limit`:
 
 - `POST /workspaces/{ws}/integrations/linear/images/dry-run` reports how many there are, where, and how
   many already have a copy. It downloads and writes nothing. With the Linear key stored, it also asks Linear's
