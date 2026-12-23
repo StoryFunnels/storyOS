@@ -17,6 +17,9 @@ export const RUNNER_RUN_FIELD_NAMES = [
   'summary',
   'session_id',
   'limit_resumes_at',
+  // ticket #1498: who stopped the run and when (a person pressed Stop); empty on every run nobody stopped.
+  'stopped_by',
+  'stopped_at',
 ] as const;
 
 export type RunnerExit = WakeCompleteInput['exit'];

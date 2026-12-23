@@ -483,6 +483,8 @@ const RUNTIME_OWNED_RUN_FIELDS = [
   'summary',
   'session_id',
   'limit_resumes_at',
+  'stopped_by',
+  'stopped_at',
 ];
 
 function describeFields(db: DatabaseDetail) {
@@ -875,6 +877,8 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   list_agent_wakes: 'read',
   get_run_steps: 'read',
   get_agent_wake_summary: 'read',
+  // ticket #1498 — a person's act on their own rights: stopping a run cancels work that is under way. `write` scope, never run credentials (the API refuses them).
+  stop_agent_run: 'write',
   // #1138 — read-only on purpose: an agent's budget is set by the person who manages it (the API refuses an agent writing its own), so the tool only reads it.
   get_agent_budget: 'read',
   // #231 — read-only on purpose: the rules that refuse an agent's writes are not the agent's to change (see coverage.ts).
@@ -7444,6 +7448,24 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
   );
 
   reg(
+    'stop_agent_run',
+    {
+      title: 'Stop an agent run',
+      short: 'Stop an unfinished agent run.',
+      description:
+        "Stop an agent run that has not finished. `run` = the Run's id or number (run_id in list_agent_wakes). Allowed: whoever can edit the record the run is on, the agent's manager, admins (a run on no record: manager and admins); never a guest. A run you may not see answers not-found, like an unknown id. Not started: CANCELLED, nothing ran (action canceled). A Runner working: action stopping, told within ~30 s, what it changed stays. Returns changed (false + state done|failed|canceled = already over, safe to repeat), stopped_by, stopped_at and already_changed: what the run changed, only what you may open (visibility 'limited' = more you may not read; never a count).",
+      inputSchema: { workspace: z.string(), run: z.string().describe("The Run record's id or public number.") },
+    },
+    handle<{ workspace: string; run: string }>(async ({ workspace, run }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const res = await unwrap<unknown>(
+        client.POST('/api/v1/workspaces/{ws}/agent-runs/{run}/stop', { params: { path: { ws: ws.id, run } } } as never),
+      );
+      return text(res);
+    }),
+  );
+
+  reg(
     'list_ai_connections',
     {
       title: 'List my connected AI clients',
@@ -8797,10 +8819,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List the agent wake queue',
       short:
-        "The queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason), how many events merged into it (coalesced_count) and ONE server-derived run_state (needs_approval, running, done, failed, canceled, waiting_for_runner|limit|hours|reserve|budget|turn, runner_offline). Filter with agent and record. Lists only wakes you can read. Waking, claiming and finishing a wake are not tools. [Full notes: get_started section \"TOOL NOTES list_agent_wakes\"]",
+        "The agent wake queue (agents on your own AI via a Runner): which agent was woken about which record, why, and ONE server-derived run_state; rows also say can_stop and stopped_by / stopped_at. Filter with agent and record. Lists only wakes you can read. [Full notes: get_started section \"TOOL NOTES list_agent_wakes\"]",
       description:
         "The queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason: state_change, assigned, mention, automation, manual, approval_decided), how many events merged into it (coalesced_count: five comments in a minute are ONE wake), and ONE derived run_state you should read and never recompute: needs_approval, running, done, failed, canceled, waiting_for_runner (no Runner assigned, or it is not turned on), runner_offline (since when), waiting_for_limit (until when, and which tool), waiting_for_hours (until the Runner's working hours open), waiting_for_reserve (the person's reserve, where the tool reports it), waiting_for_budget (the agent used its monthly token budget or run cap, `until` is when the UTC month resets and `budget_metric` says tokens or runs; raising the budget resumes it sooner), waiting_for_turn (one job at a time). " +
-        "A wake a trigger's condition refused (e.g. the record is marked Do Not Contact) is listed too, as status canceled with `skipped` {code: condition_not_met or condition_invalid, message}: the record reached the state and the agent was NOT woken. Newest first. Filter with agent (the Agents-database record's uuid) and record (a record uuid, or its number together with `database`). Only wakes whose record and agent YOU can read are listed; a hidden one is neither shown nor counted. The answer carries `visibility`: 'full' means this is everything the queue holds; 'limited' means at least one wake (or the whole Agents database) is not yours to read, so an EMPTY or short list does not mean nothing woke the agent: say you cannot see all of it, never \"nothing has woken it\". It is a yes/no, never a count of what you cannot see. Use it to answer \"is the agent working on this?\" after setting an agent in a record's agent field or @-mentioning it. Waking, claiming and finishing a wake are not tools: they happen when something changes in the workspace, or are done by a Runner.",
+        "Each row also carries can_stop (true while the run is open and YOU may stop it: stop_agent_run) and stopped_by {id, name} / stopped_at (who stopped the run and when; both null if nobody did; a departed person's name reads (deactivated)). A wake a trigger's condition refused (e.g. the record is marked Do Not Contact) is listed too, as status canceled with `skipped` {code: condition_not_met or condition_invalid, message}: the record reached the state and the agent was NOT woken. Newest first. Filter with agent (the Agents-database record's uuid) and record (a record uuid, or its number together with `database`). Only wakes whose record and agent YOU can read are listed; a hidden one is neither shown nor counted. The answer carries `visibility`: 'full' means this is everything the queue holds; 'limited' means at least one wake (or the whole Agents database) is not yours to read, so an EMPTY or short list does not mean nothing woke the agent: say you cannot see all of it, never \"nothing has woken it\". It is a yes/no, never a count of what you cannot see. Use it to answer \"is the agent working on this?\" after setting an agent in a record's agent field or @-mentioning it. Waking, claiming and finishing a wake are not tools: they happen when something changes in the workspace, or are done by a Runner.",
       inputSchema: {
         workspace: z.string(),
         agent: z.string().optional().describe("The agent record's uuid (from the Agents database)."),

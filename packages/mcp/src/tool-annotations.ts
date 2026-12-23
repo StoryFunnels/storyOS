@@ -251,6 +251,7 @@ export const ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   run_agent: overwrite({ open: true }), // an agent works with its own tools and may act outward (outward steps are gated for a person)
   delegate_to_agent: overwrite({ open: true }),
   rerun_run: overwrite({ open: true }), // repeats comments, emails, HTTP calls
+  stop_agent_run: overwrite({ same: true }), // cancels work under way; a second call changes nothing more (changed: false)
   rerun_action: overwrite({ open: true }),
 
   // --- automations ---

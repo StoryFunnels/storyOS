@@ -217,6 +217,7 @@ export const MCP_TOOL_NAMES: readonly string[] = [
   'setup_agents',
   'share_view',
   'share_with_team',
+  'stop_agent_run',
   'sync_source',
   'take_over_automation',
   'test_automation',

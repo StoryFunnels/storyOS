@@ -85,6 +85,10 @@ Two optional additions, for refusals a client must act on rather than only displ
 
 Both are additive: an error without them is exactly the envelope above.
 
+## An action with nothing left to do answers 200, not an error
+
+An action that moves a thing out of a state (stop a run, cancel, revoke) and finds it already out of that state answers **`200` with `changed: false`** and the state it is in, plus a `message` that says so. It is not a `409`/`422`: the caller asked for an end state and it holds, and a client that retries after a timeout, or two people who press the same button, must both get a clean answer. When it did act it answers the same shape with `changed: true`. The first user is stopping an agent run (`POST /agent-runs/{run}/stop`, ticket #1498): `changed`, `action` (`canceled` | `stopping` | null), `state`, `stopped_by`, `stopped_at`, and what the run had already changed, limited to what the caller may open. A caller who may not SEE the thing is told `404`, with the body an unknown id gets; one who can see it but may not do it is told `403`.
+
 ## Record payloads
 
 Values keyed by stable **`api_name`** in API responses/requests (field UUIDs internally). Relation fields return `{id, title}` chips. System fields read-only.

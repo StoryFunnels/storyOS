@@ -297,6 +297,7 @@ const SENTENCES: Record<string, [payload: unknown, sentence: string]> = {
   'time_off.approvals_switched': [{ object: { kind: 'workspace', id: 'w', name: 'Time off approvals' }, approvals: true, approved_pending: 0 }, 'Turned on Time off approvals'],
   'automation.taken_over': [named('Nightly digest'), 'Took over the automation rule “Nightly digest”'],
   'connection.key_replaced': [{ object: { kind: 'connection', id: 'c', name: 'Stripe (live)' }, sources_reactivated: 7 }, 'Replaced the key on the connection “Stripe (live)” · 7 sources put back to work'],
+  'agent_run.stopped': [{ run: { id: 'r', number: 12 }, was: 'running' }, 'Stopped an agent run “run 12”'],
   'runner.paired': [named('Studio'), 'Paired the Runner “Studio”'],
   'runner.activated': [named('Studio'), 'Activated the Runner “Studio”'],
   'runner.assigned': [named('Studio'), 'Assigned an agent to the Runner “Studio”'],
