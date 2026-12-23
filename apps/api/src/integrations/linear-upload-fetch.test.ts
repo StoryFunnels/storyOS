@@ -115,9 +115,12 @@ describe('what Linear answers', () => {
     expect(ok.ok).toBe(true);
     expect(waits).toEqual([7000, 7000]);
     seen = [];
-    const never = await get(OK, () => respond(429, null, { 'retry-after': '1' }), { maxRateLimitWaits: 2 });
+    // The sleep is injected here too: without it this call really waited 1 s twice, which under a loaded runner could run into the test timeout (a flake on main).
+    const bounded: number[] = [];
+    const never = await get(OK, () => respond(429, null, { 'retry-after': '1' }), { maxRateLimitWaits: 2, sleep: async (ms) => { bounded.push(ms); } });
     expect(never).toMatchObject({ ok: false, reason: 'rate_limited' });
     expect(seen).toHaveLength(3);
+    expect(bounded).toEqual([1000, 1000]);
   });
 
   it('a wait is never longer than the cap', async () => {
