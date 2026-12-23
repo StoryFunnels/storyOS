@@ -7,6 +7,7 @@ import { env } from '../config/env';
 import { EntitlementsService } from '../billing/entitlements.service';
 import { PLANS } from '../billing/plans';
 import type { PlanId } from '../billing/plans';
+import { StatusHistoryBackfillService } from '../status-history/backfill-runner';
 import { MAX_BATCHES_PER_RUN, PURGE_BATCH_SIZE, PURGE_NOT_BEFORE } from './activity-retention.service';
 
 /**
@@ -20,7 +21,10 @@ import { MAX_BATCHES_PER_RUN, PURGE_BATCH_SIZE, PURGE_NOT_BEFORE } from './activ
  * activity events: it has its own finite window (1825) and its own CASE branch. A plan this map does not know has no branch, so its
  * cutoff is NULL, `created_at < NULL` is never true and nothing of that workspace is deleted.
  *
- * WHEN: {@link PURGE_NOT_BEFORE}, the activity purge's own constant (imported, not copied). Every call to `purge()` deletes nothing
+ * WHEN: ONLY AFTER the status-history backfill has FINISHED (ticket #1521: it reads `record_versions` / `record_field_changes` too, so a
+ * deletion first would lose status changes for good), on every installation that purges, on and after 2026-12-27 alike: until
+ * `StatusHistoryBackfillService.isFinished()` is true nothing is deleted (`held: true, heldFor: 'backfill'`, logged with counts only). And not
+ * before {@link PURGE_NOT_BEFORE}, the activity purge's own constant (imported, not copied). Every call to `purge()` deletes nothing
  * while its clock is before it, and says so (`held: true`). DAILY, not hourly.
  *
  * WHERE: a deployment WITHOUT plans (self-hosted, Stripe off) has no window and keeps everything: `purge()` returns `disabled`, and
@@ -66,8 +70,10 @@ export type VersionPurgeOptions = {
   batchSize?: number;
   maxBatches?: number;
   pauseMs?: number;
+  /** TEST SEAM (ticket #1521): answers "has the status-history backfill finished". Defaults to the real service; nothing in `src` passes it. */
+  backfill?: Pick<StatusHistoryBackfillService, 'isFinished' | 'holdReason'>;
 };
-/** `disabled`: there are no plans to apply. `held`: the clock is before {@link PURGE_NOT_BEFORE}. */
+/** `disabled`: there are no plans to apply. `held`: nothing deleted because the clock is before {@link PURGE_NOT_BEFORE} (`heldFor: 'date'`) or the status-history backfill has not finished (`heldFor: 'backfill'`, ticket #1521). */
 export type VersionPurgeResult = {
   deleted: number;
   byTable: Record<HistoryTable, number>;
@@ -75,6 +81,7 @@ export type VersionPurgeResult = {
   capped: boolean;
   disabled: boolean;
   held: boolean;
+  heldFor?: 'date' | 'backfill';
 };
 const none = (): Record<HistoryTable, number> => ({ record_versions: 0, record_field_changes: 0, document_versions: 0 });
 
@@ -88,6 +95,7 @@ export class VersionHistoryRetentionService implements OnModuleInit, OnModuleDes
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly entitlements: EntitlementsService,
+    private readonly statusHistoryBackfill: StatusHistoryBackfillService,
   ) {}
 
   onModuleInit() {
@@ -136,10 +144,16 @@ export class VersionHistoryRetentionService implements OnModuleInit, OnModuleDes
     const notBefore = opts.notBefore ?? PURGE_NOT_BEFORE;
     if (now.getTime() < notBefore.getTime()) {
       this.logger.log(`version history purge held: nothing is deleted before ${notBefore.toISOString()}`);
-      return { deleted: 0, byTable: none(), batches: 0, capped: false, disabled: false, held: true };
+      return { deleted: 0, byTable: none(), batches: 0, capped: false, disabled: false, held: true, heldFor: 'date' };
     }
     const perPlan = opts.perPlan ?? this.entitlements.hostedPlans;
     if (!perPlan) return { deleted: 0, byTable: none(), batches: 0, capped: false, disabled: true, held: false };
+    // Ticket #1521: after the date AND only when there is something to delete, wait for the backfill. A read that fails throws: no answer is not "finished".
+    const backfill = opts.backfill ?? this.statusHistoryBackfill;
+    if (!(await backfill.isFinished())) {
+      this.logger.log(`version history purge held: ${(await backfill.holdReason()) ?? 'the status-history backfill has not finished'}; nothing is deleted until it has`);
+      return { deleted: 0, byTable: none(), batches: 0, capped: false, disabled: false, held: true, heldFor: 'backfill' };
+    }
 
     const cutoffs = this.cutoffs(now);
     const batchSize = Math.max(1, opts.batchSize ?? PURGE_BATCH_SIZE);

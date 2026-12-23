@@ -3954,3 +3954,16 @@ export const agentContracts = pgTable(
     index('agent_contracts_workspace_idx').on(t.workspaceId),
   ],
 );
+
+/**
+ * Ticket #1521: what an INSTALLATION (not a workspace) has to remember between boots. A key and one jsonb, nothing else, on purpose:
+ * the first user is the status-history backfill (`status_history_backfill`: where it stopped, the counts so far, and when it finished),
+ * and a second background job that must run once per installation can add a key instead of a table.
+ *
+ * Not tenant data: no workspace id, no person, never exported. Rows are read and written only by the server itself.
+ */
+export const installationState = pgTable('installation_state', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull().default(sql`'{}'::jsonb`),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

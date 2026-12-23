@@ -34,7 +34,9 @@ describe('one agent mark: a gold-tint circle (item 5)', () => {
   });
   it('the list (26px), the agent page (40px) and the hire card all draw the circle, so they cannot drift apart', () => {
     expect(list).toMatch(/<AgentAvatar[^>]*shape="circle"[^>]*h-\[26px\] w-\[26px\]/);
-    expect(page).toMatch(/<AgentAvatar[^>]*size="lg" shape="circle"/);
+    // Ticket #1519: the page draws the agent's own picture when it has one (`AgentMark`); an agent without one gets the same circle.
+    expect(page).toContain('<AgentMark');
+    expect(read('./agent-mark.tsx')).toMatch(/<AgentAvatar[^>]*shape="circle"/);
     expect(hire).toMatch(/<AgentAvatar[^>]*size="lg" shape="circle"/);
   });
 });

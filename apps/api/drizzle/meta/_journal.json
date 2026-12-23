@@ -1062,8 +1062,15 @@
     {
       "idx": 151,
       "version": "7",
-      "when": 1798028598729,
-      "tag": "0151_agent_contracts",
+      "when": 1798029307393,
+      "tag": "0151_installation_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1798033526974,
+      "tag": "0152_agent_contracts",
       "breakpoints": true
     }
   ]

@@ -204,7 +204,9 @@ are deleted by a daily job once they are older than the window for the workspace
 | Enterprise | Forever |
 
 Nothing is deleted before 27 December 2026, whatever the plan, and on a self-hosted instance even when
-`ACTIVITY_EVENTS_RETENTION_DAYS` is set.
+`ACTIVITY_EVENTS_RETENTION_DAYS` is set. And on no date before the one-time status-history backfill has
+finished: after an upgrade the server fills the permanent status history from older activity by itself, in
+the background, and the purge waits for it.
 
 A self-hosted instance has no plans. It keeps everything unless the operator sets
 `ACTIVITY_EVENTS_RETENTION_DAYS` ([self-hosting configuration](/self-hosting/configuration/)); `0`

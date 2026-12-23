@@ -3,6 +3,7 @@ import { AgentsModule } from '../agents/agents.module';
 import { BillingModule } from '../billing/billing.module';
 import { PacksModule } from '../packs/packs.module';
 import { RecordsModule } from '../records/records.module';
+import { StatusHistoryBackfillModule } from '../status-history/status-history-backfill.module';
 import { AdminController } from './admin.controller';
 import { AdminOverviewService } from './admin-overview.service';
 import { AdminRunsService } from './admin-runs.service';
@@ -38,7 +39,7 @@ import { PlatformAdminService } from './platform-admin.service';
  * notes), so this is one-directional, same as PacksModule/RecordsModule.
  */
 @Module({
-  imports: [AgentsModule, RecordsModule, PacksModule, BillingModule],
+  imports: [AgentsModule, RecordsModule, PacksModule, BillingModule, StatusHistoryBackfillModule],
   controllers: [AdminController],
   providers: [
     PlatformAdminService,
