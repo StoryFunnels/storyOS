@@ -64,6 +64,25 @@ Personal. It is not repeated under the database it reads from, and it never carr
 lock in the sidebar means a space or database is restricted. The Personal page names the database
 each view is a lens on.
 
+## Sending a link to a personal document
+
+A personal document's link opens **only for you**. Anyone else who follows it is told the page doesn't
+exist, on purpose, so the page never reveals that a private document is there.
+
+So the sidebar's **Copy link** on a personal document does not just copy. It opens **Only you can open
+this link** and offers three choices:
+
+- **Move and copy link** moves the document to a shared space you pick, then copies its link. This is
+  visible to the whole workspace; you can copy it back to Personal later, but the two won't stay in sync.
+- **Copy link anyway** copies the link as it is, for yourself.
+- **Cancel**.
+
+If there is no shared space yet, only **Copy link anyway** and **Cancel** are offered. On a document in a
+shared space, **Copy link** copies straight away.
+
+A person who opens a document link they can't see gets the same "This page doesn't exist" page, with one
+extra line: ask the sender to check that it's shared with you.
+
 ## Deleting your own personal view needs only viewer access
 
 Creating a personal view needs only **viewer** access on its database, and deleting your own

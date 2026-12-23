@@ -57,7 +57,47 @@ function styleRuns(input: string): InlineText[] {
   return runs.length > 0 ? runs : [{ type: 'text', text: input, styles: {} }];
 }
 
-export function markdownToBlocks(markdown: string): Block[] {
+export interface MarkdownToBlocksOptions {
+  /**
+   * Ticket #1478 (part 2) - image address -> its copy in StoryOS. An `![alt](address)` whose address is in the map becomes a real image
+   * block pointing at the copy; every other image, and every other address, is left exactly as it was written (a "!" run and a link).
+   */
+  images?: ReadonlyMap<string, string>;
+}
+
+/** `![alt](url)`: the alt may be empty (the link syntax above needs a label, so `![](url)` used to stay plain text). */
+const IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+
+const imageBlock = (url: string, alt: string): Block => ({ type: 'image', props: alt ? { url, caption: alt } : { url } });
+
+/**
+ * One line of markdown as one or more blocks. With no copied image in it this is exactly `[make(text)]`. With one, the image becomes an image
+ * block (BlockNote has no inline image): in a paragraph the text around it stays paragraphs, in order; in a list item the images become the
+ * item's children, so the list is not broken; after a heading they follow it. A line that was only an image leaves no empty wrapper behind.
+ */
+function lineBlocks(text: string, make: (text: string) => Block, images: ReadonlyMap<string, string> | undefined, as: 'flow' | 'item' | 'heading'): Block[] {
+  if (!images || images.size === 0 || !text.includes('![')) return [make(text)];
+  const parts: Array<string | Block> = [];
+  let last = 0;
+  let any = false;
+  for (const m of text.matchAll(IMAGE_RE)) {
+    const copy = images.get(m[2]!);
+    if (!copy || text[m.index - 1] === '[') continue; // an image that is the label of a link stays a link: splitting it would break the link
+    any = true;
+    parts.push(text.slice(last, m.index), imageBlock(copy, m[1]!));
+    last = m.index + m[0].length;
+  }
+  if (!any) return [make(text)];
+  parts.push(text.slice(last));
+  const words = parts.filter((p): p is string => typeof p === 'string').join(' ').replace(/\s+/g, ' ').trim();
+  const pictures = parts.filter((p): p is Block => typeof p !== 'string');
+  if (as === 'flow') return parts.flatMap((p) => (typeof p !== 'string' ? [p] : p.trim() ? [make(p.trim())] : []));
+  if (!words) return pictures;
+  return as === 'item' ? [{ ...make(words), children: pictures }] : [make(words), ...pictures];
+}
+
+export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOptions = {}): Block[] {
+  const images = options.images;
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const blocks: Block[] = [];
   let i = 0;
@@ -96,14 +136,14 @@ export function markdownToBlocks(markdown: string): Block[] {
     // Heading
     const heading = /^(#{1,3})\s+(.*)$/.exec(trimmed);
     if (heading) {
-      blocks.push({ type: 'heading', props: { level: heading[1]!.length }, content: parseInline(heading[2]!) as Inline[] });
+      blocks.push(...lineBlocks(heading[2]!, (t) => ({ type: 'heading', props: { level: heading[1]!.length }, content: parseInline(t) as Inline[] }), images, 'heading'));
       i++;
       continue;
     }
 
     // Blockquote (collapse consecutive > lines into paragraphs)
     if (/^>\s?/.test(trimmed)) {
-      blocks.push({ type: 'paragraph', content: parseInline(trimmed.replace(/^>\s?/, '')) as Inline[] });
+      blocks.push(...lineBlocks(trimmed.replace(/^>\s?/, ''), (t) => ({ type: 'paragraph', content: parseInline(t) as Inline[] }), images, 'flow'));
       i++;
       continue;
     }
@@ -111,11 +151,9 @@ export function markdownToBlocks(markdown: string): Block[] {
     // Checkbox list item
     const check = /^[-*]\s+\[([ xX])\]\s+(.*)$/.exec(trimmed);
     if (check) {
-      blocks.push({
-        type: 'checkListItem',
-        props: { checked: check[1]!.toLowerCase() === 'x' },
-        content: parseInline(check[2]!) as Inline[],
-      });
+      blocks.push(
+        ...lineBlocks(check[2]!, (t) => ({ type: 'checkListItem', props: { checked: check[1]!.toLowerCase() === 'x' }, content: parseInline(t) as Inline[] }), images, 'item'),
+      );
       i++;
       continue;
     }
@@ -123,7 +161,7 @@ export function markdownToBlocks(markdown: string): Block[] {
     // Bullet list item
     const bullet = /^[-*+]\s+(.*)$/.exec(trimmed);
     if (bullet) {
-      blocks.push({ type: 'bulletListItem', content: parseInline(bullet[1]!) as Inline[] });
+      blocks.push(...lineBlocks(bullet[1]!, (t) => ({ type: 'bulletListItem', content: parseInline(t) as Inline[] }), images, 'item'));
       i++;
       continue;
     }
@@ -131,7 +169,7 @@ export function markdownToBlocks(markdown: string): Block[] {
     // Numbered list item
     const numbered = /^\d+[.)]\s+(.*)$/.exec(trimmed);
     if (numbered) {
-      blocks.push({ type: 'numberedListItem', content: parseInline(numbered[1]!) as Inline[] });
+      blocks.push(...lineBlocks(numbered[1]!, (t) => ({ type: 'numberedListItem', content: parseInline(t) as Inline[] }), images, 'item'));
       i++;
       continue;
     }
@@ -155,7 +193,7 @@ export function markdownToBlocks(markdown: string): Block[] {
       para.push(lines[i]!);
       i++;
     }
-    blocks.push({ type: 'paragraph', content: parseInline(para.join(' ').trim()) as Inline[] });
+    blocks.push(...lineBlocks(para.join(' ').trim(), (t) => ({ type: 'paragraph', content: parseInline(t) as Inline[] }), images, 'flow'));
   }
 
   return blocks;

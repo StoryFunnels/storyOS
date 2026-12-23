@@ -89,18 +89,6 @@ export function checkedAgo(iso: string | Date, now: Date): string {
 }
 
 /**
- * Ticket #1209: the line under the command while `npx @storyos/runner` has nothing to fetch (the package is not on npm yet,
- * ticket #1140). The link is the closest existing page: the Runner guide has no "run it from the repo" section, only a note
- * that the package is unpublished. REMOVE WHEN ticket #1140 clears: delete this constant and `NotPublishedLine` in
- * components/runners/pairing-blocks.tsx.
- */
-export const NOT_PUBLISHED_YET = {
-  before: 'Not published yet? Run it from the repo: see the',
-  linkText: 'Runner guide',
-  href: 'https://docs.storyos.dev/guides/runner/',
-} as const;
-
-/**
  * The AI tool(s) a Runner can drive TODAY, as a phrase for Runner copy. Every "where must I be signed in" sentence reads this, so
  * when a second adapter ships (Cursor, ticket #1136) the phrase changes here and nowhere else. Until then no other tool is named,
  * and there is no "coming soon" (ticket #1249).

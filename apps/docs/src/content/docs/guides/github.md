@@ -116,6 +116,14 @@ other repository, and the notice below reports what it skipped. **With no reposi
 from every repository are accepted and no notice appears**, so select the ones you want to narrow
 it.
 
+### One GitHub App installation in several workspaces
+
+If the same GitHub App installation is connected in more than one workspace, GitHub's events go to
+**every** workspace that holds it. Each workspace applies its **own** repository selection, so a
+repository only the second workspace watches is imported there, and the first workspace counts it under
+"Not tracked, but sending events" as before. A workspace that has disconnected, or moved to another
+installation, receives nothing.
+
 ## "Not tracked, but sending events"
 
 If this box appears, GitHub is sending StoryOS events for repositories you haven't selected, and
