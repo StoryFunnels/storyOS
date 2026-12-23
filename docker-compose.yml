@@ -46,6 +46,10 @@ services:
       API_URL: ${API_URL:-http://localhost}
       WEB_URL: ${WEB_URL:-http://localhost}
       ATTACHMENTS_DIR: /data/attachments
+      # Ticket #1500: sign requests. The web server forwards the signer's own IP and device; the API believes them only when
+      # this secret matches the SAME value on the `web` service below. Empty = unset = the audit trail records the web server's
+      # address (the API treats an empty value as unset). Generate: openssl rand -hex 32. Never NEXT_PUBLIC_.
+      WEB_FORWARD_SECRET: ${WEB_FORWARD_SECRET:-}
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
       S3_BUCKET: ${S3_BUCKET:-storyos-attachments}
@@ -191,6 +195,10 @@ services:
       # Ticket #1238 — the web app's Content-Security-Policy is ENFORCED. Set this to `report-only` (and restart `web`, no rebuild)
       # to have browsers only log violations while you debug a page the policy breaks. Empty or unset = enforced.
       CSP_MODE: ${CSP_MODE:-}
+      # Ticket #1500: must equal the api service's WEB_FORWARD_SECRET (one .env value feeds both). Runtime only, read by the
+      # server-rendered signer page; deliberately NOT a build arg and NOT NEXT_PUBLIC_, so it never reaches the browser bundle.
+      # Empty = nothing is forwarded.
+      WEB_FORWARD_SECRET: ${WEB_FORWARD_SECRET:-}
     depends_on:
       - api
 
