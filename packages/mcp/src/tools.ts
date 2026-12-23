@@ -12,6 +12,7 @@ import { annotationsFor } from './tool-annotations.js';
 // schemas index into this ESM bundle inlines a CJS require('zod') that throws
 // at boot.
 import { blocksToMarkdown, markdownToBlocks } from '@storyos/schemas/markdown';
+import { commentSegments, mentionAnswer } from './comment-body.js';
 import { resolveOptionLabels } from '@storyos/schemas/option-labels';
 import { BRAND_ICON_META, BRAND_ICON_PREFIX, ICON_CATEGORIES, ICON_SET_META, ICON_SET_PREFIX } from '@storyos/schemas/icons';
 // Subpath, not the barrel: the system-field registry is zod-free (see note above),
@@ -2473,20 +2474,28 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'add_comment',
     {
       title: 'Add comment',
-      description: 'Post a plain-text comment on a record (uuid or public number).',
-      inputSchema: { workspace: z.string(), database: z.string(), record: z.string(), body: z.string() },
+      // ticket #1481: the mention format is all a model reads at call time, so it is in the listed text (the description budget is tight:
+      // the full rules - guests, personal spaces, what a warning means - are in docs/concepts/mentions-and-notifications).
+      description:
+        'Comment on a record. Mention a person as [@Ada Lovelace](user:<id>), id from list_members; a typed @Full Name may convert, else `warnings`.',
+      inputSchema: {
+        workspace: z.string(),
+        database: z.string(),
+        record: z.string(),
+        body: z.string().describe('The comment text. Mention a person as [@Full Name](user:<id>).'),
+      },
     },
     handle<{ workspace: string; database: string; record: string; body: string }>(async ({ workspace, database, record, body }) => {
       const ws = await resolveWorkspace(client, workspace);
       const db = await resolveDatabase(client, ws.id, database);
       const rec = await resolveRecordId(ws.id, db.id, record);
-      await unwrap(
+      const res = await unwrap<{ id?: string; mentions?: unknown; mention_warnings?: unknown }>(
         client.POST('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/comments', {
           params: { path: { ws: ws.id, db: db.id, rec } },
-          body: { body: [{ type: 'text', text: body }] } as never,
+          body: { body: commentSegments(body) } as never,
         }),
       );
-      return text({ commented_on: rec });
+      return text({ commented_on: rec, ...(res?.id ? { comment_id: res.id } : {}), ...mentionAnswer(res) });
     }),
   );
 
@@ -3043,13 +3052,13 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Update comment',
       description:
-        'Replace the text of a comment you authored (id from list_comments). Editing someone else\'s is refused by the API; an edit replaces the text in place, so the thread holds one comment, not a correction after the original.',
+        'Edit your own comment (id from list_comments). Mentions as in add_comment: [@Ada Lovelace](user:<id>); unresolved @Names go in `warnings`.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
         record: z.string().describe('Record uuid or public number.'),
         comment: z.string().describe('Comment id from list_comments.'),
-        body: z.string().describe('The replacement text — replaces the whole comment, not appended.'),
+        body: z.string().describe('The replacement text — replaces the whole comment, not appended. Mention a person as [@Full Name](user:<id>).'),
       },
     },
     handle<{ workspace: string; database: string; record: string; comment: string; body: string }>(
@@ -3057,13 +3066,13 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         const ws = await resolveWorkspace(client, workspace);
         const db = await resolveDatabase(client, ws.id, database);
         const rec = await resolveRecordId(ws.id, db.id, record);
-        const res = await unwrap<{ id: string; edited_at: string | null }>(
+        const res = await unwrap<{ id: string; edited_at: string | null; mentions?: unknown; mention_warnings?: unknown }>(
           client.PATCH('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/comments/{comment}', {
             params: { path: { ws: ws.id, db: db.id, rec, comment } } as never,
-            body: { body: [{ type: 'text', text: body }] } as never,
+            body: { body: commentSegments(body) } as never,
           }),
         );
-        return text({ id: res.id, text: body, edited_at: res.edited_at });
+        return text({ id: res.id, text: body, edited_at: res.edited_at, ...mentionAnswer(res) });
       },
     ),
   );

@@ -10,10 +10,10 @@ import {
   OnModuleInit,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { activityEvents, comments, databases, memberships, records, user } from '../db/schema';
+import { activityEvents, comments, databases, memberships, records, spaces, user } from '../db/schema';
 import type { ChangeSource } from '../db/schema';
 import { env } from '../config/env';
 import { EmailService } from '../mail/email.service';
@@ -27,6 +27,8 @@ import { SlackService, escapeSlackText } from '../integrations/slack.service';
 import { SlackSubscriptionsService } from '../integrations/slack-subscriptions.service';
 import { AccessService } from '../access/access.service';
 import { commentDeepLink, commentMentionIds, isBlocknoteCommentBody, renderCommentText, truncateForPreview } from './comment-render';
+import { applyTypedMentions, buildNameIndex, namedCandidateIds } from './typed-mentions';
+import type { TypedMentionWarning } from './typed-mentions';
 
 // #235 — the body-shape guard now lives in the leaf render module; re-exported
 // here so existing importers (`from './comments.service'`) keep working.
@@ -69,6 +71,17 @@ export function commentBodyMentions(body: CommentBody): { userIds: string[]; rec
  */
 export function commentBodyText(body: CommentBody): string {
   return renderCommentText(body);
+}
+
+/** Ticket #1481 — the two additive response fields of a comment write; an empty one is left out so an ordinary comment answers as it always did. */
+function mentionFields(
+  mentions: Array<{ user_id: string; name: string; converted: boolean }>,
+  warnings: TypedMentionWarning[],
+): { mentions?: typeof mentions; mention_warnings?: TypedMentionWarning[] } {
+  return {
+    ...(mentions.length > 0 ? { mentions } : {}),
+    ...(warnings.length > 0 ? { mention_warnings: warnings } : {}),
+  };
 }
 
 @Injectable()
@@ -291,8 +304,72 @@ export class CommentsService implements OnModuleInit {
     await this.db.update(comments).set({ body: next }).where(eq(comments.id, commentId));
   }
 
-  async create(
+  /**
+   * Content in a personal space is private to its owner: a comment on it mentions nobody and notifies nobody, and is never read for names
+   * (the same rule that keeps it out of every Waiting list, #291). Decided here, when the comment is WRITTEN, never by filtering a reader
+   * later. No such record can be created today (a personal space holds no databases, #1173), so this guards a legacy row.
+   */
+  private async inPersonalSpace(recordId: string): Promise<boolean> {
+    const [home] = await this.db
+      .select({ personal: spaces.personal })
+      .from(records)
+      .innerJoin(databases, eq(databases.id, records.databaseId))
+      .innerJoin(spaces, eq(spaces.id, databases.spaceId))
+      .where(eq(records.id, recordId))
+      .limit(1);
+    return Boolean(home?.personal);
+  }
+
+  /**
+   * Ticket #1481 — turn "@Full Name" typed into a comment's TEXT into a real mention when it is unambiguous and the person can read this
+   * record; report what it did and what it did not. See typed-mentions.ts for the matching rules. Only the API route asks for this (a
+   * comment an automation or the importer builds is not retyped). A guest author gets no conversion at all: guests cannot mention, and
+   * a guest must not learn who is in the workspace, so everything they typed reads as "not matched".
+   */
+  private async resolveTypedMentions(
     workspaceId: string,
+    recordId: string,
+    authorId: string,
+    body: CommentBody,
+  ): Promise<{ body: CommentBody; converted: Array<{ user_id: string; name: string }>; warnings: TypedMentionWarning[] }> {
+    if (!JSON.stringify(body).includes('@')) return { body, converted: [], warnings: [] };
+    const author = await this.db.query.memberships.findFirst({
+      where: and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, authorId), eq(memberships.status, 'active')),
+      columns: { role: true },
+    });
+    const personal = await this.inPersonalSpace(recordId);
+    const people =
+      author && author.role !== 'guest' && !personal
+        ? await this.db
+            .select({ userId: memberships.userId, name: user.name })
+            .from(memberships)
+            .innerJoin(user, eq(user.id, memberships.userId))
+            .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.status, 'active'), ne(memberships.role, 'guest')))
+        : [];
+    const index = buildNameIndex(people.filter((p): p is { userId: string; name: string } => typeof p.name === 'string' && p.name.trim() !== ''));
+    const named = namedCandidateIds(body, index);
+    let canMention = new Set<string>();
+    if (named.length > 0) {
+      const record = await this.db.query.records.findFirst({ where: eq(records.id, recordId), columns: { databaseId: true } });
+      // The SAME access question the notification asks at send time, so a person is never mentioned into a record they cannot open.
+      canMention = new Set(await this.notificationsService.readableRecipients(workspaceId, record?.databaseId, recordId, named));
+    }
+    return applyTypedMentions(body, index, canMention);
+  }
+
+  /** The user mentions a stored comment carries, by name, for the write response. `converted` marks the ones this write made from typed names. */
+  private async mentionReport(
+    mentionIds: string[],
+    converted: ReadonlyArray<{ user_id: string }>,
+  ): Promise<Array<{ user_id: string; name: string; converted: boolean }>> {
+    if (mentionIds.length === 0) return [];
+    const rows = await this.db.query.user.findMany({ where: inArray(user.id, mentionIds), columns: { id: true, name: true } });
+    const names = new Map(rows.map((r) => [r.id, r.name ?? 'someone']));
+    const made = new Set(converted.map((c) => c.user_id));
+    return mentionIds.map((id) => ({ user_id: id, name: names.get(id) ?? 'someone', converted: made.has(id) }));
+  }
+
+  async create(    workspaceId: string,
     recordId: string,
     body: CommentBody,
     authorId: string,
@@ -301,7 +378,11 @@ export class CommentsService implements OnModuleInit {
     // documents) already accepts.
     agentId?: string,
     agentName?: string,
+    /** Ticket #1481 — set by the API route only: read "@Full Name" typed into the text as a mention (see resolveTypedMentions). */
+    opts: { resolveTypedMentions?: boolean } = {},
   ) {
+    const typed = opts.resolveTypedMentions ? await this.resolveTypedMentions(workspaceId, recordId, authorId, body) : null;
+    if (typed) body = typed.body;
     const { mentions } = await this.validateBody(workspaceId, body);
 
     const created = await this.db.transaction(async (tx) => {
@@ -337,7 +418,7 @@ export class CommentsService implements OnModuleInit {
     // MN-049: in-app notifications — mentions first, then the rest of the thread.
     const snippet = truncateForPreview(rendered, 120);
     const record = await this.db.query.records.findFirst({ where: eq(records.id, recordId) });
-    if (mentions.length > 0) {
+    if (mentions.length > 0 && !(await this.inPersonalSpace(recordId))) {
       await this.notifyMentions(workspaceId, recordId, authorId, created.id, mentionedUsers, rendered);
       await this.notificationsService.notify({
         workspaceId,
@@ -373,6 +454,9 @@ export class CommentsService implements OnModuleInit {
       agent_name: created.agentName,
       // ticket #1132 - present only when the comment mentioned an agent: whether each was woken (see `wakeMentionedAgents`).
       ...(agentWakes.length > 0 ? { agent_wakes: agentWakes } : {}),
+      // ticket #1481 - additive, present only when there is something to say: who this comment mentions (and which of them were typed
+      // names this write turned into mentions), and the typed names it could not.
+      ...mentionFields(await this.mentionReport(mentions, typed?.converted ?? []), typed?.warnings ?? []),
       created_at: created.createdAt,
     };
   }
@@ -504,9 +588,13 @@ export class CommentsService implements OnModuleInit {
     actorId: string,
     workspaceId: string,
     source: ChangeSource = 'human',
+    /** Ticket #1481 — as for create(): the API route asks for typed "@Full Name" to be read as a mention. */
+    opts: { resolveTypedMentions?: boolean } = {},
   ) {
     const comment = await this.getLive(recordId, commentId);
     if (comment.authorId !== actorId) throw new ForbiddenException('Only the author can edit a comment');
+    const typed = opts.resolveTypedMentions ? await this.resolveTypedMentions(workspaceId, recordId, actorId, body) : null;
+    if (typed) body = typed.body;
     const { mentions } = await this.validateBody(workspaceId, body);
     const [updated] = await this.db
       .update(comments)
@@ -514,7 +602,12 @@ export class CommentsService implements OnModuleInit {
       .where(eq(comments.id, commentId))
       .returning();
     this.resyncMentions(workspaceId, recordId, actorId, source);
-    return { id: updated!.id, body: updated!.body, edited_at: updated!.editedAt };
+    return {
+      id: updated!.id,
+      body: updated!.body,
+      edited_at: updated!.editedAt,
+      ...mentionFields(await this.mentionReport(mentions, typed?.converted ?? []), typed?.warnings ?? []),
+    };
   }
 
   async remove(

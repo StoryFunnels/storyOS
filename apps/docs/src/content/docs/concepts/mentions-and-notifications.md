@@ -35,6 +35,33 @@ Mentions written by an agent over the API/MCP use the same markdown shape as the
 link-style `@Name` whose target is `user:<id>` — so a mention an agent writes and one you type
 render identically and point at the same id.
 
+## Mentioning a person over the API or MCP
+
+`add_comment` and `update_comment` read the same shape in a comment's text: the person's name in
+square brackets with an `@` (`[@Ada Lovelace]`), immediately followed by `(user:<id>)` in round
+brackets, where the id is the member's id from `list_members`. The person is
+notified (an edit adds the mention but sends no new notification) and the comment appears in
+their **My work → Waiting** list until they reply or read it. Over the REST API, send a
+`{"type": "mention", "user_id": "<id>"}` segment instead.
+
+A person's name typed as plain words is not, by itself, a mention, so a comment that says
+"@John Benito" with no link used to be saved as just text and nobody was told. Now the server
+turns it into a real mention **only when it is certain who is meant**:
+
+- it is the person's **whole display name** (two words or more, any capitalisation), not a first
+  name: "@Ada" is never converted;
+- **exactly one** member has that name (two members with the same name are never guessed between);
+- that member **can open the record** — nobody is mentioned into a record they cannot see;
+- it is not inside a code span, a code block, a quoted line or an email address, and the comment
+  author is not a guest.
+
+Everything else stays plain text and the response says so, instead of failing silently: the result
+lists `mentions` (each person mentioned, and whether it was converted from typed text) and, for
+every typed `@Name` that was not turned into a mention, a `warnings` entry (`mention_warnings` over
+the API) with the reason — `ambiguous` (more than one member has that name) or `not_matched` (no
+such person, or not someone who can see this record; the two are deliberately worded the same, so
+a comment never reveals who is in the workspace). Comments already saved are not changed.
+
 ## Who finds out
 
 Mentioning a person on a comment notifies them — the same in-app notification and email path
