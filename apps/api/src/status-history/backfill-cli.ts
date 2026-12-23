@@ -1,9 +1,17 @@
 /**
  * Ticket #1511 — runs the status-history backfill (backfill.ts) against whatever DATABASE_URL names, and says which one first.
  *
- *     pnpm --filter @storyos/api status-history:backfill -- --dry-run      # the same batches, rolled back: counts only
- *     pnpm --filter @storyos/api status-history:backfill                   # for real
- *     pnpm --filter @storyos/api status-history:backfill -- --resume activity,<created_at>,<id>   # continue a stopped run
+ * Ticket #1521: the server now runs the backfill BY ITSELF after an upgrade (backfill-runner.ts), so this command is only for an operator
+ * who wants a dry run or a manual re-run. It is the COMPILED file and runs wherever `dist` does, the production image included, with
+ * the server's own environment (it needs the same DATABASE_URL etc. the API has):
+ *
+ *     node dist/status-history/backfill-cli.js --dry-run                   # the same batches, rolled back: counts only
+ *     node dist/status-history/backfill-cli.js                             # for real
+ *     node dist/status-history/backfill-cli.js --resume activity,<created_at>,<id>   # continue a stopped run
+ *     docker compose exec api node dist/status-history/backfill-cli.js --dry-run     # in a deployment
+ *
+ * In a checkout: `pnpm --filter @storyos/api status-history:backfill:dev -- <flags>` builds first (the plain script needs `dist`).
+ * It does not read or write the automatic run's saved position or its finished mark.
  *
  * Safe to run any number of times and to stop at any point (Ctrl-C): a second run adds nothing that exists. Prints counts and the
  * resume cursor, never a row. Flags: --batch-size N (default 5000), --pause-ms N (default 100, between batches).

@@ -1058,6 +1058,13 @@
       "when": 1798023727848,
       "tag": "0150_agent_personalities",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1798029307393,
+      "tag": "0151_installation_state",
+      "breakpoints": true
     }
   ]
 }
