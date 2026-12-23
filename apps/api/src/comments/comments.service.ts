@@ -179,7 +179,14 @@ export class CommentsService implements OnModuleInit {
         })
       : [];
     const byId = new Map(authors.map((a) => [a.id, a]));
+    // ticket #1480 — the exact number of live comments on the record, so a reader of `data` (capped at `limit`, newest first) can
+    // tell "all of them" from "the newest 100". A real count, never the length of the page.
+    const [{ total } = { total: 0 }] = await this.db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(comments)
+      .where(and(eq(comments.recordId, recordId), isNull(comments.deletedAt)));
     return {
+      total,
       data: rows.map((c) => maskRunnerStamp({
         id: c.id,
         body: c.body,

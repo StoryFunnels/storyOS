@@ -363,6 +363,34 @@ interface RecordRow {
 }
 
 /**
+ * ticket #1480 - how many linked records a READ lists per relation field before it cuts the list and says so. get_record and
+ * query_records carry the chips the API attached (id, title, number), and a heavily-linked record (one sprint with 44 issues) was
+ * most of a 128,000-character result. The write tools' echoes are NOT cut: link_records / unlink_records read back to prove a link
+ * landed, and a shortened echo would hide the one they were asked about.
+ */
+export const DEFAULT_RELATION_LIMIT = 10;
+/** ticket #1480 - the most of a record's description get_record(include: description) returns; the rest is said to be cut. */
+export const INCLUDED_DESCRIPTION_MAX_CHARS = 30_000;
+export const DEFAULT_COMMENTS_LIMIT = 5;
+export const MAX_COMMENTS_LIMIT = 50;
+const RELATION_LIMIT_PARAM = z
+  .number()
+  .int()
+  .min(0)
+  .max(100_000)
+  .optional()
+  .describe(
+    `The most linked records listed per relation field (default ${DEFAULT_RELATION_LIMIT}). A longer list is cut to this many and the record says so, with the exact total, in \`relations_truncated\`. 0 returns every link, as these tools did before the limit existed.`,
+  );
+
+/** One relation field whose list a read cut: how many it shows, how many there are. */
+interface RelationCut {
+  field: string;
+  shown: number;
+  total: number;
+}
+
+/**
  * The op×field-type matrix, kept in one place so the cheat sheet below can
  * never silently drift from what the API actually accepts (#204: the old
  * hand-written prose advertised a "starts_with" op that was never real — any
@@ -1749,6 +1777,15 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           .describe(
             'View id or name — applies that view\'s saved filter and sorts, so "the records in this view" matches what the UI shows. A `view` URL\'s ?view=<uuid> works directly. Your own `filter`/`sorts` override the view\'s.',
           ),
+        // ticket #1480
+        fields: z
+          .array(z.string())
+          .min(1)
+          .optional()
+          .describe(
+            'Return only these fields in each record\'s values, by api_name, display name or id (an unknown one is an error that lists the valid ones). id, number, identifier and title always come back; add "url" to get each record\'s link. Omit for every field, as before.',
+          ),
+        relation_limit: RELATION_LIMIT_PARAM,
       },
     },
     handle<{
@@ -1759,12 +1796,16 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       limit?: number;
       cursor?: string;
       view?: string;
+      fields?: string[];
+      relation_limit?: number;
     }>(
-      async ({ workspace, database, filter, sorts, limit, cursor, view }) => {
+      async ({ workspace, database, filter, sorts, limit, cursor, view, fields, relation_limit }) => {
         const ws = await resolveWorkspace(client, workspace);
         const db = await resolveDatabase(client, ws.id, database);
         // Read the schema first so select labels in the filter can be resolved (#77).
         const detail = await getDetail(ws.id, db.id);
+        // ticket #1480 - refused BEFORE the query runs: a misspelt field costs a round trip, not a page of data.
+        const projection = fields ? resolveReadFields(detail, fields) : undefined;
 
         /*
          * #332 — the view's saved scope.
@@ -1816,17 +1857,28 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
             } as never,
           }),
         );
-        return text({
-          records: res.data.map((r) => ({
+        const relationCap = relation_limit ?? DEFAULT_RELATION_LIMIT;
+        let anyCut = false;
+        const rows = res.data.map((r) => {
+          let values = labelize(detail, r.values);
+          if (projection) values = Object.fromEntries(Object.entries(values).filter(([k]) => projection.keep.has(k)));
+          const shortened = shortenRelations(detail, values, relationCap);
+          if (shortened.cuts.length) anyCut = true;
+          return {
             id: r.id,
             number: r.number,
             identifier: r.identifier ?? null,
             title: r.title,
-            values: labelize(detail, r.values),
-            url: recordUrl(ws.id, db.id, r),
-          })),
+            values: shortened.values,
+            ...(!projection || projection.url ? { url: recordUrl(ws.id, db.id, r) } : {}),
+            ...(shortened.cuts.length ? { relations_truncated: shortened.cuts } : {}),
+          };
+        });
+        return text({
+          records: rows,
           next_cursor: res.next_cursor,
           has_more: res.has_more,
+          ...(anyCut ? { relations_note: relationsNote(relationCap) } : {}),
         });
       },
     ),
@@ -1837,16 +1889,53 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Get record',
       short: 'One record in full. Pass database + record (uuid or number), or just `identifier` ("ISSUE-5201").',
-      description: 'One record in full: values by api_name, resolved relation chips. Pass `database` + `record` (uuid or public number), or just `identifier` ("ISSUE-5201"), which names its database. `computed_values` carries an AI field\'s state: `<field_id>:computed_at`, `<field_id>:error`, `<field_id>:pending_at` (ISO time while a recompute runs).',
+      description: 'One record in full: values by api_name, resolved relation chips. Pass `database` + `record` (uuid or public number), or just `identifier` ("ISSUE-5201"), which names its database. `computed_values` carries an AI field\'s state: `<field_id>:computed_at`, `<field_id>:error`, `<field_id>:pending_at` (ISO time while a recompute runs). `include: ["description","comments"]` adds the record\'s description (as get_record_description returns it) and its newest comments (as list_comments returns them, `comments_limit` of them, default 5) in the same call, with the comment `total` and `truncated`. A relation list longer than 10 is cut to 10 with `relations_truncated` giving the exact total (`relation_limit` raises it, 0 for every link).',
       inputSchema: {
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().optional().describe('Database name, api slug, or id.'),
         record: z.string().optional().describe('Record uuid or public number (e.g. "17").'),
         identifier: z.string().optional().describe('Identifier such as "ISSUE-5201"; use instead of database + record.'),
+        // ticket #1480
+        include: z
+          .array(z.enum(['description', 'comments']))
+          .optional()
+          .describe('Also return the record\'s description and/or its newest comments, so one call reads an issue instead of three.'),
+        comments_limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_COMMENTS_LIMIT)
+          .optional()
+          .describe(`With include "comments": how many of the newest comments (default ${DEFAULT_COMMENTS_LIMIT}, at most ${MAX_COMMENTS_LIMIT}). The result carries the exact total and \`truncated\`.`),
+        relation_limit: RELATION_LIMIT_PARAM,
       },
     },
-    handle<{ workspace: string; database?: string; record?: string; identifier?: string }>(async ({ workspace, database, record, identifier }) => {
+    handle<{ workspace: string; database?: string; record?: string; identifier?: string; include?: Array<'description' | 'comments'>; comments_limit?: number; relation_limit?: number }>(async ({ workspace, database, record, identifier, include, comments_limit, relation_limit }) => {
+      if (comments_limit !== undefined && !include?.includes('comments')) {
+        throw new Error('comments_limit applies to include: ["comments"]; add it to include, or drop comments_limit.');
+      }
       const ws = await resolveWorkspace(client, workspace);
+      const readOne = async (detail: DatabaseDetail, wsId: string, dbId: string, row: RecordRow) => {
+        const cap = relation_limit ?? DEFAULT_RELATION_LIMIT;
+        const full = serializeRecord(detail, wsId, dbId, row);
+        const shortened = shortenRelations(detail, full.values, cap);
+        const out: Record<string, unknown> = {
+          ...full,
+          values: shortened.values,
+          ...(shortened.cuts.length ? { relations_truncated: shortened.cuts, relations_note: relationsNote(cap) } : {}),
+        };
+        if (include?.includes('description') || include?.includes('comments')) {
+          // Both go through the caller's own token, on the same routes get_record_description and list_comments use, so what is
+          // included is exactly what those tools would return to this caller; there is no second access check to drift.
+          const [description, comments] = await Promise.all([
+            include.includes('description') ? readIncludedDescription(wsId, dbId, row.id) : undefined,
+            include.includes('comments') ? readIncludedComments(wsId, dbId, row.id, comments_limit ?? DEFAULT_COMMENTS_LIMIT) : undefined,
+          ]);
+          if (description) out['description'] = description;
+          if (comments) out['comments'] = comments;
+        }
+        return out;
+      };
       if (identifier !== undefined && identifier.trim() !== '') {
         if (record !== undefined || database !== undefined) throw new Error('Pass either identifier, or database + record, not both.');
         const parsed = parseIdentifier(identifier);
@@ -1857,7 +1946,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
           }),
         );
         const detail = await getDetail(ws.id, row.database_id);
-        return text(serializeRecord(detail, ws.id, row.database_id, row));
+        return text(await readOne(detail, ws.id, row.database_id, row));
       }
       if (database === undefined || record === undefined) throw new Error('Pass `database` and `record`, or an `identifier` such as ISSUE-5201.');
       const db = await resolveDatabase(client, ws.id, database);
@@ -1874,7 +1963,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
             }),
           );
       const detail = await getDetail(ws.id, db.id);
-      return text(serializeRecord(detail, ws.id, db.id, row));
+      return text(await readOne(detail, ws.id, db.id, row));
     }),
   );
 
@@ -1941,6 +2030,56 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
    */
   function serializeRecord(detail: DatabaseDetail, wsId: string, dbId: string, row: RecordRow) {
     return { ...row, values: labelize(detail, row.values), url: recordUrl(wsId, dbId, row) };
+  }
+
+  /**
+   * ticket #1480 - cut the relation lists of one record's (already labelized) values to `limit`, and report each cut with its exact
+   * total. `limit` 0 cuts nothing. The array stays at its own key as an array of the same chips, so a caller written against the
+   * full list reads the first N of it without a change; what is added is `relations_truncated` (and a sentence saying how to get
+   * the rest), and only on a record where something was cut. A record with short lists comes back exactly as before.
+   */
+  function shortenRelations(detail: DatabaseDetail, values: Record<string, unknown>, limit: number): { values: Record<string, unknown>; cuts: RelationCut[] } {
+    if (limit <= 0) return { values, cuts: [] };
+    const out: Record<string, unknown> = { ...values };
+    const cuts: RelationCut[] = [];
+    for (const f of detail.fields) {
+      if (f.type !== 'relation') continue;
+      const v = out[f.apiName];
+      if (Array.isArray(v) && v.length > limit) {
+        cuts.push({ field: f.apiName, shown: limit, total: v.length });
+        out[f.apiName] = v.slice(0, limit);
+      }
+    }
+    return { values: out, cuts };
+  }
+  const relationsNote = (limit: number): string =>
+    `Relation lists longer than ${limit} are cut to the first ${limit}; relations_truncated gives each cut field's exact total. ` +
+    'Pass relation_limit (0 for every link) to read more, or list_linked_records for one field.';
+
+  /**
+   * ticket #1480 - a field list for query_records, resolved against the database: api_name, display name or id, exact (case
+   * folded), with the record's own columns (`id`, `number`, `identifier`, `title`, `url`) accepted so a caller can list them
+   * without being told they are not fields. An unknown name is an error that names the valid ones, never a dropped column.
+   * Returns the api_names whose values to keep and whether `url` was asked for.
+   */
+  function resolveReadFields(detail: DatabaseDetail, refs: string[]): { keep: Set<string>; url: boolean } {
+    const keep = new Set<string>();
+    const unknown: string[] = [];
+    let url = false;
+    for (const ref of refs) {
+      const lower = ref.trim().toLowerCase();
+      if (lower === 'url') { url = true; continue; }
+      if (['id', 'number', 'identifier', 'title'].includes(lower)) continue; // always returned
+      const f = detail.fields.find((x) => x.id === ref.trim() || x.apiName.toLowerCase() === lower || x.displayName.toLowerCase() === lower);
+      if (!f) unknown.push(ref);
+      else if (f.type !== 'title') keep.add(f.apiName); // the title is always returned as `title`
+    }
+    if (unknown.length) {
+      throw new Error(
+        `Unknown field${unknown.length > 1 ? 's' : ''} in fields: ${unknown.map((u) => `"${u}"`).join(', ')}. Valid fields: ${detail.fields.map((f) => f.apiName).join(', ')} (and the record columns id, number, identifier, title, url).`,
+      );
+    }
+    return { keep, url };
   }
 
   /**
@@ -2655,6 +2794,75 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     return '';
   }
 
+  interface CommentRowApi {
+    id: string;
+    body: unknown;
+    author: { id: string; name: string };
+    source: string | null;
+    agent_id: string | null;
+    agent_name: string | null;
+    edited_at: string | null;
+    created_at: string;
+  }
+  /** The one comment shape list_comments and get_record(include: comments) both return (ticket #1480: written once, so they cannot drift). */
+  const mapComment = (c: CommentRowApi) => ({
+    id: c.id,
+    text: commentToText(c.body),
+    author: c.author.name,
+    author_id: c.author.id,
+    source: c.source,
+    agent_id: c.agent_id,
+    agent_name: c.agent_name,
+    created_at: c.created_at,
+    edited_at: c.edited_at,
+  });
+
+  /**
+   * ticket #1480 - the newest `limit` comments, the exact total and whether the rest were left out. The API returns the newest 100
+   * and the true count; if an older server sends no count the total is the page, and `truncated` is then only what the page shows.
+   * A failure is reported in place of the comments, not as a failed read of the record the caller asked for.
+   */
+  async function readIncludedComments(wsId: string, dbId: string, rec: string, limit: number) {
+    try {
+      const res = await unwrap<{ data: CommentRowApi[]; total?: number }>(
+        client.GET('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/comments', { params: { path: { ws: wsId, db: dbId, rec } } }),
+      );
+      const total = res.total ?? res.data.length;
+      const items = res.data.slice(0, limit).map(mapComment);
+      const truncated = total > items.length;
+      return {
+        total,
+        returned: items.length,
+        truncated,
+        ...(truncated ? { note: `Showing the newest ${items.length} of ${total} comments. Pass comments_limit (at most ${MAX_COMMENTS_LIMIT}) for more, or call list_comments.` } : {}),
+        items,
+      };
+    } catch (err) {
+      return { unavailable: `Comments could not be read: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
+  /** ticket #1480 - the record's description as get_record_description returns it, cut at INCLUDED_DESCRIPTION_MAX_CHARS with the cut said. */
+  async function readIncludedDescription(wsId: string, dbId: string, rec: string) {
+    try {
+      const doc = await unwrap<{ record_id: string; content: unknown; version: number; updated_at: string | null }>(
+        client.GET('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/document', { params: { path: { ws: wsId, db: dbId, rec } } }),
+      );
+      const content = Array.isArray(doc.content) ? blocksToMarkdown(doc.content) : '';
+      const truncated = content.length > INCLUDED_DESCRIPTION_MAX_CHARS;
+      return {
+        content: truncated ? content.slice(0, INCLUDED_DESCRIPTION_MAX_CHARS) : content,
+        version: doc.version,
+        updated_at: doc.updated_at,
+        ...(truncated
+          ? { truncated: true, total_chars: content.length, note: `Cut at ${INCLUDED_DESCRIPTION_MAX_CHARS} of ${content.length} characters. get_record_description returns all of it.` }
+          : {}),
+      };
+    } catch (err) {
+      return { unavailable: `The description could not be read: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
   reg(
     'list_comments',
     {
@@ -2667,31 +2875,15 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       const ws = await resolveWorkspace(client, workspace);
       const db = await resolveDatabase(client, ws.id, database);
       const rec = await resolveRecordId(ws.id, db.id, record);
-      const res = await unwrap<{
-        data: Array<{
-          id: string;
-          body: unknown;
-          author: { id: string; name: string };
-          source: string | null;
-          agent_id: string | null;
-          agent_name: string | null;
-          edited_at: string | null;
-          created_at: string;
-        }>;
-      }>(client.GET('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/comments', { params: { path: { ws: ws.id, db: db.id, rec } } }));
+      const res = await unwrap<{ data: CommentRowApi[]; total?: number }>(
+        client.GET('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/comments', { params: { path: { ws: ws.id, db: db.id, rec } } }),
+      );
+      const total = res.total ?? res.data.length;
       return text({
         record: rec,
-        comments: res.data.map((c) => ({
-          id: c.id,
-          text: commentToText(c.body),
-          author: c.author.name,
-          author_id: c.author.id,
-          source: c.source,
-          agent_id: c.agent_id,
-          agent_name: c.agent_name,
-          created_at: c.created_at,
-          edited_at: c.edited_at,
-        })),
+        comments: res.data.map(mapComment),
+        // ticket #1480 - the API returns at most the newest 100; say so rather than let a long thread read as a whole one
+        ...(total > res.data.length ? { total, truncated: true, note: `Showing the newest ${res.data.length} of ${total} comments.` } : {}),
       });
     }),
   );
