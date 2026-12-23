@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, apiErrorMessage } from '@/lib/api';
+import { useDateFormat } from '@/lib/preferences';
 import { Button } from '@/components/ui/button';
 import {
   START_FAILURE_WORDS,
@@ -254,6 +255,7 @@ export function AirtableImport({ ws }: { ws: string }) {
 }
 
 function PreviewView({ preview, stale, now }: { preview: AirtablePreview; stale: boolean; now: number }) {
+  const { time } = useDateFormat();
   const expired = previewExpired(preview.expires_at, now);
   const calls = preview.detail?.api_calls;
   return (
@@ -286,7 +288,7 @@ function PreviewView({ preview, stale, now }: { preview: AirtablePreview; stale:
           The import needs about {calls.import_estimate} Airtable calls; its limit is {calls.limit_for_the_run}. {calls.note}
         </p>
       )}
-      <p className="text-label text-muted">{expired ? 'This preview has run out. Preview again.' : `This preview is good until ${new Date(preview.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}</p>
+      <p className="text-label text-muted">{expired ? 'This preview has run out. Preview again.' : `This preview is good until ${time(preview.expires_at)}.`}</p>
     </div>
   );
 }
