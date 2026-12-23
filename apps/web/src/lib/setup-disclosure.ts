@@ -43,4 +43,5 @@ export const OWN_SETUP_PAGES: ReadonlySet<string> = new Set([
   'meta',
   'x',
   'linkedin',
+  'airtable',
 ]);
