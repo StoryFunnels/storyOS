@@ -103,6 +103,15 @@ describe('the other tools carry the identifier', () => {
     expect(res.records[0].identifier).toBe('ISSUE-5201');
   });
 
+  it('query_records sends a filter on the field `identifier` to the server untouched (the server resolves it to the built-in identifier, ticket #1479), and the tool says so', async () => {
+    const { run, calls } = build();
+    const filter = { field: 'identifier', op: 'eq', value: 'ISSUE-5201' };
+    const res = await run('query_records', { workspace: 'Pinewood', database: 'Issues', filter });
+    expect(res.records[0].identifier).toBe('ISSUE-5201');
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/{ws}/databases/{db}/records/query');
+    expect(JSON.stringify((post?.body as { filter?: unknown }).filter)).toBe(JSON.stringify(filter));
+  });
+
   it('list_databases and describe_database show the prefix, and omit it for a database without one', async () => {
     const { run } = build();
     expect((await run('list_databases', { workspace: 'Pinewood' }))[0].identifier_prefix).toBe('ISSUE');
