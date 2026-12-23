@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'openai'
+  | 'apify' | 'airtable' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -246,6 +246,13 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'Scrapers and actors as a source',
     backing: { kind: 'connections', providers: ['apify'], connect: [{ providerId: 'apify', label: 'Connect Apify' }] },
     disconnectEffect: 'Apify sources stop syncing. Records already imported stay.',
+  },
+  {
+    id: 'airtable',
+    label: 'Airtable',
+    blurb: 'A personal access token, to import a base',
+    backing: { kind: 'connections', providers: ['airtable'], connect: [{ providerId: 'airtable', label: 'Connect Airtable' }] },
+    disconnectEffect: 'The Airtable import stops being able to read your bases. Everything already imported stays.',
   },
   {
     id: 'openai',
