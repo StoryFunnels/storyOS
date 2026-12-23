@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, GripVertical, Plus, Search, Star } from 'lucide-react';
+import { ChevronDown, Plus, Search, Star } from 'lucide-react';
 import { DndContext, closestCenter } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { useDatabases } from '@/lib/queries';
 import { useDragPresentation, useSortableSensors } from '@/components/ui/drag-presentation';
+import { DragGrip } from '@/components/ui/drag-grip';
 import { VIEW_ICON } from './view-tab';
 import type { ViewSummary } from './use-view-state';
 import { switcherGroups, viewSources } from './pinned-tabs';
@@ -252,19 +253,16 @@ function SwitcherRow({
       )}
     >
       {grip ? (
-        <button
-          type="button"
+        <DragGrip
           ref={setActivatorNodeRef}
           {...attributes}
           {...listeners}
-          title="Drag to reorder"
-          aria-label={`Drag ${view.name} to reorder`}
-          // The sidebar's grip: a 12px icon, faint, there on hover and on focus (the global touch rule keeps it showing on a phone). The
-          // button is 20px wide and pulled back 4px each side, so the icon takes the 12px the design gives it and a finger still finds it.
-          className="-mx-1 flex h-6 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-faint opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 active:cursor-grabbing"
-        >
-          <GripVertical className="h-3 w-3" />
-        </button>
+          label={`Drag ${view.name} to reorder`}
+          hoverClass="group-hover:opacity-100"
+          dragging={isDragging}
+          // The icon takes the 12px the design gives it; the button is 20px wide and pulled back 4px each side, so a finger still finds it.
+          className="-mx-1 h-6 w-5 shrink-0"
+        />
       ) : (
         gutter && <span aria-hidden className="block h-6 w-3 shrink-0" />
       )}
