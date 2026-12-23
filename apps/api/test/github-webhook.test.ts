@@ -674,9 +674,9 @@ describe('secret handling (AC 6)', () => {
  */
 describe('App-native path (env GITHUB_APP_WEBHOOK_SECRET set)', () => {
   const APP_SECRET = 'app-instance-webhook-secret-native-247';
-  // Ticket #1383: unique per run. The App path resolves an installation to the EARLIEST-created workspace that holds it (documented in
-  // github-webhook.service.ts), so a fixed id collided with a workspace left by an earlier run on a reused database and the delivery
-  // was processed for the wrong tenant (linked_record_id undefined, 3 of 4 reruns). A fresh id can only match this run's workspace.
+  // Ticket #1383: unique per run. The App path hands a delivery to EVERY workspace that holds the installation (ticket #1476; it was the earliest-created
+  // one only, see github-webhook.service.ts), so a fixed id collided with a workspace left by an earlier run on a reused database and
+  // the delivery reached the wrong tenant (linked_record_id undefined, 3 of 4 reruns). A fresh id can only match this run's workspace.
   const INSTALLATION_ID = 600_000_000 + Math.floor(Math.random() * 300_000_000);
 
   function signApp(body: string, secret = APP_SECRET) {

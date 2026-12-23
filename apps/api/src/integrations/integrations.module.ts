@@ -3,6 +3,7 @@ import { CollaborationModule } from '../comments/collaboration.module';
 import { DatabasesModule } from '../databases/databases.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { FieldsModule } from '../fields/fields.module';
+import { FilesModule } from '../files/files.module';
 import { RecordsModule } from '../records/records.module';
 import { RelationsModule } from '../relations/relations.module';
 import { SourcesModule } from '../sources/sources.module';
@@ -28,6 +29,7 @@ import {
 } from './integrations.controller';
 import { LinearService } from './linear.service';
 import { LinearAttachmentsService } from './linear-attachments.service';
+import { LinearImageCopyService } from './linear-image-copy.service';
 import { LinearWriteBackService } from './linear-write-back.service';
 import { LinearStatusWriteBackService } from './linear-status-write-back.service';
 import { SlackService } from './slack.service';
@@ -49,6 +51,7 @@ import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.s
     DatabasesModule,
     DocumentsModule,
     FieldsModule,
+    FilesModule,
     RecordsModule,
     RelationsModule,
     UsersModule,
@@ -80,6 +83,7 @@ import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.s
     GithubWebhookService,
     LinearService,
     LinearAttachmentsService,
+    LinearImageCopyService,
     LinearWriteBackService,
     LinearStatusWriteBackService,
     SlackService,
@@ -101,6 +105,7 @@ import { SettingsSecretsBackfillSubscriber } from './settings-secrets-backfill.s
     GithubReviewsService,
     GithubWebhookService,
     LinearService,
+    LinearImageCopyService, // ticket #1478: the import (part 2) reuses its copy step
     SlackService,
     ShopifyCatalogueService,
   ],

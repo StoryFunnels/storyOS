@@ -16,6 +16,7 @@ import { CalendarDays, ChevronRight, PanelLeftClose, PanelLeftOpen, ChevronsDown
 import { VIEW_ICON } from '@/components/views/view-tab';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { copyDocLink } from '@/lib/doc-link';
 import { DragPreview, DropIndicator, useDragPresentation, vacatedSlotClass } from '@/components/ui/drag-presentation';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { RenameInput, RENAME_INPUT_KEY_GUARDS, RENAME_INPUT_POINTER_GUARDS, renameKeyDown } from '@/components/ui/rename-input';
@@ -2399,6 +2400,11 @@ function DocumentRow({
             label: 'Rename',
             onSelect: () =>
               setDialog({ kind: 'name', title: 'Rename document', value: doc.title || '', submit: (v) => onRename(doc.id, v) }),
+          },
+          {
+            // #1482 — a shared-space document: the link works for everyone who can see the space.
+            label: 'Copy link',
+            onSelect: () => void copyDocLink(ws, doc.id).then((ok) => ok && toast.success('Link copied')),
           },
           ...(folders.length > 0 || doc.folder_id
             ? [

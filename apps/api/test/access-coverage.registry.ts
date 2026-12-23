@@ -421,6 +421,8 @@ export const ACCESS_COVERAGE: Record<string, AccessClass> = {
   'POST /api/v1/workspaces/:ws/integrations/linear/disconnect': adminOnly(),
   'POST /api/v1/workspaces/:ws/integrations/linear/dry-run': adminOnly(),
   'POST /api/v1/workspaces/:ws/integrations/linear/sync': adminOnly(),
+  'POST /api/v1/workspaces/:ws/integrations/linear/images/dry-run': adminOnly(),
+  'POST /api/v1/workspaces/:ws/integrations/linear/images/copy': adminOnly(),
   'POST /api/v1/workspaces/:ws/integrations/stripe/setup': workspaceLevel('ticket #1470: creates databases in a space the caller can edit (DatabasesService.create asserts it) and, with match_customers, needs creator access on the matched database (assertAccess); returns only ids the caller just created or already named'),
   'POST /api/v1/workspaces/:ws/integrations/shopify/catalogue': workspaceLevel('UNAUDITED: no access primitive referenced in integrations/ — audit whether it can return scoped content'),
   'POST /api/v1/workspaces/:ws/integrations/slack': adminOnly(),

@@ -21,7 +21,9 @@ import { TokensService } from '../tokens/tokens.service';
 import { mintDownloadUrl, verifyDownloadSignature } from './signed-download';
 import { SAFE_IMAGE_MIMES, sniffImageMime } from './image-sniff';
 
-const MAX_BYTES = 10 * 1024 * 1024; // 10 MB — editor images, not bulk file storage
+/** 10 MB — editor images, not bulk file storage. Exported (ticket #1478): the Linear image copy caps its download at the same figure. */
+export const EDITOR_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = EDITOR_IMAGE_MAX_BYTES;
 
 /** Workspace-scoped uploads for rich-text editors (MN-097). Stored via the same
  * storage driver as attachments.
