@@ -90,6 +90,8 @@ const urlsIn = (v: unknown) => [...JSON.stringify(v).matchAll(/https:\/\/uploads
 
 async function importFresh() {
   const linear = app.get(LinearService);
+  // Part 2 copies images DURING the import; this suite starts from what an import leaves when it could not (cap 0: every image is not_attempted, so the text keeps its Linear links).
+  linear.imageCopyCap = 0;
   linear.fetcher = makeLinearFetcher([{
     ...TEAM,
     data: {

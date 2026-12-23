@@ -615,7 +615,10 @@ export class LinearIntegrationsController {
   constructor(private readonly linear: LinearService, private readonly linearImages: LinearImageCopyService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Linear config (key presence + team keys)' })
+  @ApiOperation({
+    summary:
+      'Linear config (key presence + team keys) and the sync status. `sync.images` is the report of the last import that met Linear-hosted images: how many were copied into StoryOS, and `failures` lists each one still pointing at Linear (`reason`, or `not_attempted` when the per-import cap of 300 fetched images was reached) with the records it is in; `POST .../images/copy` copies those later',
+  })
   getConfig(@Req() req: WorkspaceRequest) {
     return this.linear.getConfig(req.membership.workspaceId);
   }
@@ -689,7 +692,7 @@ export class LinearIntegrationsController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Linear-hosted images: what a copy would do - how many images and where, and how many already have a copy. Fetches nothing, writes nothing. Admin only.' })
   imagesDryRun(@Req() req: WorkspaceRequest, @Body() body?: unknown) {
-    return this.linearImages.run(req.membership.workspaceId, req.user.id, { dryRun: true, ...parseImageCopyOptions(body) });
+    return this.linearImages.run(req.membership.workspaceId, req.user.id, { dryRun: true, ...parseImageCopyOptions(body) }, () => this.linear.apiKeyFor(req.membership.workspaceId));
   }
 
   // No @NoRunCredential(): this controller is admin-only and a run credential is capped at `write`, so the sweep (run-credential-outward-sweep.test.ts) derives it
@@ -701,7 +704,7 @@ export class LinearIntegrationsController {
       "Copy the images that descriptions and comments hold as Linear-hosted addresses into StoryOS, and point the text at the copy (only the address changes). Uses the stored Linear key, sent only to Linear's upload host. Safe to run again: finished images are skipped and nothing is stored twice. Answers with the report (`counts`, `failures` with the reason for each image it could not copy, `complete`); at most `limit` (default 100, max 500) images per call, so run it again, sending the `next_offset` it gave, while `complete` is false. Admin only; logged in the audit log (counts only).",
   })
   imagesCopy(@Req() req: WorkspaceRequest, @Body() body?: unknown) {
-    return this.linearImages.run(req.membership.workspaceId, req.user.id, { dryRun: false, ...parseImageCopyOptions(body) });
+    return this.linearImages.run(req.membership.workspaceId, req.user.id, { dryRun: false, ...parseImageCopyOptions(body) }, () => this.linear.apiKeyFor(req.membership.workspaceId));
   }
 
   /** MN-249: the directory's per-row "Disconnect" action — clears the API key + team filter. */
