@@ -538,7 +538,8 @@ describe('who stopped it, on each row of the wake list', () => {
       const many = await measure(agentId);
       expect(one.n).toBe(1);
       expect(many.n).toBe(7);
-      expect(many.queries).toBeLessThanOrEqual(one.queries);
+      // 6 more rows: a per-row query would add 6 or more; allow 3 for unrelated background queries (the strict form flaked 23 vs 22 in a full run)
+      expect(many.queries).toBeLessThanOrEqual(one.queries + 3);
     } finally {
       client.query = original as never;
     }
