@@ -230,11 +230,12 @@ describe('a guest with a grant on the Agents database is not told which computer
     expect(member).toContain('Waiting for your Claude limit to reset at 14:00');
   });
   it('Hire is wrapped in the predicate on the screens that offer it (a guest gets neither the button nor the card); the agent page offers none (ticket #1289 item 2)', () => {
-    // The Agents page's empty-state button moved into AgentsEmpty (ticket #1253): its one gated site is there, the dialog's stays on the page.
-    for (const [rel, n] of [['./agent-page.tsx', 0], ['../../app/w/[ws]/agents/page.tsx', 1]] as const) {
-      const src = readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-      expect(src.match(/canHireAgents\(role\) && \(?\s*<(Button|HireDialog)/g) ?? [], rel).toHaveLength(n);
-    }
+    // The Agents page's empty-state button moved into AgentsEmpty (ticket #1253): its one gated site is there. Hiring is a page now (ticket #1519):
+    // the header button is gated on the list, and the hire page itself refuses anyone the predicate refuses (a guest who types the address).
+    const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+    expect(read('./agent-page.tsx').match(/canHireAgents\(role\) && \(?\s*<Button/g) ?? []).toHaveLength(0);
+    expect(read('../../app/w/[ws]/agents/page.tsx').match(/canHireAgents\(role\) && agents\.length > 0 && \(\s*<Button/g) ?? []).toHaveLength(1);
+    expect(read('./hire-page.tsx')).toContain('!canHireAgents(role) || !dbId');
   });
   it('the empty Agents list offers Hire only through the same predicate (ticket #1291: the action moved into the shared EmptyState, so the gate is a ternary now)', () => {
     const src = readFileSync(fileURLToPath(new URL('./agents-empty.tsx', import.meta.url)), 'utf8');
