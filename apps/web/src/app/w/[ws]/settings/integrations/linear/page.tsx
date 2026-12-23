@@ -39,7 +39,7 @@ import {
   type SyncStatus,
   type WriteBackStatus,
 } from '@/lib/linear-mirror';
-import { CUTOVER_DISCLOSURE, cutoverOutcome, cutoverShouldPoll, skippedNote, type OwnershipTeam } from '@/lib/linear-cutover';
+import { CUTOVER_DISCLOSURE, cutoverOutcome, cutoverShouldPoll, hostedImagesNote, skippedNote, type OwnershipTeam } from '@/lib/linear-cutover';
 
 interface LinearConfig {
   team_keys: string[];
@@ -513,7 +513,11 @@ export default function LinearIntegrationPage() {
                       className="ml-auto"
                       disabled={going || handToStoryOS.isPending || isRunning}
                       onClick={async () => {
-                        const ok = await confirm({ title: `Hand ${t.team_key} to StoryOS?`, message: CUTOVER_DISCLOSURE, confirmLabel: 'Hand to StoryOS' });
+                        const ok = await confirm({
+                          title: `Hand ${t.team_key} to StoryOS?`,
+                          message: [CUTOVER_DISCLOSURE, hostedImagesNote(t)].filter(Boolean).join('\n\n'),
+                          confirmLabel: 'Hand to StoryOS',
+                        });
                         if (ok) handToStoryOS.mutate(t.team_key);
                       }}
                     >
@@ -521,6 +525,11 @@ export default function LinearIntegrationPage() {
                     </Button>
                   )}
                 </div>
+                {hostedImagesNote(t) && (
+                  <p className="text-label text-ink-secondary" data-testid={`linear-images-note-${t.team_key}`}>
+                    {hostedImagesNote(t)}
+                  </p>
+                )}
                 {outcome.kind === 'running' && (
                   <div role="status" data-testid={`linear-cutover-running-${t.team_key}`} className="text-body text-ink-secondary">
                     <p>{outcome.line} You can leave this page.</p>
