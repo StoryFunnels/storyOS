@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CUTOVER_DISCLOSURE, cutoverOutcome, cutoverPercent, cutoverProgressLine, cutoverShouldPoll, skippedNote, type CutoverJob, type OwnershipTeam } from './linear-cutover';
+import { CUTOVER_DISCLOSURE, cutoverOutcome, cutoverPercent, cutoverProgressLine, cutoverShouldPoll, hostedImagesNote, skippedNote, type CutoverJob, type OwnershipTeam } from './linear-cutover';
 
 const job = (over: Partial<CutoverJob> = {}): CutoverJob => ({ state: 'running', started_at: '2026-12-10T10:00:00Z', finished_at: null, progress: null, ...over });
 const team = (cutover: CutoverJob | null, owner: 'linear' | 'storyos' = 'linear'): OwnershipTeam => ({ team_key: 'ISSUE', owner, cut_over_at: null, cutover });
@@ -49,5 +49,23 @@ describe('cutoverOutcome (ticket #1424)', () => {
   it('the disclosure tells the admin it runs on the server and that a failure changes nothing', () => {
     expect(CUTOVER_DISCLOSURE).toMatch(/server/);
     expect(CUTOVER_DISCLOSURE).toMatch(/nothing changes/);
+  });
+});
+
+describe('hostedImagesNote (ticket #1478)', () => {
+  const withImages = (c?: { descriptions: number; comments: number }): OwnershipTeam => ({ team_key: 'ENG', owner: 'linear', cut_over_at: null, cutover: null, linear_hosted_images: c });
+  it('says nothing for a member (no count) and at 0 — an absent count is not zero', () => {
+    expect(hostedImagesNote(withImages(undefined))).toBeNull();
+    expect(hostedImagesNote(withImages({ descriptions: 0, comments: 0 }))).toBeNull();
+  });
+  it('says what is counted (descriptions and comments that hold images), and never promises a repair clears it', () => {
+    const n = hostedImagesNote(withImages({ descriptions: 2, comments: 1 }))!;
+    expect(n).toContain('2 descriptions and 1 comment still hold images that live in Linear.');
+    expect(n).not.toMatch(/repair/i);
+    expect(n).not.toMatch(/\d+ images/);
+  });
+  it('is singular for one, and omits an empty part', () => {
+    expect(hostedImagesNote(withImages({ descriptions: 0, comments: 1 }))).toContain('1 comment still holds an image that lives in Linear.');
+    expect(hostedImagesNote(withImages({ descriptions: 3, comments: 0 }))).toContain('3 descriptions still hold images that live in Linear.');
   });
 });
