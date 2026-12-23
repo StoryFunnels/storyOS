@@ -1,9 +1,13 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
 import {
   TIME_OFF_FIRST_YEAR,
   type TimeOffBooking,
   type TimeOffBookingInput,
+  TIME_OFF_DECIDED_DEFAULT_MONTHS,
+  type TimeOffDecided,
+  type TimeOffDecidedQuery,
+  type TimeOffDecidedRow,
   type TimeOffCalendar,
   type TimeOffQuery,
   type TimeOffRangeKind,
@@ -14,11 +18,12 @@ import {
 } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { memberships, timeOffBookings, timeOffExtraDays, timeOffLeaveTypes, user, workspaces } from '../db/schema';
+import { activityEvents, memberships, timeOffBookings, timeOffExtraDays, timeOffLeaveTypes, user, workspaces } from '../db/schema';
 import { codedException } from '../common/coded-exception';
 import { TimeOffApprovalsNotifier } from './time-off-approvals-notifier';
-import { bookingsVisibleTo, canSeeBalance } from './leave-visibility';
-import { recordRequestApproved, recordRequestDeclined } from './time-off-audit';
+import { cursorTimestampSql, encodeKeysetCursor, keysetCondition } from '../activity/keyset-cursor';
+import { bookingsVisibleTo, canSeeBalance, kindShownTo } from './leave-visibility';
+import { DECISION_EVENT_TYPES, recordRequestApproved, recordRequestDeclined } from './time-off-audit';
 import { TimeOffProjectionSubscriber } from './time-off-projection.subscriber';
 import { countedDays, holidaysOf, type StoredTerms } from './time-off-terms';
 import { resolvedTermsOf, storedTermsOf, storedWorkspaceTerms } from './time-off-terms-store';
@@ -564,6 +569,93 @@ export class TimeOffService {
         ...(left.has(v.id) ? { days_left: left.get(v.id)! } : {}),
       })),
     };
+  }
+
+  /**
+   * Ticket #1451 - the decisions already made, newest first (see `timeOffDecidedQuerySchema`). The SOURCE is the audit events
+   * `time_off.request_approved` / `_declined` that `decide()` and the approvals switch write (never purged: no record id), not the booking
+   * row, because the row forgets: editing a booking, or switching approvals off, clears its decided_* columns, and removing it takes the
+   * decision with it. The booking is joined only for its days, which no event carries. A booking decided before ticket #1436 was never
+   * "decided" (it was simply approved, no decider, no event) and is not here; a decided_* column with no event behind it cannot be
+   * written (both happen in one transaction), so there is no second source to fall back to.
+   *
+   * WHO SEES WHAT: `mine` = decisions on the caller's own requests; `approver` = decisions the caller made, every decision for an admin.
+   * Nobody ever gets a row about another person's request unless they decided it or are an admin. The kind goes through `kindShownTo`
+   * and no balance (days_left, used, ...) is in a row: both are leave-visibility.ts's rules, as for GET …/requests.
+   */
+  async decided(workspaceId: string, me: { userId: string; role: string }, q: TimeOffDecidedQuery): Promise<TimeOffDecided> {
+    const to = q.to ?? null;
+    const anchor = to ? new Date(`${to}T00:00:00Z`) : new Date();
+    const floor = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() - TIME_OFF_DECIDED_DEFAULT_MONTHS, anchor.getUTCDate()));
+    const from = q.from ?? floor.toISOString().slice(0, 10);
+    const personOf = sql<string | null>`${activityEvents.payload}->'object'->>'id'`;
+    const events = await this.db
+      .select({
+        id: activityEvents.id,
+        type: activityEvents.type,
+        actorId: activityEvents.actorId,
+        payload: activityEvents.payload,
+        decidedAt: activityEvents.createdAt,
+        cursorTs: cursorTimestampSql(activityEvents.createdAt),
+      })
+      .from(activityEvents)
+      .where(
+        and(
+          eq(activityEvents.workspaceId, workspaceId),
+          // Literals, never bound parameters: the partial index (activity_time_off_decisions_idx) is only proved to apply to constants.
+          q.status ? sql`${activityEvents.type} = ${sql.raw(`'${DECISION_EVENT_TYPES[q.status]}'`)}` : sql`${activityEvents.type} IN (${sql.raw(Object.values(DECISION_EVENT_TYPES).map((t) => `'${t}'`).join(', '))})`,
+          q.view === 'mine' ? sql`${personOf} = ${me.userId}` : me.role === 'admin' ? undefined : eq(activityEvents.actorId, me.userId),
+          gte(activityEvents.createdAt, new Date(`${from}T00:00:00Z`)),
+          to ? lt(activityEvents.createdAt, new Date(Date.parse(`${to}T00:00:00Z`) + DAY_MS)) : undefined,
+          keysetCondition(activityEvents.createdAt, activityEvents.id, q.cursor),
+        ),
+      )
+      .orderBy(desc(activityEvents.createdAt), desc(activityEvents.id))
+      .limit(q.limit + 1);
+    const page = events.slice(0, q.limit);
+    const last = page[page.length - 1];
+    const bookingIdOf = (e: (typeof page)[number]) => {
+      const id = ((e.payload as { booking?: { id?: unknown } }).booking ?? {}).id;
+      return typeof id === 'string' ? id : null;
+    };
+    const bookingIds = [...new Set(page.map(bookingIdOf).filter((x): x is string => !!x))];
+    const bookings = new Map(
+      bookingIds.length
+        ? (await this.db.select().from(timeOffBookings).where(and(eq(timeOffBookings.workspaceId, workspaceId), inArray(timeOffBookings.id, bookingIds)))).map((b) => [b.id, b] as const)
+        : [],
+    );
+    const personIds = page.map((e) => (e.payload as { object?: { id?: string } }).object?.id);
+    const nameIds = [...new Set([...personIds, ...page.map((e) => e.actorId)].filter((x): x is string => !!x))];
+    const names = new Map(nameIds.length ? (await this.db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, nameIds))).map((u) => [u.id, u.name] as const) : []);
+    const data: TimeOffDecidedRow[] = [];
+    for (const e of page) {
+      const payload = e.payload as { object?: { id?: string; name?: string }; booking?: { id?: string; kind?: string }; note?: string | null; request_note?: string | null; auto?: boolean };
+      const bookingId = bookingIdOf(e);
+      const ownerId = payload.object?.id;
+      if (!bookingId || !ownerId) continue;
+      const b = bookings.get(bookingId);
+      const kind = kindShownTo(me, ownerId, b?.kind ?? payload.booking?.kind ?? 'vacation') as TimeOffDecidedRow['kind'];
+      data.push({
+        id: e.id,
+        booking_id: bookingId,
+        user_id: ownerId,
+        name: names.get(ownerId) ?? payload.object?.name ?? '',
+        kind,
+        start: b?.startDate ?? null,
+        end: b?.endDate ?? null,
+        ...(b?.kind === 'swap' ? { pairs: b.pairs ?? [] } : {}),
+        ...(b?.halfDay ? { half_day: b.halfDay as 'am' | 'pm' } : {}),
+        ...(b?.leaveTypeId ? { leave_type_id: b.leaveTypeId } : {}),
+        decision: e.type === DECISION_EVENT_TYPES.approved ? 'approved' : 'declined',
+        decided_by: { user_id: e.actorId, name: e.actorId ? (names.get(e.actorId) ?? null) : null },
+        decided_at: e.decidedAt.toISOString(),
+        note: payload.note ?? null,
+        request_note: payload.request_note ?? null,
+        auto: payload.auto === true,
+        booking_status: b ? (b.status as TimeOffStatus) : null,
+      });
+    }
+    return { data, next_cursor: events.length > q.limit && last ? encodeKeysetCursor({ t: last.cursorTs, id: last.id }) : null, from, to };
   }
 
   /**

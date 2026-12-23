@@ -14690,6 +14690,94 @@
         "x-min-role": "member"
       }
     },
+    "/api/v1/workspaces/{ws}/time-off/requests/decided": {
+      "get": {
+        "description": "Each row: the request (who asked, kind, days as they stand now), `decision` approved|declined, `decided_by`, `decided_at`, the decider's `note`, the asker's `request_note`, `auto` (approved by an admin switching approvals off) and `booking_status` (its status now: null when the booking was removed, and then start/end are null). Filter by `status`, and by `from`/`to` (calendar days, UTC, on the day it was decided; default window: the 12 months before `to`, or before today). Paginated: `limit` (1-100, default 50) and `next_cursor` -> `cursor`. view=mine is any member's own; view=approver lists what the caller decided, so a member who decides nothing gets an empty list. Never a balance (days left): that stays in the request being decided. Kept for good: decisions do not expire.",
+        "operationId": "TimeOffController_decided",
+        "parameters": [
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "mine",
+              "type": "string",
+              "enum": [
+                "mine",
+                "approver"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "approved",
+                "declined"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 500,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Decided history: the decisions made on my own requests (view=mine) or by me (view=approver; an admin: everyone's), newest first",
+        "tags": [
+          "time-off"
+        ],
+        "x-min-role": "member"
+      }
+    },
     "/api/v1/workspaces/{ws}/time-off/requests/{booking}/approve": {
       "post": {
         "operationId": "TimeOffController_approve",

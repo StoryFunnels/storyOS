@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
-import { timeOffBookingInputSchema, timeOffDecisionInputSchema, timeOffExtraDayInputSchema, timeOffLeaveTypeInputSchema, timeOffQuerySchema, timeOffTermsPatchSchema, timeOffTermsQuerySchema } from '@storyos/schemas';
+import { timeOffBookingInputSchema, timeOffDecidedQuerySchema, timeOffDecisionInputSchema, timeOffExtraDayInputSchema, timeOffLeaveTypeInputSchema, timeOffQuerySchema, timeOffTermsPatchSchema, timeOffTermsQuerySchema } from '@storyos/schemas';
 import { AuthGuard } from '../auth/auth.guard';
 import { MinRole, WorkspaceAccessGuard } from '../workspaces/workspace-access.guard';
 import type { WorkspaceRequest } from '../workspaces/workspace-access.guard';
@@ -13,6 +13,7 @@ class TimeOffBookingDto extends createZodDto(timeOffBookingInputSchema) {}
 class TimeOffTermsPatchDto extends createZodDto(timeOffTermsPatchSchema) {}
 class TimeOffTermsQueryDto extends createZodDto(timeOffTermsQuerySchema) {}
 class TimeOffExtraDayDto extends createZodDto(timeOffExtraDayInputSchema) {}
+class TimeOffDecidedQueryDto extends createZodDto(timeOffDecidedQuerySchema) {}
 class TimeOffDecisionDto extends createZodDto(timeOffDecisionInputSchema) {}
 class TimeOffLeaveTypeDto extends createZodDto(timeOffLeaveTypeInputSchema) {}
 
@@ -75,6 +76,17 @@ export class TimeOffController {
   async requests(@Req() req: WorkspaceRequest) {
     await this.timeOff.assertEnabled(req.membership.workspaceId);
     return this.timeOff.requests(req.membership.workspaceId, { userId: req.user.id, role: req.membership.role });
+  }
+
+  @Get('requests/decided')
+  @ApiOperation({
+    summary: 'Decided history: the decisions made on my own requests (view=mine) or by me (view=approver; an admin: everyone\'s), newest first',
+    description:
+      'Each row: the request (who asked, kind, days as they stand now), `decision` approved|declined, `decided_by`, `decided_at`, the decider\'s `note`, the asker\'s `request_note`, `auto` (approved by an admin switching approvals off) and `booking_status` (its status now: null when the booking was removed, and then start/end are null). Filter by `status`, and by `from`/`to` (calendar days, UTC, on the day it was decided; default window: the 12 months before `to`, or before today). Paginated: `limit` (1-100, default 50) and `next_cursor` -> `cursor`. view=mine is any member\'s own; view=approver lists what the caller decided, so a member who decides nothing gets an empty list. Never a balance (days left): that stays in the request being decided. Kept for good: decisions do not expire.',
+  })
+  async decided(@Req() req: WorkspaceRequest, @Query() query: TimeOffDecidedQueryDto) {
+    await this.timeOff.assertEnabled(req.membership.workspaceId);
+    return this.timeOff.decided(req.membership.workspaceId, { userId: req.user.id, role: req.membership.role }, query);
   }
 
   @Post('requests/:booking/approve')
