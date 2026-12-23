@@ -105,6 +105,9 @@ export function toCompleteRequest(nonce: string, result: AdapterResult): Complet
     nonce,
     exit: result.exit,
     usage: result.usage ? { tokens_in: Math.max(0, Math.trunc(result.usage.tokensIn)), tokens_out: Math.max(0, Math.trunc(result.usage.tokensOut)) } : null,
+    // ticket #1486: only what the tool reported. A run with no cost sends NO key (an older server ignores it either way).
+    ...(typeof result.estimatedCostUsd === 'number' && Number.isFinite(result.estimatedCostUsd) && result.estimatedCostUsd >= 0 ? { estimated_cost_usd: result.estimatedCostUsd } : {}),
+    ...(result.model ? { model: result.model.slice(0, 200) } : {}),
     ...(result.sessionId ? { session_id: result.sessionId.slice(0, 200) } : {}),
     summary: cap(result.summary, SUMMARY_MAX_CHARS) ?? '',
     ...(result.error ? { error: cap(result.error, ERROR_MAX_CHARS) } : {}),

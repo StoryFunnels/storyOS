@@ -883,6 +883,9 @@ export class AgentWakesService {
       toolVersion,
       exit: input.exit,
       usage,
+      // ticket #1486: absent from an older Runner, which leaves the Run's cost and model EMPTY (never 0, never a guess).
+      ...(input.estimated_cost_usd != null ? { estimatedCostUsd: input.estimated_cost_usd } : {}),
+      ...(input.model ? { model: input.model } : {}),
       sessionId: input.session_id,
       summary: input.summary,
       ...(until ? { limitResumesAt: until } : {}),

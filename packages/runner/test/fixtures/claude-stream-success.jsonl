@@ -1,0 +1,4 @@
+{"type":"system","subtype":"hook_started","hook_name":"ignored"}
+{"type":"system","subtype":"init","cwd":"/work/agent","session_id":"0b8e4c1a-6f27-4d0e-9c53-7a1d2e3f4b5c","tools":["mcp__storyos__add_comment"],"mcp_servers":[{"name":"storyos","status":"connected"}],"model":"claude-sonnet-5-6","permissionMode":"default","apiKeySource":"none","claude_code_version":"2.1.104"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":8120,"duration_api_ms":7410,"num_turns":4,"result":"Commented on #12.","stop_reason":"end_turn","session_id":"0b8e4c1a-6f27-4d0e-9c53-7a1d2e3f4b5c","total_cost_usd":0.0421337,"usage":{"input_tokens":210,"cache_creation_input_tokens":1500,"cache_read_input_tokens":9000,"output_tokens":340},"modelUsage":{"claude-sonnet-5-6":{"inputTokens":210,"outputTokens":340,"costUSD":0.0421337}},"permission_denials":[],"terminal_reason":"completed"}

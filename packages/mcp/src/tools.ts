@@ -876,6 +876,7 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   get_agent_wake_summary: 'read',
   // #1138 — read-only on purpose: an agent's budget is set by the person who manages it (the API refuses an agent writing its own), so the tool only reads it.
   get_agent_budget: 'read',
+  get_agent_usage: 'read',
   // #231 — read-only on purpose: the rules that refuse an agent's writes are not the agent's to change (see coverage.ts).
   list_validation_rules: 'read',
   get_validation_rule_violations: 'read',
@@ -8846,6 +8847,31 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     handle<{ workspace: string; agent: string }>(async ({ workspace, agent }) => {
       const ws = await resolveWorkspace(client, workspace);
       const res = await unwrap<unknown>(client.GET('/api/v1/workspaces/{ws}/agents/{agent}/budget', { params: { path: { ws: ws.id, agent } } } as never));
+      return text(res);
+    }),
+  );
+
+  reg(
+    'get_agent_usage',
+    {
+      title: 'What agents used: runs, tokens and estimated cost',
+      short:
+        'Estimated usage by agent/model/week; not a bill. [Full notes: get_started section "TOOL NOTES get_agent_usage"]',
+      description:
+        "What your agents used, in ONE read: `totals`, `by_agent`, `by_model` and `by_week`, each bucket {runs, tokens_in, tokens_out, estimated_cost_usd, runs_without_cost, runs_without_tokens, runs_unfinished}. `period`: this_month (default), last_month or last_12_weeks (twelve ISO weeks ending with the current, part-way week). Months are UTC calendar months and weeks start on MONDAY, UTC; `period.to` is exclusive. A run counts in the period its Run record was created in, and only a run a Runner started counts: the same rule as get_agent_budget, so the two agree. `agent` narrows it to one agent (its record uuid). READ THE COST CAREFULLY: `estimated_cost_usd` is an ESTIMATE at API prices, from what each tool reported. It is NOT a bill: on a subscription nobody is charged it, and StoryOS does not charge for it; the usage is on the customer's own AI account. Say 'estimated' or 'at API prices', never 'cost you' or 'spent'. It is null, never 0, in a bucket where no run reported a cost, and `runs_without_cost` counts the runs that have none (an older Runner, a tool that did not say, or a run still in progress; `runs_unfinished` is the in-progress part). While runs_without_cost is above 0 the figure is a lower bound: say \"at least\" and name that number. The same holds for tokens (`runs_without_tokens`). `by_model` groups by the model name exactly as the tool reported it, version included (for example claude-sonnet-5-6 and claude-sonnet-5-6[1m] are two rows): quote the name as given, never shorten or map it; `model: null` is the runs that did not say. `by_week` lists every week of the period, weeks with no runs included (runs 0, the rest null). `by_agent` and `by_model` come most estimated cost first. You see only what you may read: you need access to both the Agents and the Runs databases, else the answer is the 404 a missing agent gets. Quote these numbers, never estimate them.",
+      inputSchema: {
+        workspace: z.string(),
+        period: z.enum(['this_month', 'last_month', 'last_12_weeks']).optional().describe('Default this_month. last_12_weeks is twelve ISO weeks (Monday start, UTC) ending with the current one.'),
+        agent: z.string().optional().describe("Only this agent's runs (the agent record's uuid from get_agents or list_agent_wakes)."),
+      },
+    },
+    handle<{ workspace: string; period?: 'this_month' | 'last_month' | 'last_12_weeks'; agent?: string }>(async ({ workspace, period, agent }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const res = await unwrap<unknown>(
+        client.GET('/api/v1/workspaces/{ws}/agent-runs/usage', {
+          params: { path: { ws: ws.id }, query: { ...(period ? { period } : {}), ...(agent ? { agent } : {}) } },
+        } as never),
+      );
       return text(res);
     }),
   );

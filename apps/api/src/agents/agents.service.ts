@@ -71,7 +71,7 @@ import { AgentWakesService } from '../runners/agent-wakes.service';
 import type { EnqueueResult, WakeRow } from '../runners/agent-wakes.service';
 import type { WakeReason } from '../runners/wake.constants';
 import { BUDGET_FIELD_NAMES } from '../runners/agent-budget';
-import { EXIT_LABEL, RUNNER_RUN_FIELD_NAMES, addUsage, capSummary } from '../runners/run-record';
+import { EXIT_LABEL, RUNNER_RUN_FIELD_NAMES, addCost, addUsage, capSummary } from '../runners/run-record';
 import type { RunResult } from '../runners/run-record';
 
 type Database = typeof databasesTable.$inferSelect;
@@ -440,6 +440,11 @@ export class AgentsService implements OnModuleInit {
       // Tokens as the tool reported them. EMPTY when it did not: never zero-filled (CLAUDE.md, never guess numbers).
       tokens_in: { display_name: 'Tokens in', type: 'number', config: {} },
       tokens_out: { display_name: 'Tokens out', type: 'number', config: {} },
+      // ticket #1486: what the tool says the tokens would have cost at API prices. An ESTIMATE, not a bill (a subscription is not billed per
+      // token), and EMPTY when the tool did not say: never 0. The Runs database's older `cost` field is what StoryOS charged, a different thing.
+      estimated_cost_usd: { display_name: 'Estimated cost (USD)', type: 'number', config: { format: 'currency', currency_code: 'USD', precision: 4 } },
+      // The model exactly as the tool named it, version and all. Never mapped, shortened or guessed; empty when the tool did not say.
+      model: { display_name: 'Model', type: 'text', config: {} },
       summary: { display_name: 'Summary', type: 'text', config: { multiline: true } },
       session_id: { display_name: 'Session id', type: 'text', config: {} },
       limit_resumes_at: { display_name: 'Limit resumes at', type: 'date', config: { include_time: true } },
@@ -1812,11 +1817,14 @@ export class AgentsService implements OnModuleInit {
         values['exit'] = exitIds.get(EXIT_LABEL[result.exit]) ?? null;
       }
       if (result.limitResumesAt) values['limit_resumes_at'] = result.limitResumesAt.toISOString();
+      const asNumber = (v: unknown) => (typeof v === 'number' ? v : null);
       if (result.attemptEnded && result.usage) {
-        const asNumber = (v: unknown) => (typeof v === 'number' ? v : null);
         values['tokens_in'] = addUsage(asNumber(prev['tokens_in']), result.usage.tokensIn);
         values['tokens_out'] = addUsage(asNumber(prev['tokens_out']), result.usage.tokensOut);
       }
+      // ticket #1486: only what the tool reported. Cost is added up over the attempts like tokens; the model is the latest one named.
+      if (result.attemptEnded && result.estimatedCostUsd != null) values['estimated_cost_usd'] = addCost(asNumber(prev['estimated_cost_usd']), result.estimatedCostUsd);
+      if (result.attemptEnded && result.model) values['model'] = result.model;
     }
     if (note) {
       const before = run.values['steps'] ? blocksToMarkdown(run.values['steps']) : '';

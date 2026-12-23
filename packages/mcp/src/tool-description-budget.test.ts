@@ -205,9 +205,23 @@ describe('ticket #1262 - a short description carries its pointer, and the gramma
   it('the long grammars come FIRST in the index, so a client that lists it in order meets them before the generated tail', async () => {
     const started = await customer.started();
     const at = (t: string) => started.indexOf(`\n${toolNotesSection(t)}\n`);
-    const generated = [...customer.notes.keys()].find((t) => !/^(create_automation|install_pack|add_field|create_source|create_agent_trigger|create_skill|update_skill|run_skill|get_history|get_my_work|list_agent_wakes|list_runners|list_ai_connections|get_agent_budget|list_agent_write_gates)$/.test(t))!;
+    const generated = [...customer.notes.keys()].find((t) => !/^(create_automation|install_pack|add_field|create_source|create_agent_trigger|create_skill|update_skill|run_skill|get_history|get_my_work|list_agent_wakes|list_runners|list_ai_connections|get_agent_budget|get_agent_usage|list_agent_write_gates)$/.test(t))!;
     for (const t of ['create_automation', 'install_pack', 'add_field', 'create_source']) expect(at(t), t).toBeGreaterThan(0);
     for (const t of ['create_automation', 'install_pack', 'add_field', 'create_source']) expect(at(t), `${t} before ${generated}`).toBeLessThan(at(generated));
+  });
+
+  it('get_agent_usage never reads as a bill: the short text says estimated and not a bill, and the full note adds at API prices, "at least", and keep the model name as reported (ticket #1486)', () => {
+    const short = customer.descriptions.get('get_agent_usage')!;
+    expect(short).toMatch(/Estimated usage/);
+    expect(short).toMatch(/not a bill/);
+    const full = customer.notes.get('get_agent_usage')!;
+    expect(full).toMatch(/NOT a bill/);
+    expect(full).toMatch(/estimate at API prices/i);
+    expect(full).toMatch(/say \\?"at least\\?"/);
+    expect(full).toMatch(/customer's own AI account/);
+    expect(full).toMatch(/runs_without_cost/);
+    expect(full).toMatch(/exactly as the tool reported it, version included/);
+    expect(full).toMatch(/null, never 0/);
   });
 
   it('what a shortened description still says at call time (the essentials), so a model that never calls get_started is not misled', () => {

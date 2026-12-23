@@ -137,6 +137,10 @@ export interface CompleteRequest {
   exit: ExitKind;
   /** `null` means the tool did not report usage. NEVER zero-filled. */
   usage?: { tokens_in: number; tokens_out: number } | null;
+  /** What the tool says the tokens would have cost at API prices (US dollars). An estimate, not a bill. Left out when the tool did not say: never 0 for "unknown". */
+  estimated_cost_usd?: number;
+  /** The model exactly as the tool named it, version and all. Left out when the tool did not say. */
+  model?: string;
   session_id?: string;
   summary?: string;
   error?: string;
@@ -179,6 +183,6 @@ export const REQUEST_CONTRACT = {
   WakeCompleteDto: {
     path: '/api/v1/runner/v1/wakes/{id}/complete',
     required: ['nonce', 'exit'],
-    optional: ['usage', 'session_id', 'summary', 'error', 'limit_reached_until', 'tool_version'],
+    optional: ['usage', 'estimated_cost_usd', 'model', 'session_id', 'summary', 'error', 'limit_reached_until', 'tool_version'],
   },
 } as const;

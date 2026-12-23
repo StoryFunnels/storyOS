@@ -7,7 +7,7 @@ import { nullLogger } from '../../log.js';
 import type { Logger } from '../../log.js';
 import { findOnPath } from '../detect.js';
 import type { AdapterResult, Detection, RunnerAdapter, WakeContext } from '../types.js';
-import { interpret, newStreamState, readLine, usageOf } from './events.js';
+import { costOf, interpret, modelOf, newStreamState, readLine, usageOf } from './events.js';
 import { runProcess } from './process.js';
 import type { ProcessRunner } from './process.js';
 import { MCP_BLOCKING_ENV } from './pins.js';
@@ -178,7 +178,7 @@ export class ClaudeCodeAdapter implements RunnerAdapter {
     const used = state.toolCalls.length ? [...new Set(state.toolCalls)].join(', ') : 'none';
     const tokens = usageOf(state);
     this.log.info(
-      `wake ${wake.wakeId}: claude-code ${result.exit}; ${state.result?.numTurns ?? '?'} turns, tools used: ${used}; tokens ${tokens ? `${tokens.tokensIn} in / ${tokens.tokensOut} out` : 'not reported'}; mcp ${state.init?.mcpServers.map((s) => `${s.name}=${s.status}`).join(',') || 'unknown'}; permission mode ${state.init?.permissionMode ?? 'unknown'}`,
+      `wake ${wake.wakeId}: claude-code ${result.exit}; ${state.result?.numTurns ?? '?'} turns, tools used: ${used}; tokens ${tokens ? `${tokens.tokensIn} in / ${tokens.tokensOut} out` : 'not reported'}; model ${modelOf(state) ?? 'not reported'}; estimated cost (API prices, not a bill) ${costOf(state) === null ? 'not reported' : `$${costOf(state)}`}; mcp ${state.init?.mcpServers.map((s) => `${s.name}=${s.status}`).join(',') || 'unknown'}; permission mode ${state.init?.permissionMode ?? 'unknown'}`,
     );
     if (state.result?.denials.length) this.log.warn(`wake ${wake.wakeId}: the allowlist refused: ${[...new Set(state.result.denials)].join(', ')}`);
     if (state.init?.mcpServers.some((s) => s.name === MCP_SERVER_NAME && s.status !== 'connected')) {

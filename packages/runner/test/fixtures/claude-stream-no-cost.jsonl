@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"1c9f5d2b-7a38-4e1f-8d64-8b2e3f4a5c6d","mcp_servers":[{"name":"storyos","status":"connected"}],"permissionMode":"default","apiKeySource":"none","claude_code_version":"2.1.104"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Done.","session_id":"1c9f5d2b-7a38-4e1f-8d64-8b2e3f4a5c6d","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5},"permission_denials":[]}

@@ -5619,6 +5619,7 @@ describe('agent wake queue tools (#1130)', () => {
         if (path === '/api/v1/workspaces/{ws}/agent-wakes') return { data: { data: [{ id: 'w1', run_state: { state: 'waiting_for_runner' } }], next_cursor: null } };
         if (path === '/api/v1/workspaces/{ws}/agent-wakes/summary') return { data: { agents: [], waiting_total: 3, agents_that_cannot_run: 1 } };
         if (path === '/api/v1/workspaces/{ws}/agents/{agent}/catch-up') return { data: { total: 7, listed_total: 7, not_listed: 0, items: [{ id: 'r1', title: 'Acme Co (sample)' }], limit: 1, offset: 0, truncated: true } };
+        if (path === '/api/v1/workspaces/{ws}/agent-runs/usage') return { data: { period: { key: 'this_month' }, totals: { runs: 3, tokens_in: null, tokens_out: null, estimated_cost_usd: null, runs_without_cost: 3 }, by_model: [{ model: 'claude-sonnet-5-6[1m]', runs: 1, estimated_cost_usd: null }] } };
         if (path === '/api/v1/workspaces/{ws}/agents/{agent}/budget') return { data: { state: 'paused', paused_reason: 'tokens', tokens: { limit: 1000, used: null, state: 'not_measured' } } };
         throw new Error(`unmocked GET ${path}`);
       },
@@ -5660,6 +5661,16 @@ describe('agent wake queue tools (#1130)', () => {
     expect(res.isError).toBeUndefined();
     expect(JSON.parse(res.content[0]!.text)).toMatchObject({ state: 'paused', tokens: { used: null, state: 'not_measured' } });
     expect(gets.some((g) => g.path === '/api/v1/workspaces/{ws}/agents/{agent}/budget')).toBe(true);
+  });
+
+  it('get_agent_usage sends the period and agent as given, leaves them out when absent, and returns a null cost and the raw model untouched (never 0, never mapped)', async () => {
+    const { handlers, gets } = harness();
+    const bare = await call(handlers.get('get_agent_usage')!, { workspace: 'JCM Agency' });
+    expect(bare.isError).toBeUndefined();
+    expect(JSON.parse(bare.content[0]!.text)).toMatchObject({ totals: { runs: 3, estimated_cost_usd: null, runs_without_cost: 3 }, by_model: [{ model: 'claude-sonnet-5-6[1m]' }] });
+    expect(gets.find((g) => g.path === '/api/v1/workspaces/{ws}/agent-runs/usage')!.query).toEqual({});
+    await call(handlers.get('get_agent_usage')!, { workspace: 'JCM Agency', period: 'last_12_weeks', agent: 'agent-uuid' });
+    expect(gets.filter((g) => g.path === '/api/v1/workspaces/{ws}/agent-runs/usage')[1]!.query).toEqual({ period: 'last_12_weeks', agent: 'agent-uuid' });
   });
 
   it('create_agent_trigger takes a relation field instead of a state, and refuses mixing the two', async () => {

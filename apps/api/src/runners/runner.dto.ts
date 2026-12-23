@@ -61,6 +61,14 @@ export const wakeCompleteSchema = z.object({
   nonce: z.string().min(1).max(100),
   exit: z.enum(['ok', 'error', 'limit_reached', 'aborted', 'timeout']),
   usage: z.object({ tokens_in: z.number().int().min(0), tokens_out: z.number().int().min(0) }).nullable().optional(),
+  /**
+   * ticket #1486: what the tool says the tokens would have cost at API prices, in US dollars. An ESTIMATE, not a bill (a subscription is
+   * not billed per token). Optional, and a Runner that predates this ticket never sends it: the run then has NO cost (empty, never 0).
+   * A Runner sends it only when the tool reported it, so `null` is accepted for a client that spells "not reported" that way.
+   */
+  estimated_cost_usd: z.number().min(0).max(1_000_000).nullable().optional(),
+  /** ticket #1486: the model as the tool named it, version and all. Stored exactly as sent (never mapped or shortened); empty = not reported. */
+  model: z.string().trim().max(200).nullable().optional(),
   session_id: z.string().max(200).optional(),
   summary: z.string().max(20_000).optional(),
   error: z.string().max(5_000).optional(),

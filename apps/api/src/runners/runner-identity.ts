@@ -22,7 +22,7 @@ export const MASKED_RUNNER_NAME = 'a Runner';
 /**
  * The Agent runs fields (api names) that identify the Runner a run was on. `tool_version` names the tool as `tool` does.
  * Not in this list on purpose: `exit`, `tokens_in`, `tokens_out`, `summary`, `session_id`, `limit_resumes_at` and `wake_reason`,
- * which say what happened, not which computer it happened on.
+ * `estimated_cost_usd`, `model` (ticket #1486), which say what happened, not which computer it happened on.
  */
 export const RUNNER_IDENTITY_RUN_FIELDS: readonly string[] = ['runner', 'tool', 'tool_version'];
 

@@ -182,7 +182,10 @@ export interface InterpretInput {
 
 export function interpret({ state, outcome, toolVersion, now }: InterpretInput): AdapterResult {
   const sessionId = state.result?.sessionId ?? state.init?.sessionId;
-  const base = { toolVersion, ...(sessionId ? { sessionId } : {}) };
+  const cost = costOf(state);
+  const model = modelOf(state);
+  // Cost and model ride along on every result built from a stream, whatever the exit: a run that failed or hit a limit still spent them.
+  const base = { toolVersion, ...(sessionId ? { sessionId } : {}), ...(cost !== null ? { estimatedCostUsd: cost } : {}), ...(model ? { model } : {}) };
   const usage = usageOf(state);
 
   if (outcome.spawnError) {
@@ -229,4 +232,20 @@ export function usageOf(state: StreamState): { tokensIn: number; tokensOut: numb
   const u = state.result?.usage;
   if (!u) return null;
   return { tokensIn: u.input + u.cacheCreate + u.cacheRead, tokensOut: u.output };
+}
+
+/**
+ * What the CLI says the session would have cost at API prices (`total_cost_usd` on the result event), or `null` when it said nothing.
+ * An estimate: a subscription is not billed per token. A reported 0 stays 0 (the tool said it); a result without the field, a failed
+ * parse or a negative or non-finite number is `null`, because unknown is never zero-filled.
+ */
+export function costOf(state: StreamState): number | null {
+  const c = state.result?.costUsd;
+  return typeof c === 'number' && Number.isFinite(c) && c >= 0 ? c : null;
+}
+
+/** The model exactly as the CLI's init event named it, version and all (never normalised, shortened or mapped), or `null`. */
+export function modelOf(state: StreamState): string | null {
+  const m = state.init?.model;
+  return typeof m === 'string' && m.trim() !== '' ? m : null;
 }

@@ -327,6 +327,18 @@ describe('what is reported', () => {
     expect(toCompleteRequest('n', { ...ok(), usage: { tokensIn: 12.9, tokensOut: 3 } }).usage).toEqual({ tokens_in: 12, tokens_out: 3 });
   });
 
+  it('#1486: the estimated cost and the model go on the wire only when the tool reported them, whole and unchanged; a run without them sends neither key', () => {
+    const none = toCompleteRequest('n', ok());
+    expect('estimated_cost_usd' in none).toBe(false);
+    expect('model' in none).toBe(false);
+    const both = toCompleteRequest('n', { ...ok(), estimatedCostUsd: 0.0421337, model: 'claude-sonnet-5-6' });
+    expect(both).toMatchObject({ estimated_cost_usd: 0.0421337, model: 'claude-sonnet-5-6' });
+    expect(toCompleteRequest('n', { ...ok(), estimatedCostUsd: 0 }).estimated_cost_usd).toBe(0); // a reported zero is a zero
+    expect('estimated_cost_usd' in toCompleteRequest('n', { ...ok(), estimatedCostUsd: Number.NaN })).toBe(false);
+    expect('estimated_cost_usd' in toCompleteRequest('n', { ...ok(), estimatedCostUsd: -2 })).toBe(false);
+    expect(toCompleteRequest('n', { ...ok(), model: 'm'.repeat(300) }).model).toHaveLength(200);
+  });
+
   it('caps a long summary and SAYS it cut', () => {
     const body = toCompleteRequest('n', { ...ok(), summary: 'x'.repeat(SUMMARY_MAX_CHARS + 50) });
     expect(body.summary!.length).toBeLessThan(SUMMARY_MAX_CHARS + 100);
