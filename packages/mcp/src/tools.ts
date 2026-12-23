@@ -181,6 +181,23 @@ export const TOOL_NOTES_HEADING = 'TOOL NOTES';
 export const toolNotesSection = (tool: string): string => `${TOOL_NOTES_HEADING} ${tool}`;
 /** The pointer a shortened description ends on: names the exact section, so a model never has to guess or fetch everything. */
 export const toolNotesPointer = (tool: string): string => ` [Full notes: get_started section "${toolNotesSection(tool)}"]`;
+/**
+ * Ticket #1503 - the full text of import_from_tool, kept OUT of the listed description (ticket #1262's budget) and served by get_started
+ * as its TOOL NOTES section. One tool for every source, so a source added later needs no new tool.
+ */
+const IMPORT_FROM_TOOL_NOTES = [
+  'Moves work in from another tool (Linear today; a source added later is reached through this same tool). One `action` per call:',
+  '- sources: the tools that can be moved from, whether the caller may use each, and whether it is connected. A tool that is not connected carries connect_url, the StoryOS page where a person connects it.',
+  '- list: what can be imported from one source (`source`): boards, bases, lists or teams, with the counts the source gives.',
+  '- preview: `source` (+ `items` from list, + `options`) returns how it maps, how many records, what will not come across, and a preview_id valid for 30 minutes. Writes nothing.',
+  '- start: `preview_id` (+ `invite_people`) starts the import and answers at once with a run_id. It is refused, and nothing is written, without a valid, unexpired preview_id made by the same person in the same workspace; it is refused too when the source holds more than the preview showed.',
+  '- status: `source` + `run_id` returns running, done or failed, with progress.',
+  '- report: `source` + `run_id` returns what was created, what did not come across and why, and any problems.',
+  'No key, token or password is accepted by any argument or returned in any answer; a source is connected by a person on its StoryOS settings page. `invite_people` names people the preview found, each by name; an import invites nobody otherwise.',
+  'The caller needs the role the source\'s own screen needs (Linear: workspace admin) and gets that screen\'s refusal otherwise; an agent run cannot list, preview or start.',
+  'Linear imports the teams chosen in its settings, so `items` stays empty; its options are scope (open_and_recent or all) and include_history (true or false).',
+].join('\n');
+
 export const FILTERS_SECTION = 'FILTERS';
 export const ICONS_SECTION = 'ICONS';
 /**
@@ -205,6 +222,7 @@ export const WORKING_NOTES_TEXT = [
   'Choosing between tools: create_document holds one page of prose (a summary, a plan, meeting notes), so a database or an unrelated record need not be invented for it. list_templates before hand-building an ordinary shape, then apply_template. get_links for a database link, a view link or a batch of record links (the record tools already return a `url`). get_view when a view id comes from a shared link or list_space_views and it is not known whether it belongs to a database or a space. set_favorite after building something a person asked for, so they can find it again.',
   'Previews and options: install_pack with preview:true first shows per database create / reuse / collision and changes nothing; it is most useful on a workspace that already has data. Its reuse_databases names which database to reuse when several share a name. link_records with replace:true re-points or clears a one-to-many link. add_field takes `workflow` for the one lifecycle status field and `select` for ordinary choices. create_source starts from the proposed_field_mapping discover_source_fields returns. To have an agent apply a skill, name the skill in that agent\'s Skills field (run_skill itself runs no model). create_agent_trigger leaves human_gate off for an agent that should wake by itself. Colours are auto-assigned at random on create, so pass distinct colours to create_database, create_space and update_space when building several.',
   'Care with other people\'s things: archive nothing with mark_notifications on someone\'s behalf without being asked, since a notification an agent archived is one the person never saw; reading and reporting is usually the useful act. To stop a skill being suggested, edit its when_to_use rather than delete_skill, which is permanent. To correct a comment of your own, update_comment it rather than posting a second one that contradicts the first. Read a version before restore_version, because a snapshot list carries titles and timestamps, not values. Read the run run_agent returns rather than assuming success from the absence of an error. set_default_view deliberately after building several views: an agent that creates the right board and leaves the wrong view in front of everyone has hidden the work.',
+  'Moving from another tool: import_from_tool takes the steps in order, and each is the person\'s to approve. sources first; when a source is not connected, give the person the connect link it carries and stop (never ask for a key or password, and never put one in an argument). Then preview, show the person what will not come across and wait for their yes, then start from that preview, then status until done, then report. Invite nobody unless the person named those people.',
   'Explaining what a person sees: list_runners shows why an agent is not running; list_grants shows a person\'s personal grants and exceptions, and get_effective_access shows why a database is missing for one person and present for another (a team share, an exception, or nothing), after which list_teams shows what each team is shared with; list_invites shows whether a colleague simply has not accepted yet; get_personal_filter shows whether a personal filter is why a view looks wrong; get_run_quota is worth checking before building a rule that fires on every record change; remove_sample_data once the real data is in.',
 ].join('\n');
 
@@ -1131,6 +1149,8 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   // Ticket #1441: sender-side sign requests. Reading is read; asking, reminding and revoking are write (the API needs a member who can edit the record).
   list_sign_requests: 'read',
   request_signature: 'write',
+  // Ticket #1503: sources/status/report read; preview reads the other tool; start writes records. One tool, so write.
+  import_from_tool: 'write',
   attach_file: 'write',
   delete_attachment: 'write',
   run_button: 'write',
@@ -3469,6 +3489,60 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       // Ticket #1436: with approvals on, a booking by a person with an approver is a REQUEST: say so, and who it waits for.
       const waiting = saved['status'] === 'pending' ? { note: `requested, waiting for ${(saved['approver'] as { name?: string } | null)?.name ?? 'an admin'}` } : {};
       return text({ [action === 'change' ? 'changed' : 'marked']: saved, ...waiting });
+    }),
+  );
+
+  // ============ Move from another tool (ticket #1503) ============
+  // ONE tool for every source, with an `action`: a new source needs no new tool, and #1262's description budget has room for one lead only.
+  // The routes enforce everything (the source's own role, a valid preview before any write, no credential in or out); this block adds none.
+  reg(
+    'import_from_tool',
+    {
+      title: 'Move from another tool',
+      description: IMPORT_FROM_TOOL_NOTES,
+      short: 'Move work in from another tool (Linear, more later): action sources, list, preview, start, status or report. Preview first. No key is ever sent.',
+      inputSchema: {
+        workspace: z.string(),
+        action: z.enum(['sources', 'list', 'preview', 'start', 'status', 'report']),
+        source: z.string().optional().describe('From action sources, e.g. linear.'),
+        items: z.array(z.string()).optional().describe('list/preview: ids from action list. Leave out for linear.'),
+        options: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('preview: source options, e.g. linear scope, include_history. Never a key.'),
+        preview_id: z.string().optional().describe('start: the id preview returned.'),
+        run_id: z.string().optional().describe('status/report: the id start returned.'),
+        invite_people: z.array(z.string()).optional().describe('start: people to invite, by name, only if asked.'),
+      },
+    },
+    handle<{
+      workspace: string;
+      action: 'sources' | 'list' | 'preview' | 'start' | 'status' | 'report';
+      source?: string;
+      items?: string[];
+      options?: Record<string, string | number | boolean>;
+      preview_id?: string;
+      run_id?: string;
+      invite_people?: string[];
+    }>(async ({ workspace, action, source, items, options, preview_id, run_id, invite_people }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const path = { ws: ws.id };
+      if (action === 'sources') return text(await unwrap(client.GET('/api/v1/workspaces/{ws}/imports/sources', { params: { path } } as never)));
+      if (action === 'start') {
+        if (!preview_id) throw new Error('start needs `preview_id`: the id action "preview" returned. Nothing was written.');
+        return text(await unwrap(client.POST('/api/v1/workspaces/{ws}/imports', { params: { path }, body: { preview_id, ...(source ? { source } : {}), ...(invite_people?.length ? { invite_people } : {}) } } as never)));
+      }
+      if (!source) throw new Error(`${action} needs \`source\`: a key from action "sources".`);
+      if (action === 'list') return text(await unwrap(client.GET('/api/v1/workspaces/{ws}/imports/sources/{source}/items', { params: { path: { ...path, source } } } as never)));
+      if (action === 'preview') {
+        return text(await unwrap(client.POST('/api/v1/workspaces/{ws}/imports/previews', { params: { path }, body: { source, ...(items?.length ? { items } : {}), ...(options ? { options } : {}) } } as never)));
+      }
+      if (!run_id) throw new Error(`${action} needs \`run_id\`: the id action "start" returned.`);
+      const params = { path: { ...path, source, run: run_id } };
+      return text(
+        await unwrap(
+          action === 'status'
+            ? client.GET('/api/v1/workspaces/{ws}/imports/runs/{source}/{run}', { params } as never)
+            : client.GET('/api/v1/workspaces/{ws}/imports/runs/{source}/{run}/report', { params } as never),
+        ),
+      );
     }),
   );
 

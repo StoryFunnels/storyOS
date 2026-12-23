@@ -111,6 +111,7 @@ export const ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   time_off: overwrite(), // list | mark | change | remove the caller's own days
   time_off_requests: overwrite(), // list | approve | decline: a decision changes the request (a declined one leaves the calendar)
   list_sign_requests: read(),
+  import_from_tool: add({ open: true }), // sources | list | preview | start | status | report: reads the other tool, and start ADDS records (a re-run updates by the source's own id, it never deletes)
   request_signature: overwrite({ open: true }), // create | send | remind EMAIL outside people; revoke kills every link for good
 
   // --- comments ---

@@ -59,6 +59,9 @@ export function mechanismOf(m: RouteMeta): Mechanism | null {
 
 /** Keyed `METHOD /path` exactly as the controllers register it (no /api/v1 prefix). */
 export const EXPLICIT: Record<string, ExplicitEntry> = {
+  'GET /workspaces/:ws/imports/sources': { verdict: 'internal', why: "ticket #1503: read; which import sources exist, whether the caller may use each and whether it is connected (never a key); StoryOS's own state only, nothing leaves StoryOS" },
+  'GET /workspaces/:ws/imports/runs/:source/:run': { verdict: 'internal', why: "ticket #1503: read; progress of an import as the source stored it; StoryOS's own state only. list, preview and start, which read the other tool with the stored key or write records in bulk, are @NoRunCredential()" },
+  'GET /workspaces/:ws/imports/runs/:source/:run/report': { verdict: 'internal', why: "ticket #1503: read; the stored report of an import; StoryOS's own state only. list, preview and start are @NoRunCredential()" },
   'GET /workspaces/:ws/time-off/holiday-presets': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
   'GET /workspaces/:ws/time-off/terms/:user': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },
   'GET /workspaces/:ws/time-off/workspace-terms': { verdict: 'internal', why: "read: returns Time off terms or lists to the caller only; nothing leaves StoryOS" },

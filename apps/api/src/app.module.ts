@@ -31,6 +31,7 @@ import { SearchModule } from './search/search.module';
 import { MyWorkDigestModule } from './my-work-digest/my-work-digest.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ImportModule } from './import/import.module';
+import { ImportsModule } from './imports/imports.module';
 import { CopyRecordModule } from './copy-record/copy-record.module';
 import { AutomationsModule } from './automations/automations.module';
 import { ConnectionsModule } from './connections/connections.module';
@@ -110,6 +111,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     MyWorkDigestModule,
     NotificationsModule,
     ImportModule,
+    ImportsModule,
     CopyRecordModule,
     AutomationsModule,
     ConnectionsModule,

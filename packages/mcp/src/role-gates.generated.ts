@@ -33,6 +33,7 @@ export const TOOL_MIN_ROLE: Record<string, 'member' | 'admin'> = {
   get_staged_action: 'admin',
   get_validation_rule_violations: 'admin',
   hire_agent: 'member',
+  import_from_tool: 'member',
   import_skill: 'member',
   install_pack: 'admin',
   list_agent_activity: 'admin',
