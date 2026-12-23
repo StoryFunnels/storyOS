@@ -10,6 +10,8 @@ import type {
   PairRequest,
   PairResponse,
   RunnerReport,
+  StepsRequest,
+  StepsResponse,
 } from './types.js';
 
 /** A failure the server ANSWERED: it has a status and, usually, a stable code the Runner can act on. */
@@ -105,6 +107,11 @@ export class RunnerClient {
 
   complete(wakeId: string, body: CompleteRequest, opts?: RequestOptions): Promise<CompleteResponse> {
     return this.post<CompleteResponse>(`/wakes/${encodeURIComponent(wakeId)}/complete`, body, true, opts);
+  }
+
+  /** ticket #1497. Never retried here: the reporter decides what a failure means (a step is a courtesy, not a result). */
+  postSteps(wakeId: string, body: StepsRequest, opts?: RequestOptions): Promise<StepsResponse> {
+    return this.post<StepsResponse>(`/wakes/${encodeURIComponent(wakeId)}/steps`, body, true, opts);
   }
 
   private async post<T>(path: string, body: unknown, auth: boolean, opts: RequestOptions = {}): Promise<T> {

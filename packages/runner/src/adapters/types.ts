@@ -13,6 +13,17 @@ export type AdapterId = 'claude-code' | 'cursor' | 'codex' | 'local-openai' | 's
 
 export type WakeReason = string;
 
+/**
+ * One thing the agent did, as the people watching the run will read it: WHAT it used and, when that is a record, document or database
+ * addressed by id, WHICH. Deliberately nothing else: no tool input, no search text, no file contents, no reasoning, no name. The shape
+ * is the whole allow-list: an adapter that wants to report more has nowhere to put it.
+ */
+export interface StepEvent {
+  /** A StoryOS MCP tool name (`get_record`), a native-tool key (`native_bash`), or `other`. Never an argument. */
+  tool: string;
+  target?: { kind: 'record' | 'document' | 'database'; id: string };
+}
+
 export interface WakeContext {
   wakeId: string;
   runId: string | null;
@@ -58,6 +69,11 @@ export interface WakeContext {
   model?: string;
   /** Native tools the manager allowed for this agent. Empty by default (ADR-0021 section 7). */
   allowedNativeTools: string[];
+  /**
+   * Ticket #1497: called for each tool the agent uses, as it happens. Fire-and-forget and never throws (the Runner's reporter swallows its
+   * own failures); an adapter that cannot tell what the tool is doing simply never calls it. Absent = nobody is listening.
+   */
+  onStep?: (step: StepEvent) => void;
   protocol: number;
 }
 

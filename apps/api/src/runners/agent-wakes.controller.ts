@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { createZodDto } from 'nestjs-zod';
@@ -7,6 +7,8 @@ import { WorkspaceAccessGuard } from '../workspaces/workspace-access.guard';
 import type { WorkspaceRequest } from '../workspaces/workspace-access.guard';
 import { AgentWakesService } from './agent-wakes.service';
 import { AgentCatchUpService } from './agent-catch-up.service';
+import { RunStepsService } from './run-steps.service';
+import { stepsQuerySchema } from './run-steps';
 
 const listQuerySchema = z.object({
   agent: z.string().max(64).optional(),
@@ -15,6 +17,7 @@ const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 class WakeListQueryDto extends createZodDto(listQuerySchema) {}
+class RunStepsQueryDto extends createZodDto(stepsQuerySchema) {}
 
 /**
  * ADR-0021 §11 (g, h): the queue, read. Any `read` caller, and every row is filtered by what THAT caller may read: a wake whose
@@ -30,6 +33,7 @@ export class AgentWakesController {
   constructor(
     private readonly wakes: AgentWakesService,
     private readonly catchUp: AgentCatchUpService,
+    private readonly runSteps: RunStepsService,
   ) {}
 
   @Get()
@@ -53,5 +57,16 @@ export class AgentWakesController {
     const agents = [];
     for (const a of out.agents) agents.push({ ...a, catch_up: await this.catchUp.countForSummary(req.membership, a.agent_id) });
     return { ...out, agents };
+  }
+
+  @Get(':id/steps')
+  @ApiOperation({
+    summary:
+      'What the agent did during one run, step by step, in order (ticket #1497). `:id` is the wake id OR its Run id. Each step is a `verb` in the agent tool list\'s own words ("Read a record", "Comment") and a `target` ({kind, id, name, label, readable}). A target this viewer cannot open comes back with `id` and `name` null, `readable: false` and a `label` like "a document you can\'t open": the step is still shown, what it touched is not. Poll with `after_seq` = the last `next_after_seq` while `run.run_state.state` is still running (there is no push channel). The run is behind the same door as the wake queue: one you cannot see is a 404, the same as one that does not exist. `capped: true` means the run hit its step cap and later steps were dropped. Steps are kept 30 days.',
+  })
+  async steps(@Req() req: WorkspaceRequest, @Param('id') id: string, @Query() q: RunStepsQueryDto) {
+    const out = await this.runSteps.read(req.membership, id, q);
+    if (!out) throw new NotFoundException('Run not found');
+    return out;
   }
 }

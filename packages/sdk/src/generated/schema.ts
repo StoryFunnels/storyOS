@@ -5465,6 +5465,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runner/v1/wakes/{id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report what the agent is doing, one step per tool it uses, while a wake this Runner holds is running (ticket #1497). A step is a VERB and a TARGET REFERENCE and nothing else: {seq, tool, target?: {kind: record|document|database, id}}. `tool` is an MCP tool name (or a native-tool key); anything the server does not know is stored as `other`. Any other key (reasoning, search text, file contents) is dropped before storage; there is nowhere to put it. Idempotent on (wake, nonce, seq). At most 25 steps per request and 500 per run: past that steps are dropped and the answer says `capped: true` (the run is NOT failed). 409 lease_lost if this Runner no longer holds the wake. A Runner that never calls this keeps working; the run just has no steps. */
+        post: operations["RunnerApiController_steps"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/agent-wakes": {
         parameters: {
             query?: never;
@@ -5491,6 +5508,23 @@ export interface paths {
         };
         /** Waiting counts: per Your-own-AI agent, its Runner, whether it can run, and how many wakes wait for it; plus the total and how many agents cannot run. Wakes you cannot read are not counted: top-level `visibility` and each agent's `waiting_visibility` are 'limited' when some wake was left out for you (then `waiting` is a floor, not a measurement, ticket #1228) and 'full' otherwise. Each agent that has a monthly budget also carries `budget` (the month so far, tokens and runs, against its limits; null when none is set or you cannot read the Runs it is counted from; see GET /agents/{agent}/budget). Each agent also carries catch_up: how many records are already in its trigger state(s) with no wake ever made (the agent's owner or an admin; null for anyone else), the number behind POST /agents/{agent}/catch-up. */
         get: operations["AgentWakesController_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/agent-wakes/{id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the agent did during one run, step by step, in order (ticket #1497). `:id` is the wake id OR its Run id. Each step is a `verb` in the agent tool list's own words ("Read a record", "Comment") and a `target` ({kind, id, name, label, readable}). A target this viewer cannot open comes back with `id` and `name` null, `readable: false` and a `label` like "a document you can't open": the step is still shown, what it touched is not. Poll with `after_seq` = the last `next_after_seq` while `run.run_state.state` is still running (there is no push channel). The run is behind the same door as the wake queue: one you cannot see is a 404, the same as one that does not exist. `capped: true` means the run hit its step cap and later steps were dropped. Steps are kept 30 days. */
+        get: operations["AgentWakesController_steps"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9182,6 +9216,19 @@ export interface components {
             /** Format: date-time */
             limit_reached_until?: string;
             tool_version?: string;
+        };
+        WakeStepsDto: {
+            nonce: string;
+            steps: {
+                seq: number;
+                tool: string;
+                /** @default null */
+                target: {
+                    /** @enum {string} */
+                    kind: "record" | "document" | "database";
+                    id: string;
+                } | null;
+            }[];
         };
         ApplyTemplateDto: {
             /** Format: uuid */
@@ -17820,6 +17867,29 @@ export interface operations {
             };
         };
     };
+    RunnerApiController_steps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WakeStepsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AgentWakesController_list: {
         parameters: {
             query?: {
@@ -17847,6 +17917,28 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AgentWakesController_steps: {
+        parameters: {
+            query?: {
+                after_seq?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
