@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { LOGIN_COMMAND } from './adapters/claude-code/events.js';
 import type { AdapterResult, RunnerAdapter, WakeContext } from './adapters/types.js';
 import { NetworkError, RunnerApiError, isRetryable } from './protocol/client.js';
 import type { RunnerClient } from './protocol/client.js';
 import { PROTOCOL_VERSION } from './protocol/types.js';
-import type { ClaimHold, ClaimedWake, CompleteRequest } from './protocol/types.js';
+import type { ClaimHold, ClaimedWake, CompleteRequest, ToolLogin, ToolReport } from './protocol/types.js';
 import { clearScratch, prepareAgentFolder } from './folders.js';
 import type { Logger } from './log.js';
 import { forgetSecret, redact, registerSecret } from './redact.js';
@@ -38,15 +41,39 @@ export interface ClaimLoopOptions {
   minPollIntervalMs?: number;
   /** Backoff after a failed call: doubles from `minMs` to `maxMs`. */
   backoff?: { minMs: number; maxMs: number };
+  /**
+   * ticket #1520: while the tool's login needs renewing the Runner claims NOTHING and tests the login on this schedule: the wait before
+   * the first test, the second, and every later one (the last step repeats). Default 1, 5, then every 15 minutes. Each test is one tiny
+   * model call (see `RunnerAdapter.probeLogin`), so the schedule is the whole cost: at most 4 an hour once it has settled.
+   */
+  loginProbeStepsMs?: number[];
+  /** Told when the login problem starts (`login` set) and when it ends (`login: null`), so the heartbeat can say it at once. */
+  onLoginChange?: (change: { tool: string; login: ToolLogin | null }) => void;
   /** Injected for tests. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   now?: () => number;
+}
+
+export const LOGIN_PROBE_STEPS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+
+/**
+ * ticket #1520: the tool report with the login problem applied (or removed). While the problem stands `logged_in` is `false` even when the
+ * tool's own status says `true`: that status describes a stored login, and the stored login is the thing that stopped working.
+ */
+export function applyLogin(tools: ToolReport[], tool: string, login: ToolLogin | null): ToolReport[] {
+  return tools.map((t) => {
+    if (t.id !== tool) return t;
+    const rest: ToolReport = { ...t };
+    delete rest.login;
+    return login ? { ...rest, logged_in: false, login } : rest;
+  });
 }
 
 /** While held back, ask again at least this often even if the server named a later time: the person may change their hours meanwhile. */
 const HOLD_WORDS: Record<string, string> = {
   working_hours: 'outside this Runner\'s working hours',
   limit_reached: 'the tool reached its subscription limit',
+  login_expired: `StoryOS was told the login on this computer needs renewing (run \`${LOGIN_COMMAND}\`)`,
   reserve: 'the share you asked to keep for yourself would be used up',
 };
 const HOLD_RECHECK_MS = 60_000;
@@ -110,9 +137,12 @@ export function toCompleteRequest(nonce: string, result: AdapterResult): Complet
     // ticket #1486: only what the tool reported. A run with no cost sends NO key (an older server ignores it either way).
     ...(typeof result.estimatedCostUsd === 'number' && Number.isFinite(result.estimatedCostUsd) && result.estimatedCostUsd >= 0 ? { estimated_cost_usd: result.estimatedCostUsd } : {}),
     ...(result.model ? { model: result.model.slice(0, 200) } : {}),
-    ...(result.sessionId ? { session_id: result.sessionId.slice(0, 200) } : {}),
+    // ticket #1520: only a run that succeeded has a session worth continuing. Checked here as well as in the adapter, so an adapter that
+    // forgets still cannot make a failed run's session look continuable.
+    ...(result.sessionId && result.exit === 'ok' ? { session_id: result.sessionId.slice(0, 200) } : {}),
     summary: cap(result.summary, SUMMARY_MAX_CHARS) ?? '',
     ...(result.error ? { error: cap(result.error, ERROR_MAX_CHARS) } : {}),
+    ...(result.exit === 'error' && result.reason ? { reason: result.reason } : {}),
     ...(Number.isFinite(until) ? { limit_reached_until: new Date(until).toISOString() } : {}),
     ...(result.toolVersion ? { tool_version: result.toolVersion.slice(0, 60) } : {}),
   };
@@ -137,6 +167,8 @@ export class ClaimLoop {
   private readonly active = new Map<string, Promise<void>>();
   private fatal: FatalReason | null = null;
   private inner = new AbortController();
+  /** ticket #1520: set while the tool's login needs renewing. While set, nothing is claimed. */
+  private login: { since: string; step: number; nextAt: number } | null = null;
 
   constructor(options: ClaimLoopOptions) {
     this.o = {
@@ -153,6 +185,11 @@ export class ClaimLoop {
     return this.active.size;
   }
 
+  /** ticket #1520: the login problem, or `null` while the login works. What the heartbeat reports to StoryOS. */
+  get loginProblem(): ToolLogin | null {
+    return this.login ? { state: 'needs_renewal', command: LOGIN_COMMAND, since: this.login.since } : null;
+  }
+
   /** Runs until `signal` aborts or something fatal happens. Returns the fatal reason, or `null` for a normal stop. */
   async run(signal: AbortSignal): Promise<FatalReason | null> {
     const runSignal = AbortSignal.any([signal, this.inner.signal]);
@@ -160,6 +197,11 @@ export class ClaimLoop {
     this.recover(runSignal);
     let failures = 0;
     while (!runSignal.aborted) {
+      if (this.login) {
+        // ticket #1520: the login is known to be broken. Claiming would only take work to fail it again; leave it in StoryOS's queue.
+        await this.waitForLogin(runSignal);
+        continue;
+      }
       const free = this.o.concurrency - this.active.size;
       if (free <= 0) {
         await this.anyActiveOrAbort(runSignal);
@@ -197,6 +239,52 @@ export class ClaimLoop {
   }
 
   private lastHold = '';
+
+  private probeStepMs(step: number): number {
+    const steps = this.o.loginProbeStepsMs?.length ? this.o.loginProbeStepsMs : LOGIN_PROBE_STEPS_MS;
+    return steps[Math.min(step, steps.length - 1)]!;
+  }
+
+  /** The tool just failed with a login error. Idempotent: a second wake failing the same way changes nothing. */
+  private enterLogin(): void {
+    if (this.login) return;
+    const now = this.o.now();
+    this.login = { since: new Date(now).toISOString(), step: 0, nextAt: now + this.probeStepMs(0) };
+    this.o.log.warn(`the ${this.o.adapter.id} login on this computer needs renewing. Run \`${LOGIN_COMMAND}\` in a terminal and sign in. Until then this Runner claims nothing, and your agents' work waits in StoryOS.`);
+    this.o.onLoginChange?.({ tool: this.o.adapter.id, login: this.loginProblem });
+  }
+
+  private leaveLogin(): void {
+    this.login = null;
+    this.o.log.info('the login works again; claiming work.');
+    this.o.onLoginChange?.({ tool: this.o.adapter.id, login: null });
+  }
+
+  /**
+   * Sleep until the next test of the login, run it, and decide. `ok` ends the wait. A login that is still bad, or a test that could not
+   * tell (no network, a crash), moves to the next step of the schedule and says nothing new. An adapter that cannot test just ends the
+   * wait: the next wake it claims will say whether the login works.
+   */
+  private async waitForLogin(signal: AbortSignal): Promise<void> {
+    const state = this.login!;
+    const wait = Math.max(0, state.nextAt - this.o.now());
+    if (wait > 0) await this.o.sleep(wait, signal);
+    if (signal.aborted || !this.login) return;
+    const probe = this.o.adapter.probeLogin;
+    if (!probe) return this.leaveLogin();
+    const cwd = join(this.o.home.dir, 'login-probe');
+    try {
+      mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    } catch {
+      // the probe then runs where the Runner is; the adapter does not care
+    }
+    const answer = await probe.call(this.o.adapter, signal, { cwd });
+    if (signal.aborted) return;
+    if (answer.ok) return this.leaveLogin();
+    state.step += 1;
+    state.nextAt = this.o.now() + this.probeStepMs(state.step);
+    this.o.log.info(`checked the login: ${answer.reason === 'login_expired' ? 'still needs renewing' : `could not tell (${answer.detail ?? 'no detail'})`}; checking again in ${Math.round(this.probeStepMs(state.step) / 60_000)} min.`);
+  }
 
   private async sleepHeld(hold: ClaimHold, signal: AbortSignal): Promise<void> {
     const until = hold.resumes_at ? Date.parse(hold.resumes_at) : Number.NaN;
@@ -332,6 +420,9 @@ export class ClaimLoop {
       } catch (e) {
         result = { exit: 'error', usage: null, summary: '', error: `The session could not run: ${describe(e)}`, toolVersion: adapter.id };
       }
+      // ticket #1520: noted BEFORE the report, so the next poll already waits and the heartbeat says why. A discarded result (below) is not
+      // trusted either way: a lost lease means the server requeues the wake and this Runner learns the same thing from the next one.
+      if (result.exit === 'error' && result.reason === 'login_expired' && !lost && !runSignal.aborted) this.enterLogin();
       if (lost || runSignal.aborted) {
         log.warn(`wake ${wake.id}: discarded. The Runner stopped or lost the lease, so no result is reported; StoryOS requeues the wake.`);
         store.remove(wake.id);

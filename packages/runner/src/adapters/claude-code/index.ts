@@ -6,7 +6,8 @@ import { redact, registerSecret } from '../../redact.js';
 import { nullLogger } from '../../log.js';
 import type { Logger } from '../../log.js';
 import { findOnPath } from '../detect.js';
-import type { AdapterResult, Detection, RunnerAdapter, WakeContext } from '../types.js';
+import type { AdapterResult, Detection, LoginProbe, RunnerAdapter, WakeContext } from '../types.js';
+import { removedParentSession, withoutParentSession } from './env.js';
 import { costOf, interpret, modelOf, newStreamState, readLine, usageOf } from './events.js';
 import { runProcess } from './process.js';
 import type { ProcessRunner } from './process.js';
@@ -43,12 +44,16 @@ export interface ClaudeCodeOptions {
 /** Environment the session must NOT inherit: it would redirect the CLI away from the subscription, or hand it StoryOS secrets. */
 const STRIPPED = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'STORYOS_RUNNER_TOKEN', 'STORYOS_RUN_TOKEN'];
 
+/** ticket #1520: one probe is one tiny model call. Its own limit, far under a run's. */
+const PROBE_TIMEOUT_MS = 90_000;
+
 export class ClaudeCodeAdapter implements RunnerAdapter {
   readonly id = 'claude-code' as const;
   private readonly log: Logger;
   private readonly env: NodeJS.ProcessEnv;
   private readonly run: ProcessRunner;
   private readonly now: () => number;
+  private saidEnv = false;
 
   constructor(private readonly options: ClaudeCodeOptions = {}) {
     this.log = options.log ?? nullLogger;
@@ -65,8 +70,8 @@ export class ClaudeCodeAdapter implements RunnerAdapter {
     const capabilities: Detection['capabilities'] = { usageReporting: 'full', limitDetection: true, nativeToolAllowlist: 'enforced', mcpInjection: true, headless: true };
     const file = this.binary();
     if (!file) return { installed: false, capabilities };
-    const version = await outputOf(file, ['--version'], this.env);
-    const auth = await outputOf(file, ['auth', 'status'], this.env);
+    const version = await outputOf(file, ['--version'], this.cleanEnv());
+    const auth = await outputOf(file, ['auth', 'status'], this.cleanEnv());
     let loggedIn: boolean | undefined;
     try {
       const parsed = JSON.parse(auth ?? '') as { loggedIn?: unknown };
@@ -76,6 +81,60 @@ export class ClaudeCodeAdapter implements RunnerAdapter {
     }
     const v = version ? /\d+\.\d+\.\d+(?:[-+][\w.]+)?/.exec(version)?.[0] : undefined;
     return { installed: true, ...(v ? { version: v } : {}), ...(loggedIn !== undefined ? { loggedIn } : {}), capabilities };
+  }
+
+  /**
+   * The environment a `claude` child starts from: ours, minus what a PARENT Claude Code session set for itself (ticket #1520, env.ts),
+   * minus the credentials this adapter never forwards. The customer's own settings (CLAUDE_CONFIG_DIR, a gateway, a token they made on
+   * purpose) stay.
+   */
+  private cleanEnv(): NodeJS.ProcessEnv {
+    const env = withoutParentSession(this.env);
+    for (const name of STRIPPED) if (!(name === 'ANTHROPIC_API_KEY' && this.options.keepApiKey)) delete env[name];
+    return env;
+  }
+
+  /**
+   * ticket #1520 — does the login work NOW? `claude auth status` cannot say (it printed `loggedIn: true` for a revoked token), and no
+   * authenticated call exists that does not reach the model, so this is ONE minimal `claude -p` call: no tools, no MCP, no settings,
+   * a one-line system prompt, the word "ok" as input. COST: one tiny model call (on the order of a hundred tokens in, a few out, counted
+   * against the customer's own plan like any run) per probe; the Runner makes at most one per backoff step (see claim-loop.ts), and none
+   * while the login works. A usage limit counts as "works" (the tool got as far as the plan). Never logs in, never reads credentials.
+   */
+  async probeLogin(signal: AbortSignal, opts: { cwd: string }): Promise<LoginProbe> {
+    const file = this.binary();
+    if (!file) return { ok: false, reason: 'unknown', detail: 'Claude Code (`claude`) was not found on PATH.' };
+    const args = [
+      '-p',
+      '--output-format', 'stream-json',
+      '--verbose',
+      '--no-session-persistence',
+      '--strict-mcp-config',
+      '--tools', '',
+      '--permission-mode', 'dontAsk',
+      '--setting-sources', '',
+      '--disable-slash-commands',
+      '--system-prompt', 'Reply with the single word: ok',
+    ];
+    const state = newStreamState();
+    try {
+      const outcome = await this.run({
+        file,
+        args,
+        cwd: opts.cwd,
+        env: this.cleanEnv(),
+        stdin: 'ok',
+        timeoutMs: Math.min(PROBE_TIMEOUT_MS, this.options.timeoutMs ?? PROBE_TIMEOUT_MS),
+        signal,
+        onStdoutLine: (line) => readLine(state, line),
+      });
+      const r = interpret({ state, outcome, toolVersion: 'claude-code', now: this.now() });
+      if (r.exit === 'ok' || r.exit === 'limit_reached') return { ok: true };
+      if (r.reason === 'login_expired') return { ok: false, reason: 'login_expired' };
+      return { ok: false, reason: 'unknown', detail: r.error ?? `the probe ended with ${r.exit}` };
+    } catch (e) {
+      return { ok: false, reason: 'unknown', detail: redact(e instanceof Error ? e.message : String(e)) };
+    }
   }
 
   async execute(wake: WakeContext, signal: AbortSignal): Promise<AdapterResult> {
@@ -141,8 +200,12 @@ export class ClaudeCodeAdapter implements RunnerAdapter {
       else this.log.warn(`wake ${wake.wakeId}: ignored the agent's Model setting because it is not a model name: ${JSON.stringify(redact(wake.model).slice(0, 60))}`);
     }
 
-    const env: NodeJS.ProcessEnv = { ...this.env };
-    for (const name of STRIPPED) if (!(name === 'ANTHROPIC_API_KEY' && this.options.keepApiKey)) delete env[name];
+    const env = this.cleanEnv();
+    if (!this.saidEnv) {
+      this.saidEnv = true;
+      const removed = removedParentSession(this.env);
+      if (removed.length) this.log.info(`started from inside another Claude Code session: ${removed.length} setting(s) it passed down are not given to the sessions this Runner starts (${removed.join(', ')})`);
+    }
     env[TOKEN_ENV] = wake.mcp.token;
     // UNDOCUMENTED and verified on claude 2.1.104 only: without it the real CLI, run with a restricted --setting-sources, starts the
     // session while the StoryOS MCP server is still "pending" and the model gets NO StoryOS tools (it writes tool calls as plain text).

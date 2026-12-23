@@ -8,6 +8,8 @@ export const runnerToolSchema = z.object({
   installed: z.boolean(),
   version: z.string().trim().max(60).optional(),
   logged_in: z.boolean().optional(),
+  /** ticket #1520: set by the Runner while a run proved the tool's login is broken. `command` is what the person types; absent = fine. */
+  login: z.object({ state: z.literal('needs_renewal'), command: z.string().trim().min(1).max(80), since: z.iso.datetime().optional() }).optional(),
   capabilities: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -72,6 +74,8 @@ export const wakeCompleteSchema = z.object({
   session_id: z.string().max(200).optional(),
   summary: z.string().max(20_000).optional(),
   error: z.string().max(5_000).optional(),
+  /** ticket #1520: why an `error` happened, when the Runner has a word for it. `login_expired` puts the wake back in the queue instead of failing it. */
+  reason: z.enum(['login_expired']).optional(),
   limit_reached_until: z.iso.datetime().optional(),
   tool_version: z.string().max(60).optional(),
 });

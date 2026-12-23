@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveAdapter, runTimeoutMs } from '../src/adapters/index.js';
 import { ClaudeCodeAdapter } from '../src/adapters/claude-code/index.js';
-import { costOf, interpret, modelOf, readLimit, newStreamState, readLine } from '../src/adapters/claude-code/events.js';
+import { LOGIN_HELP, costOf, interpret, modelOf, readLimit, newStreamState, readLine } from '../src/adapters/claude-code/events.js';
 import { buildSystemPrompt, buildTaskText, noteOf } from '../src/adapters/claude-code/prompt.js';
 import { buildToolPolicy, withRunProfile } from '../src/adapters/claude-code/tools.js';
 import type { WakeContext } from '../src/adapters/types.js';
@@ -376,8 +376,47 @@ describe('what a finished run reports', () => {
     const { adapter } = make('auth');
     const result = await adapter.execute(wake(), new AbortController().signal);
     expect(result.exit).toBe('error');
-    expect(result.error).toContain('run `claude`, sign in');
+    expect(result.reason).toBe('login_expired'); // ticket #1520: a reason CODE, not raw output
+    expect(result.error).toContain('run `claude /login`');
     expect(result.usage).toEqual({ tokensIn: 0, tokensOut: 0 }); // the CLI reported zero: the model was never reached
+  });
+
+  it('ticket #1520: a revoked login (401 "OAuth access token has been revoked") is the same reason, with the exact command', async () => {
+    const { adapter } = make('revoked');
+    const result = await adapter.execute(wake(), new AbortController().signal);
+    expect(result).toMatchObject({ exit: 'error', reason: 'login_expired' });
+    expect(result.error).toBe(LOGIN_HELP);
+    expect(result.error).toContain('`claude /login`');
+    expect(result.error).not.toContain('req_Y'); // the raw API body is not what the person reads
+  });
+
+  it('ticket #1520: a failed run that says subtype "success" with is_error true counts as FAILED, and is not read as a login problem', async () => {
+    const { adapter } = make('success_is_error');
+    const result = await adapter.execute(wake(), new AbortController().signal);
+    expect(result.exit).toBe('error');
+    expect(result.reason).toBeUndefined();
+    expect(result.error).toContain('The model refused to continue.');
+  });
+
+  it('ticket #1520: and so does the same result as a bare event, with no other signal at all (the exit code is not what decides)', () => {
+    const state = newStreamState();
+    readLine(state, JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: 'It stopped.', session_id: 's-1' }));
+    const r = interpret({ state, outcome: { code: 0, killedBy: null, timedOut: false, aborted: false, stderr: '' }, toolVersion: 'claude-code', now: 0 });
+    expect(r.exit).toBe('error');
+    // ...while the same event with is_error false and exit 0 is a success, so the flag is what flipped it
+    const ok = newStreamState();
+    readLine(ok, JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Done.', session_id: 's-1' }));
+    expect(interpret({ state: ok, outcome: { code: 0, killedBy: null, timedOut: false, aborted: false, stderr: '' }, toolVersion: 'claude-code', now: 0 }).exit).toBe('ok');
+  });
+
+  it('ticket #1520: the session id is kept ONLY for a run that succeeded (a failed run still writes a transcript; ticket #1509 must never continue it)', async () => {
+    const ok = await make('success').adapter.execute(wake(), new AbortController().signal);
+    expect(ok.sessionId).toBe('5b2f7f6e-3c1a-4e55-9a37-0f1c2d3e4a5b');
+    for (const mode of ['revoked', 'success_is_error', 'max_turns', 'limit', 'crash']) {
+      const failed = await make(mode).adapter.execute(wake(), new AbortController().signal);
+      expect(failed.exit, mode).not.toBe('ok');
+      expect('sessionId' in failed, mode).toBe(false);
+    }
   });
 
   it('is_error decides, not subtype: a failed run that says subtype success is an error', async () => {

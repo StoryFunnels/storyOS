@@ -7,6 +7,7 @@ import { z } from 'zod';
  *
  *  - `limit_reached`  the tool hit its subscription limit (ticket #1133 wrote `paused_until`); resumes at that time.
  *  - `working_hours`  outside the person's chosen window (a day set, a time window, an IANA time zone); resumes when it opens.
+ *  - `login_expired`  the tool's login needs renewing on the Runner's computer (ticket #1520); no resume time, the person signs in.
  *  - `reserve`        the tool REPORTED that the person's own remaining share fell below "leave me X%". Only where the tool reports it.
  *
  * Pure: nothing here reads the clock or the database. `now` is always passed in, which is what lets a test drive time.
@@ -148,6 +149,15 @@ export interface ToolLike {
   id: string;
   installed?: boolean;
   capabilities?: Record<string, unknown>;
+  /** ticket #1520: set by the Runner while the tool's login is known to be broken. Cleared by the Runner's next heartbeat once it works. */
+  login?: { state: 'needs_renewal'; command: string; since?: string };
+}
+
+/** ticket #1520: the chosen tool's login needs renewing on the Runner's computer (the Runner said so on its last heartbeat). */
+export function loginNeedsRenewal(r: Pick<SharingRunner, 'chosenTool' | 'tools'>): { tool: string; command: string; since: string | null } | null {
+  const t = r.tools.find((x) => x.id === r.chosenTool);
+  if (!t?.login || t.login.state !== 'needs_renewal') return null;
+  return { tool: t.id, command: t.login.command, since: t.login.since ?? null };
 }
 
 /** What a tool says about the person's plan-level usage, when it says anything. Never inferred, never defaulted to zero. */
@@ -172,7 +182,7 @@ export const RESERVE_UNMEASURABLE_MESSAGE =
 
 // ------------------------------------------------------------------------------------------------ the one answer
 
-export type HoldReason = 'limit_reached' | 'working_hours' | 'reserve';
+export type HoldReason = 'login_expired' | 'limit_reached' | 'working_hours' | 'reserve';
 export interface Hold {
   reason: HoldReason;
   /** When it can claim again, or null when that is not known (a reserve with no reset time reported). */
@@ -189,6 +199,8 @@ export interface SharingRunner {
 /** Every reason this Runner may not claim at `now`, in a fixed order. Empty = it may. */
 export function holdsFor(r: SharingRunner, now: Date): Hold[] {
   const out: Hold[] = [];
+  // ticket #1520: first, because nothing else matters until the person signs in, and nothing can say WHEN that will be (no resume time).
+  if (loginNeedsRenewal(r)) out.push({ reason: 'login_expired', resumes_at: null });
   if (r.pausedUntil && r.pausedUntil.getTime() > now.getTime()) out.push({ reason: 'limit_reached', resumes_at: r.pausedUntil });
   const wh = r.sharing?.working_hours;
   if (wh) {

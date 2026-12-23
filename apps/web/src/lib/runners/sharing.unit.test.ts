@@ -175,6 +175,12 @@ describe('the hold line: why a Runner is not claiming now', () => {
     expect(describeRunner(runner({ hold: { reason: 'reserve', resumes_at: null } }), NOW, TZ)).toEqual({ tone: 'off', label: 'Keeping your reserve' });
     expect(describeRunner(runner({ hold: { reason: 'reserve', resumes_at: at } }), NOW, TZ).label).toBe('Keeping your reserve, resumes 22:00');
   });
+  it('ticket #1520: login_expired names the tool and the command, promises no time, and is not a calm rule', () => {
+    const r = runner({ tools: [{ id: 'claude-code', name: 'Claude Code', installed: true, login: { state: 'needs_renewal', command: 'claude /login' } }] });
+    expect(describeRunner({ ...r, hold: { reason: 'login_expired', resumes_at: null } }, NOW, TZ)).toEqual({ tone: 'fail', label: 'Claude Code needs you to sign in again on this computer · run claude /login' });
+    // an older Runner that sent no command still says what is wrong
+    expect(describeRunner(runner({ hold: { reason: 'login_expired', resumes_at: null } }), NOW, TZ).label).toBe('Claude Code needs you to sign in again on this computer');
+  });
   it('only the limit is amber; no hold is gold', () => {
     for (const reason of ['working_hours', 'reserve'] as const) expect(describeHold(runner(), { reason, resumes_at: at }, NOW, TZ).tone).toBe('off');
   });

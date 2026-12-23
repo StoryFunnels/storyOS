@@ -964,7 +964,11 @@ export class AgentWakesService {
     const silent = input.exit === 'ok' && Boolean(existing.recordId) && !(await this.runCommented(existing));
     const mustComment: 'rewoken' | 'failed' | null = silent ? (hadMustComment ? 'failed' : 'rewoken') : null;
     const terminal: WakeStatus = mustComment === 'failed' ? 'failed' : input.exit === 'ok' ? 'done' : input.exit === 'aborted' ? 'canceled' : 'failed';
-    const requeue = limit || mustComment === 'rewoken';
+    // ticket #1520: the tool's login on the Runner's computer needs renewing. That is not this wake's fault and it is not an attempt: the
+    // wake goes back to the queue untouched (attempts are only counted when a lease lapses, never here) and the Runner stops claiming
+    // until it says the login works (`runners.tools[].login`, see `holdsFor`). Only an `error` exit can carry it.
+    const loginExpired = input.exit === 'error' && input.reason === 'login_expired';
+    const requeue = limit || mustComment === 'rewoken' || loginExpired;
 
     const tool = runner.chosenTool ?? null;
     const toolVersion = input.tool_version ?? runner.tools.find((t) => t.id === tool)?.version ?? null;
@@ -972,6 +976,8 @@ export class AgentWakesService {
     const line = attemptLine({ exit: input.exit, runner: runner.name, tool, toolVersion, usage, summary: capSummary(input.summary), error: input.error });
     const note = limit
       ? `${line} It resumes at ${until!.toISOString()}.${describeLimitSource(resolved!.source)}`
+      : loginExpired
+        ? `${line} The login on that computer needs renewing, so this run is back in the queue and starts again once the Runner is signed in.`
       : mustComment === 'rewoken'
         ? `${line} It ended without commenting on its record, so it is woken once more (must_comment) to say what it did.`
         : mustComment === 'failed'
@@ -986,7 +992,9 @@ export class AgentWakesService {
       // ticket #1486: absent from an older Runner, which leaves the Run's cost and model EMPTY (never 0, never a guess).
       ...(input.estimated_cost_usd != null ? { estimatedCostUsd: input.estimated_cost_usd } : {}),
       ...(input.model ? { model: input.model } : {}),
-      sessionId: input.session_id,
+      // ticket #1520: only a run that SUCCEEDED has a session worth continuing (ticket #1509); a failed run's id is dropped here even if
+      // a Runner sends it, so nothing downstream can pick it up as "the session to resume".
+      sessionId: input.exit === 'ok' ? input.session_id : undefined,
       summary: input.summary,
       ...(until ? { limitResumesAt: until } : {}),
       attemptEnded: true,
@@ -998,7 +1006,9 @@ export class AgentWakesService {
       const back = { status: 'queued', leaseExpiresAt: null, claimedAt: null, updatedAt: now };
       const patch = limit
         ? { ...back, notBefore: until! }
-        : mustComment === 'rewoken'
+        : loginExpired
+          ? back
+          : mustComment === 'rewoken'
           ? {
               ...back,
               notBefore: now,
@@ -1032,7 +1042,7 @@ export class AgentWakesService {
     // ticket #1138: the attempt's tokens are on the Run now, so this is where a token budget crosses 80% or 100%.
     await this.budgets.afterUsageChange(flipped.workspaceId, flipped.agentId, now);
     if (requeue) {
-      return { wake_id: flipped.id, status: 'queued' as WakeStatus, requeued: true, repeated: false, ...(limit ? { not_before: until } : { must_comment: 'rewoken' as const }) };
+      return { wake_id: flipped.id, status: 'queued' as WakeStatus, requeued: true, repeated: false, ...(limit ? { not_before: until } : loginExpired ? { reason: 'login_expired' as const } : { must_comment: 'rewoken' as const }) };
     }
     if (mustComment === 'failed') await this.notifyFailed(flipped, 'must_comment');
     await this.afterTerminal(flipped);
