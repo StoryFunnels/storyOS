@@ -18,8 +18,6 @@ const SRC = join(__dirname, '..', '..');
 const SURFACES: { file: string; copy: string }[] = [
   { file: 'components/command-palette.tsx', copy: 'No matches for' },
   { file: 'components/command-palette.tsx', copy: 'Type to search.' },
-  { file: 'components/workspace-home-blocks.tsx', copy: 'No automation runs yet.' },
-  { file: 'components/workspace-home-blocks.tsx', copy: 'Nothing is waiting on a person.' },
   { file: 'components/entity/record-chrome.tsx', copy: 'No enabled agents yet — create one in the Agents database, or enable an existing one.' },
   { file: 'components/automations/run-agent-editor.tsx', copy: 'No agents are set up in this workspace yet, so there is nothing to run. Set one up first.' },
   { file: 'app/w/[ws]/settings/integrations/google-calendar/page.tsx', copy: 'No mappings yet. Complete the fields above; dated records will become Google events after the first sync.' },

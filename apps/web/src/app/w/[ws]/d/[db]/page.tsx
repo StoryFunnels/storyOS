@@ -63,6 +63,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 import { databaseColor } from '@/lib/entity-color';
 import { newRecordHref } from '@/components/entity/new-record';
+import { useReportOpened } from '@/lib/use-report-opened';
 
 function DatabasePageInner() {
   const confirm = useConfirm();
@@ -81,6 +82,9 @@ function DatabasePageInner() {
   // refresh or re-visit doesn't keep reopening it.
   const openFieldId = searchParams.get('field');
   const { views, activeView, config, patch, personalFilter } = useViewState(ws, db, database.data, viewId, readOnly);
+  // Home's "Recently used" (ticket #1551): the database, and the view when one was picked on purpose (the default view is not a choice).
+  useReportOpened(ws, 'database', database.data?.id);
+  useReportOpened(ws, 'view', viewId ? activeView?.id : null);
   const viewMutations = useViewMutations(ws, db);
   // #966 — THIS viewer's pinned tabs (per-viewer state, ADR-0019), not the database's view order.
   const pins = useViewPins(ws, db);

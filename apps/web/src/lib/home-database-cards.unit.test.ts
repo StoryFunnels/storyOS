@@ -75,7 +75,7 @@ describe('databaseCardLabel', () => {
 
 describe('the home card draws the SAME glyph as the sidebar', () => {
   const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-  const home = read('../components/workspace-home-blocks.tsx');
+  const home = read('../components/home/home-sections.tsx');
   const sidebar = read('../components/sidebar.tsx');
 
   it('both surfaces render DatabaseGlyph', () => {
@@ -97,6 +97,6 @@ describe('the home card draws the SAME glyph as the sidebar', () => {
   });
 
   it('the space name sits on the right of the row, in the muted text token, truncated not wrapped (ticket #1274)', () => {
-    expect(home).toMatch(/shrink-0 truncate text-label text-muted">\{d\.spaceName\}/);
+    expect(home).toMatch(/shrink-0 truncate text-label text-muted">\{p\.spaceName\}/);
   });
 });

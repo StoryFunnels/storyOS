@@ -3,6 +3,7 @@
 import { entityGateView } from '@/components/quill/entity-gate';
 import { DocCopyLinkButton } from '@/components/doc-private-link-dialog';
 import { DOC_NOT_FOUND_HINT } from '@/lib/doc-link';
+import { useReportOpened } from '@/lib/use-report-opened';
 import { entityQueryOptions, entityState } from '@/lib/entity-state';
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -38,6 +39,7 @@ interface SpaceDoc {
 export default function SpaceDocumentPage() {
   const { ws, doc } = useParams<{ ws: string; doc: string }>();
   const qc = useQueryClient();
+  useReportOpened(ws, 'document', doc);
 
   const query = useQuery({
     queryKey: ['space-doc', ws, doc],

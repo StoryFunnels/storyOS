@@ -35,11 +35,11 @@ describe('reviewState (ticket #1274)', () => {
 });
 
 describe('the home page does not gate the blocks (ticket #1274)', () => {
-  it('renders WorkspaceHomeBlocks unconditionally, with no established-workspace predicate left', async () => {
+  it('renders the Home sections unconditionally, with no established-workspace predicate left', async () => {
     const { readFileSync } = await import('node:fs');
     const page = readFileSync(new URL('../app/w/[ws]/page.tsx', import.meta.url), 'utf8');
-    expect(page).toMatch(/<WorkspaceHomeBlocks/);
-    expect(page).not.toMatch(/&&\s*<WorkspaceHomeBlocks/);
+    expect(page).toMatch(/<NeedsYou /);
+    expect(page).not.toMatch(/&&\s*<NeedsYou/);
     expect(page).not.toMatch(/isEstablishedWorkspace/);
   });
 });

@@ -22,7 +22,7 @@ import { takePendingShare } from '@/lib/pending-share';
 import { useSession } from '@/lib/auth-client';
 import { greeting, homeSubLine } from '@/lib/greeting';
 import { ShareWorkspaceCard } from '@/components/onboarding/share-workspace-card';
-import { BLOCK_CARD, BLOCK_TITLE, WorkspaceHomeBlocks } from '@/components/workspace-home-blocks';
+import { AllPlaces, BLOCK_CARD, BLOCK_TITLE, DueToday, FavouritesRow, HomeLinks, NeedsYou, RecentlyUsed, WhoIsOut } from '@/components/home/home-sections';
 
 export default function WorkspaceHome() {
   const { ws } = useParams<{ ws: string }>();
@@ -102,7 +102,8 @@ export default function WorkspaceHome() {
   const firstDb = databases.data?.[0];
   const gs = onboarding.data;
   const steps = gs ? buildActivationSteps(gs, { ws, firstDbId: firstDb?.id }) : [];
-  const showChecklist = shouldShowChecklist(steps, dismissed);
+  // A guest cannot invite, connect an AI or install a pack: Getting started is not shown to one (the design's guest state).
+  const showChecklist = Boolean(workspace.data) && canInstall && shouldShowChecklist(steps, dismissed);
 
   return (
     /* #663 — LEFT-ALIGNED, and no longer capped at 672px. `mx-auto max-w-2xl`
@@ -136,7 +137,7 @@ export default function WorkspaceHome() {
       {showShare && <ShareWorkspaceCard ws={ws} onDone={() => setShowShare(false)} />}
 
       {showChecklist && (
-        <div className={BLOCK_CARD}>
+        <div className={`${BLOCK_CARD} mb-4`}>
           <div className="mb-3 flex items-center justify-between">
             <h2 className={BLOCK_TITLE}>
               Getting started · {completedCount(steps)}/{steps.length}
@@ -172,22 +173,43 @@ export default function WorkspaceHome() {
         </div>
       )}
 
-      {/* Ticket #1274 — the work blocks are no longer behind an "established workspace" gate (that rule hid pending approvals
-          from every workspace still on its checklist). Review always shows; Automation runs once an agent exists. The
-          checklist above sits over them and never replaces them. "Start something new" is the last row of Where to go. */}
-      <WorkspaceHomeBlocks
-        ws={ws}
-        databases={databases.data ?? []}
-        spaces={spaces.data ?? []}
-        onStartNew={
-          canInstall
-            ? () => {
-                setGallerySlug(undefined);
-                setGalleryOpen(true);
-              }
-            : undefined
-        }
-      />
+      {/* Ticket #1551, the final Home design (ticket #1547): favourites row, then what needs you, then every place. On a phone that is
+          the order on screen; from lg up the middle is two stacks side by side. */}
+      <div className="flex flex-col gap-4" data-testid="home-blocks">
+        {/* Phone order is the DOM order: favourites, Needs you, Due, Recently used, Who is out, All places. From lg up the two middle
+            groups are two stacks side by side, each card directly under the one above (the design), so a tall Due list never pushes a
+            card on the other side down. `contents` dissolves the stacks on a phone, and a wrapper with nothing in it is hidden. */}
+        <div className="empty:hidden">
+          <FavouritesRow ws={ws} newWorkspace={showChecklist} />
+        </div>
+        <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
+          <div className="contents lg:flex lg:flex-col lg:gap-4">
+            <NeedsYou ws={ws} />
+            <DueToday ws={ws} />
+          </div>
+          <div className="contents lg:flex lg:flex-col lg:gap-4">
+            <div className="empty:hidden lg:order-2">
+              <RecentlyUsed ws={ws} />
+            </div>
+            <div className="empty:hidden lg:order-1">{canInstall && <WhoIsOut ws={ws} />}</div>
+          </div>
+        </div>
+        <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
+        <div>
+          <HomeLinks
+            ws={ws}
+            guest={!canInstall}
+            onStartNew={
+              canInstall
+                ? () => {
+                    setGallerySlug(undefined);
+                    setGalleryOpen(true);
+                  }
+                : undefined
+            }
+          />
+        </div>
+      </div>
       {canInstall && galleryOpen && (
         <TemplateGalleryDialog
           key={gallerySlug ?? 'all'}
