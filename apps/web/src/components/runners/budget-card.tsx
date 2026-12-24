@@ -176,9 +176,14 @@ function Body({ budget, agentName, canEdit, ownerName, saving, onSave, time }: {
             </Button>
           </div>
         ) : (
-          <p className="m-0 text-label text-muted" data-testid="budget-read-only">
-            {readOnlyLine(ownerName)}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Button size="sm" variant="secondary" disabled title={readOnlyLine(ownerName)} data-testid="budget-change-disabled">
+              Set a budget
+            </Button>
+            <p className="m-0 min-w-0 flex-1 text-label text-muted" data-testid="budget-read-only">
+              {readOnlyLine(ownerName)}
+            </p>
+          </div>
         )}
       </div>
     );
@@ -246,9 +251,15 @@ function Body({ budget, agentName, canEdit, ownerName, saving, onSave, time }: {
           </Button>
         </div>
       ) : (
-        <p className="m-0 text-label text-muted" data-testid="budget-read-only">
-          {readOnlyLine(ownerName)}
-        </p>
+        // Never hidden: a person who may not change the budget sees the button, disabled, with the reason beside it.
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <Button size="sm" variant="secondary" disabled title={readOnlyLine(ownerName)} data-testid="budget-change-disabled">
+            {paused ? 'Raise budget' : 'Change budget'}
+          </Button>
+          <p className="m-0 min-w-0 flex-1 text-label text-muted" data-testid="budget-read-only">
+            {readOnlyLine(ownerName)}
+          </p>
+        </div>
       )}
     </div>
   );

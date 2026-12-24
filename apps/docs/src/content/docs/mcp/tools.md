@@ -10,7 +10,7 @@ design the workspace, not just fill it. `get_started` is the orientation tool: i
 
 `get_started` also carries the long reference text that the tool list leaves out, so a client that
 caps tools or context stays light. Each tool's listed description is a short lead that ends with a
-pointer such as `[Full notes: get_started section "TOOL NOTES create_automation"]`. The full grammar
+pointer such as `[More: get_started section "create_automation"]`. A bare tool name is enough for `section`; it reads that tool's notes. The full grammar
 (every automation trigger and action, pack install options, field config, source setup) is in that
 tool's **TOOL NOTES** section. The filter cheat-sheet is in **FILTERS**, and the icon names for the
 `icon` parameter are in **ICONS**.

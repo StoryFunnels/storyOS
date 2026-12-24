@@ -5837,7 +5837,7 @@ describe('preview_formula (#1263)', () => {
     // ticket #1262: the LISTED text is a short lead; the full text is what get_started serves under 'TOOL NOTES <tool>'.
     const lead = defs.get('preview_formula')!.description;
     expect(lead).toMatch(/Saves NOTHING/);
-    expect(lead).toContain('[Full notes: get_started section "TOOL NOTES preview_formula"]');
+    expect(lead).toContain('[More: get_started section "preview_formula"]');
     const full = notes.get('preview_formula')!;
     expect(full).toMatch(/Saves NOTHING/);
     expect(full).toMatch(/return_type/);

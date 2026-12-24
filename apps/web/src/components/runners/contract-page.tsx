@@ -14,6 +14,7 @@ import { contractSubtitle, groupChanges, newSince, nextVersion, SIGN_FAILURE_WOR
 import type { ChangeRow, ChangePart } from '@/lib/runners/contract';
 import { SignRefused, useContract, useSignContract } from '@/lib/runners/contract-queries';
 import { usePersonality } from '@/lib/runners/personality-queries';
+import { useTargetNames } from '@/lib/runners/use-target-names';
 import { useAgents, useMyUserId } from '@/lib/runners/queries';
 import { cn } from '@/lib/utils';
 import { AgentMark } from './agent-mark';
@@ -40,6 +41,7 @@ export function ContractPage({ ws, agentId }: { ws: string; agentId: string }) {
   const contract = useContract(ws, agent?.id);
   const personality = usePersonality(ws, agent?.id);
   const members = useMembers(ws, true);
+  const nameOf = useTargetNames(ws);
   const sign = useSignContract(ws, agentId);
   const { dateTime } = useDateFormat();
   const [fresh, setFresh] = useState<Set<string>>(new Set());
@@ -54,14 +56,14 @@ export function ContractPage({ ws, agentId }: { ws: string; agentId: string }) {
   const c = contract.data;
   const isManager = canChangeRunsOn(agent.ownerId, me);
   const managerName = isManager ? 'you' : (members.data?.find((x) => x.user.id === agent.ownerId)?.user.name ?? null);
-  const { waits, force } = groupChanges(c.changes);
+  const { waits, force } = groupChanges(c.changes, nameOf);
   const blocker = signBlocker(c, agent.name, managerName === 'you' ? null : managerName);
   const version = nextVersion(c);
 
   function onSign() {
     if (!contract.data) return;
     // What the person is looking at right now: after a refused signature, whatever is not in this set is what moved.
-    const onScreen = groupChanges(contract.data.changes);
+    const onScreen = groupChanges(contract.data.changes, nameOf);
     const shown = new Set([...onScreen.waits, ...onScreen.force].map((r) => r.fingerprint));
     sign.mutate(contract.data.review_hash, {
       onSuccess: (read) => {
@@ -74,7 +76,7 @@ export function ContractPage({ ws, agentId }: { ws: string; agentId: string }) {
         if (failure === 'draft_changed' || failure === 'nothing_to_sign') {
           const again = await contract.refetch();
           if (failure === 'draft_changed' && again.data) {
-            const g = groupChanges(again.data.changes);
+            const g = groupChanges(again.data.changes, nameOf);
             setFresh(newSince([...g.waits, ...g.force], shown));
             setNote('changed');
           } else {
@@ -163,7 +165,7 @@ export function ContractPage({ ws, agentId }: { ws: string; agentId: string }) {
           {c.current ? `Read version ${c.current.version} in full, the one ${agent.name} works to now` : `Read ${agent.name}’s settings in full`}
         </summary>
         <div className="border-t border-border-default px-3.5 py-3">
-          <ContractSnapshot snapshot={c.current ? c.current.snapshot : c.live} name={agent.name} />
+          <ContractSnapshot snapshot={c.current ? c.current.snapshot : c.live} name={agent.name} nameOf={nameOf} />
         </div>
       </details>
 
@@ -237,22 +239,26 @@ function Row({ row, isNew, by }: { row: ChangeRow; isNew: boolean; by: (v: unkno
           </p>
         ) : (
           <p className="m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            {row.kept.length > 0 && <span>{row.kept.join(', ')}</span>}
+            {row.kept.map((x) => (
+              <span key={`k-${x}`} className="rounded border border-border-default px-1.5 py-0.5">
+                {x}
+              </span>
+            ))}
             {row.added.map((x) => (
-              <span key={`a-${x}`} className="rounded bg-active px-1.5 py-0.5">
+              <span key={`a-${x}`} className="rounded bg-active px-1.5 py-0.5 font-semibold" data-testid="contract-added">
                 + {x}
               </span>
             ))}
             {row.removed.map((x) => (
-              <span key={`r-${x}`}>
-                <s className="text-muted">{x}</s> removed
+              <span key={`r-${x}`} className="rounded border border-dashed border-border-default px-1.5 py-0.5" data-testid="contract-removed">
+                <s className="text-muted">{x}</s> <span className="text-label text-muted">removed</span>
               </span>
             ))}
           </p>
         )}
         {row.by && (
           <p className="m-0 mt-0.5 text-label text-muted">
-            Changed{row.by.name ? ` by ${row.by.name}` : ''}
+            {row.by.kind === 'automation' ? 'Changed by an automation' : row.by.kind === 'agent' ? `Changed by the agent${row.by.name ? ` ${row.by.name}` : ''}` : `Changed${row.by.name ? ` by ${row.by.name}` : ''}`}
             {row.by.at ? ` · ${by(row.by.at)}` : ''}
           </p>
         )}

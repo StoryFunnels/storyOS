@@ -1,5 +1,6 @@
 import type { AgentContractSnapshot } from '@storyos/schemas';
-import { ASK_FIRST_WORDS, plainText } from '@/lib/runners/contract';
+import { ASK_FIRST_WORDS, entryWord, plainText } from '@/lib/runners/contract';
+import type { NameOf } from '@/lib/runners/contract';
 import { DIALS, dialWord } from '@/lib/runners/personality';
 
 /**
@@ -9,7 +10,7 @@ import { DIALS, dialWord } from '@/lib/runners/personality';
  */
 const LEVEL: Record<string, string> = { read: 'Read only', write: 'Read and write', admin: 'Admin' };
 
-export function ContractSnapshot({ snapshot, name }: { snapshot: AgentContractSnapshot; name: string }) {
+export function ContractSnapshot({ snapshot, name, nameOf }: { snapshot: AgentContractSnapshot; name: string; nameOf?: NameOf }) {
   const s = snapshot;
   const goal = plainText(s.role.goal);
   const instructions = plainText(s.role.instructions);
@@ -25,7 +26,7 @@ export function ContractSnapshot({ snapshot, name }: { snapshot: AgentContractSn
       <Item title="What it may do on its own">
         <p className="m-0 text-ink">{LEVEL[s.access.level] ?? s.access.level}</p>
         <p className="m-0 mt-0.5 text-muted">
-          {bound ? `Works in ${[...s.access.databases, ...s.access.spaces].join(', ')}.` : 'Not tied to any database or space: it reaches whatever the person who manages it can open.'}
+          {bound ? `Works in ${[...s.access.databases.map((x) => entryWord('databases', x, nameOf)), ...s.access.spaces.map((x) => entryWord('spaces', x, nameOf))].join(', ')}.` : 'Not tied to any database or space: it reaches whatever the person who manages it can open.'}
         </p>
       </Item>
       <Item title="What it asks you first">

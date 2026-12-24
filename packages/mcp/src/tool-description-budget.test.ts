@@ -114,7 +114,7 @@ describe('ticket #1262 - a short description carries its pointer, and the gramma
     expect(customer.notes.size).toBeGreaterThan(80);
     for (const [tool, full] of customer.notes) {
       const listed = customer.descriptions.get(tool)!;
-      expect(listed, `${tool}: listed description must point at its own section`).toContain(`[Full notes: get_started section "${toolNotesSection(tool)}"]`);
+      expect(listed, `${tool}: listed description must point at its own section`).toContain(`[More: get_started section "${tool}"]`);
       expect(listed.length, `${tool}: a shortened description is shorter than the full one`).toBeLessThan(full.length);
       expect((await noteIn(customer, tool)).trim(), `${tool}: get_started must carry its full text`).toBe(full.trim());
     }
@@ -122,13 +122,13 @@ describe('ticket #1262 - a short description carries its pointer, and the gramma
 
   it('a tool that was not shortened does not claim notes it does not have', () => {
     for (const [tool, listed] of customer.descriptions) {
-      if (!customer.notes.has(tool)) expect(listed, tool).not.toContain('[Full notes: get_started');
+      if (!customer.notes.has(tool)) expect(listed, tool).not.toContain('[More: get_started');
     }
   });
 
   it('the four reference grammars the ticket names point at their own section by name', () => {
     for (const tool of ['create_automation', 'install_pack', 'add_field', 'create_source']) {
-      expect(customer.descriptions.get(tool)!, tool).toContain(`[Full notes: get_started section "TOOL NOTES ${tool}"]`);
+      expect(customer.descriptions.get(tool)!, tool).toContain(`[More: get_started section "${tool}"]`);
       expect(customer.descriptions.get(tool)!.length, tool).toBeLessThan(1_000);
     }
   });
@@ -257,7 +257,7 @@ describe('ticket #1262 - the agent-run profile keeps each description whole', ()
     expect(run.descriptions.has('get_started')).toBe(true);
     expect(run.notes.size).toBe(0);
     for (const [tool, d] of run.descriptions) {
-      expect(d, tool).not.toContain('[Full notes: get_started');
+      expect(d, tool).not.toContain('[More: get_started');
       // and it is the very text the full registry keeps in get_started
       expect(customer.notes.get(tool) ?? customer.descriptions.get(tool), tool).toBe(d);
     }
@@ -314,7 +314,7 @@ describe('ticket #1508 - descriptions trimmed to free the budget, their detail k
       const listed = customer.descriptions.get(tool)!;
       expect(customer.notes.has(tool), `${tool}: still has a get_started section`).toBe(true);
       expect(listed.length, `${tool}: listed description (${listed.length}) over its ceiling ${lead}; put detail in the full description, not the lead`).toBeLessThanOrEqual(lead);
-      expect(listed.endsWith(`[Full notes: get_started section "${toolNotesSection(tool)}"]`), tool).toBe(true);
+      expect(listed.endsWith(`[More: get_started section "${tool}"]`), tool).toBe(true);
       expect(listed.length, `${tool}: a lead is at least a sentence, not a stub`).toBeGreaterThan(150);
     }
   });
@@ -342,6 +342,59 @@ describe('ticket #1508 - descriptions trimmed to free the budget, their detail k
   it('the trimmed leads are still told apart: no two of them open with the same words', () => {
     const openings = Object.keys(TRIMMED_BY_1508).map((t) => customer.descriptions.get(t)!.split(/\s+/).slice(0, 6).join(' '));
     expect(new Set(openings).size).toBe(openings.length);
+  });
+});
+
+/**
+ * ticket #1508 - nothing creeps back. The 60,000 total above says the catalogue fits; it cannot say WHICH tool grew, and one lead
+ * growing by 200 characters passes it until the day a new tool no longer fits. So every listed description (lead + pointer) is held to
+ * LEAD_CAP, and a tool that needs more is named here WITH its reason and its own ceiling (measured length + 5). The reasons are the
+ * point: a lead earns extra length by carrying something a model must read at call time, not because it was easier to write.
+ *
+ * Deliberately NOT asserted: how much headroom the total has. Ticket #1508 freed 6,000+ characters; a test pinning that forever would
+ * fail the day a good tool is added, and the answer would be to loosen it. The total cap and this per-tool cap are the guards.
+ */
+const LEAD_CAP = 340;
+const SAFETY = 'an approval, permission or irreversibility rule a model must read before calling';
+const LONG_LEADS: Record<string, { max: number; why: string }> = {
+  create_agent_trigger: { max: 580, why: `${SAFETY}: which outward actions an agent's write stages, and the one member-only email exception` },
+  create_automation: { max: 551, why: `${SAFETY}: a rule can email, call any HTTP API and post to Slack; an agent wake needs an online Runner` },
+  list_ai_connections: { max: 515, why: `${SAFETY}: an OAuth connection acts as the person; only a personal access token carries a scope` },
+  install_pack: { max: 473, why: `${SAFETY}: preview first, and what installs SWITCHED OFF` },
+  create_source: { max: 432, why: `${SAFETY}: credentials never pass through the tool` },
+  share_view: { max: 428, why: `${SAFETY}: publishes a view on a public, unauthenticated page; what is refused` },
+  create_skill: { max: 418, why: `${SAFETY}: created SHARED with the whole workspace unless personal; public needs a person's approval` },
+  update_skill: { max: 417, why: `${SAFETY}: fields REPLACE whole; visibility moves a skill to the whole workspace` },
+  add_field: { max: 418, why: 'the one distinction that picks the type: `workflow` (the single lifecycle status field) versus `select`' },
+  list_runners: { max: 417, why: 'what a Runner is and why an agent "waits": the usual reason an agent is not running' },
+  create_relation: { max: 362, why: 'the direction of one_to_many, with the one example that makes it unambiguous' },
+  update_record_description: { max: 360, why: 'tells the description document apart from a custom field named "description"' },
+  list_connection_providers: { max: 359, why: 'what the `availability` values mean on a self-managed install' },
+  import_skill: { max: 353, why: `${SAFETY}: preview report first; created SHARED with the whole workspace` },
+  create_view: { max: 353, why: 'a bare "form" type creates an unconfigured, members-only form' },
+  get_agent_scope: { max: 352, why: 'scope is resolved NOW, including databases added to a target space later' },
+  list_agent_write_gates: { max: 346, why: `${SAFETY}: NOTHING changes until a person approves` },
+};
+
+describe('ticket #1508 - a listed description cannot grow back unnoticed', () => {
+  it(`every listed description is at most ${LEAD_CAP} characters, unless it is named in LONG_LEADS with a reason and its own ceiling`, () => {
+    const over: string[] = [];
+    for (const [tool, listed] of customer.descriptions) {
+      const allowed = LONG_LEADS[tool];
+      const ceiling = allowed ? allowed.max : LEAD_CAP;
+      if (listed.length > ceiling) over.push(`${tool} (${listed.length} > ${ceiling}${allowed ? ', its LONG_LEADS ceiling' : ''})`);
+    }
+    expect(over, 'move the detail to the full description (get_started TOOL NOTES), or add the tool to LONG_LEADS with a reason').toEqual([]);
+  });
+
+  it('the allow-list does not rot: every entry is a live tool, needs its extra length, and gives a real reason', () => {
+    for (const [tool, { max, why }] of Object.entries(LONG_LEADS)) {
+      const listed = customer.descriptions.get(tool);
+      expect(listed, `${tool} is not a registered tool any more; remove it from LONG_LEADS`).toBeDefined();
+      expect(listed!.length, `${tool} now fits under ${LEAD_CAP}; remove it from LONG_LEADS`).toBeGreaterThan(LEAD_CAP);
+      expect(max, `${tool}: a ceiling far above the measured length hides growth`).toBeLessThanOrEqual(listed!.length + 12);
+      expect(why.length, `${tool}: say why it needs the length`).toBeGreaterThan(30);
+    }
   });
 });
 

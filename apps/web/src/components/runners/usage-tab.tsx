@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Segmented } from '@/components/ui/segmented';
 import { AgentMark } from '@/components/runners/agent-mark';
-import { runsView, tokensView } from '@/lib/runners/budget';
+import { compactCount, runsView, tokensView } from '@/lib/runners/budget';
 import { shortDate } from '@/lib/runners/words';
 import type { BudgetDto, MetricView } from '@/lib/runners/budget';
 import { useAgents, useAgentBudget } from '@/lib/runners/queries';
@@ -61,10 +61,12 @@ export function UsageTab({ ws, now = new Date() }: { ws: string; now?: Date }) {
   // On a phone the app's round + button floats over the bottom-right corner: the room under the footnote keeps it from covering it (ticket #1523).
   return (
     <div className="flex flex-col gap-[18px] max-[700px]:pb-20" data-testid="usage-tab">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <Segmented label="Period" options={USAGE_PERIOD_OPTIONS} value={period} onChange={setPeriod} />
+      <div className="flex flex-wrap items-center justify-between gap-2.5 max-[700px]:flex-col max-[700px]:items-stretch">
+        <Segmented label="Period" options={USAGE_PERIOD_OPTIONS} value={period} onChange={setPeriod} className="max-[700px]:w-full" itemClassName="max-[700px]:flex-1" />
         <Segmented
           label="Group by"
+          className="max-[700px]:w-full"
+          itemClassName="max-[700px]:flex-1"
           options={[
             { value: 'agent', label: 'By agent' },
             { value: 'model', label: 'By model' },
@@ -200,7 +202,7 @@ function Bar({ bar, max }: { bar: WeekBar; max: number }) {
   const height = bar.cost !== null && max > 0 ? Math.max(3, Math.round((bar.cost / max) * 84)) : 0;
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" data-partial={bar.partial || undefined}>
-      <span className="text-label font-semibold tabular-nums text-ink">{bar.cost === null ? '' : `$${Math.round(bar.cost)}`}</span>
+      <span className="text-label font-semibold tabular-nums text-ink max-[700px]:hidden">{bar.cost === null ? '' : `$${Math.round(bar.cost)}`}</span>
       <span
         aria-hidden
         className="w-full max-w-[44px] rounded-t-[3px] bg-primary/70"
@@ -304,7 +306,8 @@ function BudgetCell({ ws, agentId }: { ws: string; agentId: string }) {
 
 /** The metric that matters: the one that paused it, else the one over 80%, else runs (the cap people set), else tokens. */
 export function budgetMetric(b: BudgetDto): { label: 'Runs' | 'Tokens'; view: MetricView } | null {
-  if (b.state === 'none') return null;
+  // No limit on either metric is no budget, whatever state the API reports: a bare "Tokens 0 (no limit)" reads as a second number beside the tokens column.
+  if (b.state === 'none' || (b.limits.runs === null && b.limits.tokens === null)) return null;
   const runs = { label: 'Runs' as const, view: runsView(b.runs) };
   const tokens = { label: 'Tokens' as const, view: tokensView(b.tokens) };
   if (b.state === 'paused') return b.paused_reason === 'tokens' ? tokens : runs;
@@ -313,13 +316,29 @@ export function budgetMetric(b: BudgetDto): { label: 'Runs' | 'Tokens'; view: Me
   return b.limits.runs !== null ? runs : tokens;
 }
 
+/** A chip like Over 80%: a border that can be seen and a readable colour (the faint one read as plain text on a phone). */
+const PAUSED_CHIP = 'whitespace-nowrap rounded-[4px] border border-border-strong px-1.5 font-medium text-ink-secondary';
+
 /** The state chip alone (phone, closed row): Over 80% or Paused, nothing for a budget in good standing or none. */
 export function BudgetChip({ ws, agentId }: { ws: string; agentId: string }) {
   const budget = useAgentBudget(ws, agentId);
   const state = budget.data?.state;
   if (state === 'warning') return <span className="whitespace-nowrap rounded-[4px] border border-warning px-1.5 font-medium text-warning-text">Over 80%</span>;
-  if (state === 'paused') return <span className="whitespace-nowrap rounded-[4px] border border-border-default px-1.5 font-medium text-muted">Paused</span>;
+  if (state === 'paused') return <span className={PAUSED_CHIP}>Paused</span>;
   return null;
+}
+
+/** "Paused: used its 30 runs · resumes 1 Jan": the date is known (the opened row says it), so the closed row says it too. */
+export function pausedWords(label: 'Runs' | 'Tokens', b: BudgetDto): string {
+  const what = label === 'Runs' ? `${countText(b.limits.runs ?? 0)} runs` : 'tokens';
+  return `Paused: used its ${what}${b.resumes_at ? ` · resumes ${shortDate(b.resumes_at, { timeZone: 'UTC' })}` : ''}`;
+}
+
+/** The figures as the Tokens column writes them ("2.41M of 3M"), so a budget does not wrap a line wider than the column. */
+export function budgetFigure(label: 'Runs' | 'Tokens', b: BudgetDto, fallback: string): string {
+  if (label !== 'Tokens' || b.tokens.used === null || b.tokens.limit === null) return fallback;
+  const lead = b.tokens.measurement === 'partial' ? 'at least ' : '';
+  return `${lead}${compactCount(b.tokens.used)} of ${compactCount(b.tokens.limit)}`;
 }
 
 export function BudgetCellView({ budget, chip = true }: { budget: BudgetDto; chip?: boolean }) {
@@ -330,13 +349,13 @@ export function BudgetCellView({ budget, chip = true }: { budget: BudgetDto; chi
   return (
     <span className="block text-label" data-testid="usage-budget" data-state={budget.state}>
       <span className={cn(view.state === 'warning' ? 'text-warning-text' : 'text-muted')}>
-        {paused ? `Paused: used its ${label === 'Runs' ? `${countText(budget.limits.runs ?? 0)} runs` : 'tokens'}` : `${label} ${view.text}`}
+        {paused ? pausedWords(label, budget) : `${label} ${budgetFigure(label, budget, view.text)}`}
       </span>
       {chip && budget.state === 'warning' && <span className="ml-1.5 whitespace-nowrap rounded-[4px] border border-warning px-1.5 font-medium text-warning-text">Over 80%</span>}
-      {chip && paused && <span className="ml-1.5 whitespace-nowrap rounded-[4px] border border-border-default px-1.5 font-medium text-muted">Paused</span>}
+      {chip && paused && <span className={cn('ml-1.5', PAUSED_CHIP)}>Paused</span>}
       {view.barPercent !== null && (
         <span aria-hidden className="mt-1 block h-1.5 overflow-hidden rounded-full bg-hover">
-          <span className={cn('block h-full rounded-full', view.state === 'warning' ? 'bg-warning' : view.state === 'paused' ? 'bg-muted' : 'bg-primary')} style={{ width: `${view.barPercent}%` }} />
+          <span className={cn('block h-full rounded-full', paused ? 'bg-border-strong' : view.state === 'warning' ? 'bg-warning' : 'bg-primary')} style={{ width: `${view.barPercent}%` }} />
         </span>
       )}
     </span>

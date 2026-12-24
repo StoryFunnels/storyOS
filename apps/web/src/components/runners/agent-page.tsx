@@ -266,7 +266,7 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
         works={readsFacts ? <WorksInValue state={scope} ws={ws} databases={databases.data} /> : null}
       />
       {personality.data && <PersonalityCard ws={ws} agentId={agent.id} agentName={agent.name} read={personality.data} canEdit={isOwner || canSetupAgents(role)} ownerName={isOwner || ownerName === 'its owner' ? null : ownerName} />}
-      <ContractCard ws={ws} agentId={agent.id} agentName={agent.name} />
+      <ContractCard ws={ws} agentId={agent.id} agentName={agent.name} managerName={isOwner ? null : ownerName} />
       {(budget.isPending || budget.isError || budget.data) && (
         <BudgetCard
           status={budget.isPending ? 'loading' : budget.isError ? 'error' : 'ready'}
