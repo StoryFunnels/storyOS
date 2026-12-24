@@ -210,6 +210,12 @@ line in the report. The description is written only into a record that has none,
 checkpointed after every page; a run whose process died is taken over by the next start for the same items and finished, and ends where a clean
 run ends (compared record for record and link for link in the tests).
 
+**Where it landed (ticket #1558).** The report's `detail.spaces` names the StoryOS spaces the run's lists were written into: `[{ id, name }]`, once
+each, in the run's list order (a partial run lists the spaces reached so far). The ids come from the run state's `lists[...].space_id` for the run's
+`list_ids` (a list is only reused while that equals its space map's `space_id`), and the list goes through `SpacesService.list`, the sidebar's own
+door, exactly as for Airtable (ticket #1533, above): a space the caller's sidebar would not show is not named, a space deleted since is left out, and
+`[]` when none remain. It is additive: `detail` gains a last key and nothing else in the report moves.
+
 **How each type maps** (the tables are data in `clickup-mapping.ts`, so a recorded real answer needs no code change):
 
 | ClickUp | StoryOS | Note |
