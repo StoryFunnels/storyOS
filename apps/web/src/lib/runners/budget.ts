@@ -74,6 +74,14 @@ export function canChangeBudget(who: { role: string | undefined; isManager: bool
 
 export const countText = (n: number): string => n.toLocaleString('en-US');
 
+/** 2410000 -> "2.41M", 3000000 -> "3M", 610400 -> "610.4k", 940 -> "940". */
+export function compactCount(n: number): string {
+  const trim = (x: number, d: number) => String(Number(x.toFixed(d)));
+  if (n >= 1_000_000) return `${trim(n / 1_000_000, 2)}M`;
+  if (n >= 10_000) return `${trim(n / 1_000, 1)}k`;
+  return countText(n);
+}
+
 /**
  * "Resets 1 Dec", in the same short form as the runs on this page. The instant is the UTC month rolling over; it is READ in the viewer's own
  * zone (`o` is for tests), like the paused sentence beside it, so one card never shows two different days for the same moment.
