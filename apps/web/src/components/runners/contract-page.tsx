@@ -93,7 +93,7 @@ export function ContractPage({ ws, agentId }: { ws: string; agentId: string }) {
   const waitingCount = waits.length;
 
   return (
-    <div className="mx-auto flex max-w-[700px] flex-col gap-[18px] p-4 sm:p-8" data-testid="contract-page">
+    <div className="mx-auto flex max-w-[900px] flex-col gap-[18px] p-4 sm:p-8" data-testid="contract-page">
       <Link href={`/w/${ws}/agents/${agent.id}`} className="-mb-1 w-fit text-label font-semibold text-primary-text hover:underline" data-testid="contract-back">
         ← {agent.name}
       </Link>
@@ -168,7 +168,7 @@ export function ContractPage({ ws, agentId }: { ws: string; agentId: string }) {
       </details>
 
       <div className="sticky bottom-3 z-20" data-testid="contract-bar">
-        <div className="mx-auto flex max-w-[700px] flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-card)] border border-border-default bg-card px-3.5 py-2.5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-card)] border border-border-default bg-card px-3.5 py-2.5 shadow-sm">
           <p className="m-0 min-w-0 flex-1 basis-[220px] text-label text-muted" data-testid="contract-bar-note">
             {blocker ??
               (c.state === 'unsigned'
