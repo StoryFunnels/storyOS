@@ -286,6 +286,8 @@ const PINS: Record<string, Counts> = {
   "components/members/teams-exceptions-fields.tsx": { button: 3 },
   // Ticket #548: the Airtable import. Buttons: Preview, Import, and Preview again to resume after a failed run. Fields: the base checkboxes and "Count the rows". The one disclosure is the per-field mapping; the link opens the workspace where the new spaces are.
   "components/settings/airtable-import.tsx": { button: 3, field: 2, disclosure: 1, link: 2 },
+  // Ticket #1504: the ClickUp import, the same screen. Buttons: Preview, Import, and Preview again to resume. Fields: the space/folder/list checkboxes, "Bring the comments", and the most-calls box. Disclosures: each list's task count, and the mapping. Links: the new spaces (or the workspace home when the report names none).
+  "components/settings/clickup-import.tsx": { button: 3, field: 3, disclosure: 2, link: 2 },
   "components/views/query-error.tsx": { button: 1 },
   "app/w/[ws]/settings/account/page.tsx": { button: 8, field: 5, disclosure: 1, confirm: 2 },
   "app/w/[ws]/settings/agent-rules/page.tsx": { switch: 1, link: 1, disclosure: 1 },
