@@ -509,6 +509,12 @@ Each run records the **model** the tool says it used and an **estimated cost**. 
 model and by week for this month, last month or the last 12 weeks are on the **Usage** tab of the
 **Agents** page, at `GET /api/v1/workspaces/{ws}/agent-runs/usage` and with the `get_agent_usage` tool.
 
+**Over the API and MCP.** The one read also answers per agent and per week. Each row in `by_agent` carries its own
+`by_model` (that agent's models, the dearest first), and `trend_weeks` lists **eight whole weeks** ending with the last
+week the period reached, each with `by_agent` for the agents that ran in it. Those weeks can start before the period
+(so "This month" still has eight bars early in the month); a week with no runs is listed with `runs` 0 and the rest
+empty. `totals` and every other number stay the period's own, and an agent you cannot see is in none of them.
+
 **The Usage tab.** Open **Agents** and choose **Usage** (the address ends `?tab=usage`, so you can link to it).
 Pick **This month**, **Last month** or **12 weeks**. Three tiles give the runs, the tokens (in and out) and the
 estimated cost for the period. Switch **Group by** between **By agent** and **By model**: each agent row also shows its

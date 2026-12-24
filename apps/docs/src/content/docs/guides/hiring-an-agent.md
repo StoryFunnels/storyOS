@@ -1,6 +1,6 @@
 ---
 title: Hiring an agent
-description: The Agents list under AI, and the one-screen Hire an agent card — name, job, what wakes the agent, where it works, what it asks about first and which Runner it runs on — and what the card tells you if a step fails after the agent is hired.
+description: The Agents list under AI, and the Hire an agent page — name, job, what wakes the agent, where it works, what it asks about first and which Runner it runs on — and what the card tells you if a step fails after the agent is hired.
 sidebar:
   order: 12
 ---
@@ -34,12 +34,16 @@ definition as a table.
 Members and admins see the **Hire an agent** button. Guests do not, and the server refuses a
 guest's hire.
 
-## The Hire an agent card
+## The Hire an agent page
 
-Everything is on one screen. The card opens filled in with an example you edit in place, not blanks:
-a name, a job, a weekday-morning schedule and every "Asks before" box ticked.
+**Hire an agent** opens a page of its own (the address ends `/agents/hire`), with a **back to Agents** link at the top, not a pop-up. It opens filled in with an example you edit in place, not blanks:
+a name, a job, a weekday-morning schedule and every "Asks before" box ticked. **Cancel** takes you back to the list.
 
 1. **Name.** Required; **Hire** stays off until it has one.
+   Under the name sits the **Picture**; after the job come three dials under **How they come across** and a voice box. All are optional:
+   pick a raven or upload your own picture, set any of the dials (a dial you leave alone is not said to the agent at all) and write a few
+   words in the agent's voice. They are saved with the agent once it exists, and everything can be changed on its page later; see
+   [In the app](/guides/runner/#how-an-agent-sounds-its-personality).
 2. **Its job.** What the agent is for, in your own words. It is saved as the agent's goal.
 3. **Wakes when.** Zero or more rules for when the agent runs by itself. With none, the card says
    **Only when you start it.** The kinds:

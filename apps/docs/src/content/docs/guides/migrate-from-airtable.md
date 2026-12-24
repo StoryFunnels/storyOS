@@ -10,16 +10,28 @@ becomes a database, each field a field, each linked-record pair **one real relat
 record. Nothing is written to Airtable. You always see a **dry run first**, and running the import again
 updates what it made instead of making a second copy.
 
-For now the import runs over the API and from a connected AI (the `import_from_tool` tool, `source:
-airtable`). The screen for it, and the Airtable page under Settings → Integrations, are coming; until
-then an admin connects Airtable with the connections API.
+You can run it from the screen (**Settings → Integrations → Airtable**, for admins), over the API, or from a
+connected AI (the `import_from_tool` tool, `source: airtable`).
+
+**From the screen.** Connect Airtable on that page (below), then:
+
+1. **Choose the bases to import.** Your bases are listed; tick one or more. **Count the rows in the preview**
+   is ticked by default; reading every table once uses about one Airtable call per 100 rows, and without it
+   the preview needs two calls and shows no row counts.
+2. **Preview what will happen.** **Preview import** writes nothing and lists every field that will not come
+   across. A preview is good until the time it names; if you change the choice after it, or it runs out,
+   preview again.
+3. **Import.** Each base becomes its own space, and the page follows the run and ends with a report: the
+   records per table, **What went wrong**, and **What did not come across**. If a run fails, what was
+   already copied stays; **Preview again to resume** carries on from where it stopped and never duplicates a row.
+
+Only an admin can import; anyone else sees a line saying so.
 
 ## Connect Airtable
 
 1. In Airtable, open the **personal access token** page and create a token with two scopes only:
    **`schema.bases:read`** and **`data.records:read`**. Add the bases you want to import to the token.
-2. In StoryOS an admin connects it once: the Airtable page under **Settings → Integrations** when it
-   arrives, or until then `POST /api/v1/workspaces/{ws}/connections` with `provider: "airtable"` and
+2. In StoryOS an admin connects it once: the Airtable page under **Settings → Integrations**, or `POST /api/v1/workspaces/{ws}/connections` with `provider: "airtable"` and
    `auth: { "api_key": "<the token>" }`. StoryOS checks the token and stores it encrypted.
 
 The token is only ever entered on that connection. It is never accepted by the API route or the AI tool that runs the
