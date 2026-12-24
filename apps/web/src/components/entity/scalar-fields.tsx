@@ -19,6 +19,7 @@ import { fieldTypeIcon } from '@/components/views/field-type-icon';
 import { Popover, PopoverContent, PopoverParentAnchor } from '@/components/ui/popover';
 import { recordHref, recordSegment } from '@/lib/records';
 import { cn } from '@/lib/utils';
+import { TOUCH_REACH_ABSOLUTE } from '@/lib/touch-target';
 import { vacatedSlotClass } from '@/components/ui/drag-presentation';
 import { useDatabases, useSpaces } from '@/lib/queries';
 import type { DatabaseSummary, Space } from '@/lib/queries';
@@ -578,6 +579,7 @@ export function SidebarField({ field, schemaEditable, onToggleZone, topDivider, 
             // row's taller content; centered instead, since the row is now a
             // single ~28px line and a fixed offset would sit off-center.
             'absolute left-0 top-1/2 z-10 flex h-5 w-5 -translate-y-1/2 touch-none items-center justify-center rounded text-faint opacity-0 transition-opacity hover:bg-hover hover:text-muted group-hover:opacity-100',
+            TOUCH_REACH_ABSOLUTE,
             sortable.isDragging ? 'cursor-grabbing' : 'cursor-grab',
           )}
           {...sortable.attributes}

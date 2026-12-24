@@ -10,6 +10,7 @@ import { useOpenRecord } from '@/components/entity/split-panel-context';
 import { useDateFormat } from '@/lib/preferences';
 import { atLeast } from '@/lib/access';
 import { cn } from '@/lib/utils';
+import { TOUCH_Y } from '@/lib/touch-target';
 import { CommentComposer } from '../entity/panels';
 import { dayBucket } from '../inbox-panel';
 import { CardFieldChip, RecordNumberBadge } from './board-view';
@@ -244,7 +245,7 @@ export function FeedView({
                         e.stopPropagation();
                         openRecord({ db, rec: recordSegment(row), title: row.title, number: row.number }, e);
                       }}
-                      className="flex items-center gap-1 rounded-full px-1.5 py-0.5 text-muted hover:bg-hover hover:text-ink"
+                      className={cn('flex items-center gap-1 rounded-full px-1.5 py-0.5 text-muted hover:bg-hover hover:text-ink', TOUCH_Y)}
                       title="Open"
                     >
                       <Maximize2 className="h-3 w-3" /> Open
@@ -299,7 +300,7 @@ function StatusAction({
       <button
         type="button"
         onClick={() => setEditing((v) => !v)}
-        className="rounded-full px-1.5 py-0.5 hover:bg-hover"
+        className={cn('rounded-full px-1.5 py-0.5 hover:bg-hover', TOUCH_Y)}
         title={`Change ${field.displayName}`}
       >
         {/* #706 tail — muted: this is the ONLY label on a button

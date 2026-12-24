@@ -5,6 +5,8 @@ import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { CalendarRange } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useMediaQuery } from '@/lib/use-media-query';
+import { PHONE_NAME_MIN, PHONE_PINNED_SHARE, idFreezesOnPhone } from '../table-view/phone-table';
 import { formatDayLabel } from '@/lib/format';
 import { Select } from '@/components/ui/select';
 import { recordHref, recordSegment } from '@/lib/records';
@@ -219,14 +221,33 @@ export function TimelineView({
 
   // Left-panel columns: title always, plus every non-hidden field (mirrors the
   // table view's "Hide fields" semantics; the toolbar writes hidden_field_ids).
-  const leftFields = useMemo(
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const [viewportW, setViewportW] = useState(390);
+  useEffect(() => {
+    const read = () => setViewportW(window.innerWidth);
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+  const allLeftFields = useMemo(
     () => fields.filter((f) => f.type === 'title' || (!config.hidden_field_ids.includes(f.id) && f.type !== 'created_by')),
     [fields, config.hidden_field_ids],
+  );
+  /* Ticket #1552: on a phone the frozen list takes at most about half the screen (the table's limit, ticket #1546), so the bars are
+     on screen without swiping. Only Name is frozen, and the ID with it while Name still keeps about 140px; the other columns are not
+     drawn here (they stay in the table). Long names end in an ellipsis. */
+  const phoneCap = Math.floor(viewportW * PHONE_PINNED_SHARE);
+  const PHONE_ID_W = 52;
+  const phoneIdFrozen = idFreezesOnPhone({ viewportWidth: viewportW, gutterW: 0, idW: PHONE_ID_W });
+  const leftFields = useMemo(
+    () => (isPhone ? allLeftFields.filter((f) => f.type === 'title' || (f.type === 'id' && phoneIdFrozen)) : allLeftFields),
+    [isPhone, allLeftFields, phoneIdFrozen],
   );
 
   // Column widths: live draft during a resize drag, persisted to config on drop.
   const [draftW, setDraftW] = useState<Record<string, number>>({});
-  const colW = (f: Field) => Math.round(draftW[f.id] ?? config.column_widths[f.id] ?? defaultColW(f));
+  const phoneColW = (f: Field) => (f.type === 'id' ? PHONE_ID_W : Math.max(PHONE_NAME_MIN, phoneCap - (phoneIdFrozen ? PHONE_ID_W : 0)));
+  const colW = (f: Field) => (isPhone ? phoneColW(f) : Math.round(draftW[f.id] ?? config.column_widths[f.id] ?? defaultColW(f)));
   const panelWidth = leftFields.reduce((a, f) => a + colW(f), 0);
 
   function beginResize(id: string, startW: number, clientX: number) {
@@ -424,7 +445,7 @@ export function TimelineView({
   function scrollToToday() {
     const el = scroller.current;
     if (!el) return;
-    el.scrollLeft = Math.max(0, (today - range.min) * px - 140);
+    el.scrollLeft = Math.max(0, (today - range.min) * px - (isPhone ? 60 : 140));
   }
   useEffect(() => {
     scrollToToday();
@@ -648,7 +669,7 @@ export function TimelineView({
                   const last = leftFields[leftFields.length - 1]!;
                   beginResize(last.id, colW(last), e.clientX);
                 }}
-                className="absolute bottom-0 right-0 top-0 z-30 w-1.5 cursor-col-resize hover:bg-border-strong"
+                className="absolute bottom-0 right-0 top-0 z-30 w-1.5 cursor-col-resize hover:bg-border-strong max-md:hidden"
                 title="Drag to resize"
               />
             )}

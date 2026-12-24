@@ -8,7 +8,7 @@ import type { Ctx, EffectiveScope } from './client.js';
  * ticket #1288 - the Claude connector directory policy for tool metadata: "tool descriptions contain no instructions about model
  * behavior, other tools, or external instruction sources". A description may say what THIS tool does, takes and returns, state a FACT
  * about the product ("a delete is held for approval when the agent's policy lists delete"), and carry a neutral REFERENCE
- * ("See also: describe_database", `[Full notes: get_started section "TOOL NOTES x"]`). It may not tell the model what to do with
+ * ("See also: describe_database", `[More: get_started section "x"]`). It may not tell the model what to do with
  * another tool ("call describe_database first", "use X instead"), in which order to act, or how to behave ("ask the user", "never guess").
  * Behavioural guidance, where it is still wanted, lives in get_started's SECTION TEXT: that is a tool RESULT, not a description.
  *
@@ -245,7 +245,7 @@ describe('ticket #1288 - the guard recognises what it must (self-tests)', () => 
   });
 
   it.each([
-    '[Full notes: get_started section "TOOL NOTES create_record"]',
+    '[More: get_started section "create_record"]',
     'See also: describe_database (field types).',
     'See also: get_started section "FILTERS".',
     'Related: delete_record, restore_records.',

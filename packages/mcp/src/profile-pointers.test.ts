@@ -95,7 +95,8 @@ describe.each(PROFILES)('ticket #1262 - every pointer on the %s profile is true'
     if (pointers.length === 0) return;
     expect(s.tools.has('get_started'), 'a pointer exists but this profile has no get_started to answer it').toBe(true);
     const index = await indexOf(s);
-    for (const p of pointers) expect(index, `${p.where} names section '${p.section}'`).toContain(p.section);
+    // ticket #1508: a bare tool name is a pointer too; get_started resolves it to that tool's `TOOL NOTES` section.
+    for (const p of pointers) expect(index.includes(p.section) || index.includes(`TOOL NOTES ${p.section}`), `${p.where} names section '${p.section}'`).toBe(true);
     // and the section answers (exact name): it returns text that is not the overview, never the "Unknown section" refusal
     const overview = await s.started();
     for (const section of new Set(pointers.map((p) => p.section))) {
@@ -118,6 +119,6 @@ describe('ticket #1262 - the pointer scan finds what it is meant to find', () =>
   it('agent-run offers get_started and keeps every description whole', () => {
     const s = profileSurface(`profile=${AGENT_RUN_PROFILE}`);
     expect(s.tools.has('get_started')).toBe(true);
-    for (const [tool, t] of s.tools) expect(t.description, tool).not.toContain('[Full notes: get_started');
+    for (const [tool, t] of s.tools) expect(t.description, tool).not.toContain('[More: get_started');
   });
 });

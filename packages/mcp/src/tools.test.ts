@@ -3782,12 +3782,23 @@ describe('#437/#440 — views and personal surfaces', () => {
         ['waiting', '/api/v1/workspaces/{ws}/my-work'],
         ['recent', '/api/v1/workspaces/{ws}/recent'],
         ['favorites', '/api/v1/workspaces/{ws}/favorites'],
+        ['due', '/api/v1/workspaces/{ws}/my-work/home'],
       ];
       for (const [kind, path] of cases) {
         const h = harness();
         await h.call('get_my_work', { workspace: 'Eng', kind });
         expect(h.sent.map((s) => s.path), kind).toContain(path);
       }
+    });
+
+    it('kind "due" (ticket #1550) passes the zone through and says which kind it answered', async () => {
+      const withTz = harness();
+      const out = await withTz.call('get_my_work', { workspace: 'Eng', kind: 'due', tz: 'Europe/Kyiv' });
+      expect(withTz.sent.find((s) => s.path.endsWith('/my-work/home'))!.query).toMatchObject({ tz: 'Europe/Kyiv' });
+      expect(out.kind).toBe('due');
+      const without = harness();
+      await without.call('get_my_work', { workspace: 'Eng', kind: 'due' });
+      expect(without.sent.find((s) => s.path.endsWith('/my-work/home'))!.query ?? {}).not.toHaveProperty('tz');
     });
 
     it('distinguishes assigned from created via the tab the API expects', async () => {
@@ -5826,7 +5837,7 @@ describe('preview_formula (#1263)', () => {
     // ticket #1262: the LISTED text is a short lead; the full text is what get_started serves under 'TOOL NOTES <tool>'.
     const lead = defs.get('preview_formula')!.description;
     expect(lead).toMatch(/Saves NOTHING/);
-    expect(lead).toContain('[Full notes: get_started section "TOOL NOTES preview_formula"]');
+    expect(lead).toContain('[More: get_started section "preview_formula"]');
     const full = notes.get('preview_formula')!;
     expect(full).toMatch(/Saves NOTHING/);
     expect(full).toMatch(/return_type/);

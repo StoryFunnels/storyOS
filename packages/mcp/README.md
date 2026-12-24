@@ -90,10 +90,10 @@ is the remaining phase — it lands with the cloud tier (see MN-069).
 ## Light enough for capped clients (ticket #1262)
 
 Every listed tool description is billed on every request of every session, so the listing is kept small:
-**under 60,000 characters in total and no description over 1,500** (`src/tool-description-budget.test.ts`
+**under 60,000 characters in total and no description over 1,500, and a lead over 340 characters has to be named, with its reason, in the allow-list in the same test** (`src/tool-description-budget.test.ts`
 enforces both against the live registry). A description in the source can be as long as the tool needs;
-`tools/list` carries a short lead plus `[Full notes: get_started section "TOOL NOTES <tool>"]` (the one canonical pointer
-format, double quotes), naming the exact section. `get_started` with no argument returns only the overview and an index of section names (under 10,000
+`tools/list` carries a short lead plus `[More: get_started section "<tool>"]` (the one canonical pointer
+format, double quotes), naming the section; a bare tool name resolves to that tool's `TOOL NOTES` section. `get_started` with no argument returns only the overview and an index of section names (under 11,500
 characters, so no client truncates it); `get_started` with `section` set to a name from that index returns that one section: the
 full text of one tool (the long reference grammars are `TOOL NOTES create_automation`, `install_pack`,
 `add_field`, `create_source`), `FILTERS`, `ICONS` or `WORKING NOTES`. Matching is exact first, then case-insensitive; an unknown
@@ -112,7 +112,7 @@ The icon names `list_icon_set` used to return are in `get_started` section `ICON
 
 The Claude connector directory policy for tool metadata is that a description contains no instructions about model behaviour or other
 tools. A tool description says what the tool does, takes and returns; it may state a product fact and carry a neutral reference
-(`See also: describe_database`, `[Full notes: get_started section "TOOL NOTES <tool>"]`). Guidance for the model (look at the schema
+(`See also: describe_database`, `[More: get_started section "<tool>"]`). Guidance for the model (look at the schema
 before writing, count with `count_records`, do not retry a held write, ...) lives in `get_started` section `WORKING NOTES`, which is a
 tool RESULT and not a description. `src/tool-description-policy.test.ts` enforces this against the live registry: every tool
 description and every parameter description, on every profile, is scanned for imperatives about another tool, sequencing words

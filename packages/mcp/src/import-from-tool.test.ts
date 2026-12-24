@@ -100,7 +100,7 @@ describe('ticket #1503 - the import tool: one tool, six actions, six routes', ()
     const t = setup();
     const listed = t.configs.get('import_from_tool')!.description!;
     expect(listed.length).toBeLessThan(260);
-    expect(listed).toContain(`get_started section "${toolNotesSection('import_from_tool')}"`);
+    expect(listed).toContain('get_started section "import_from_tool"');
     const notes = await t.handlers.get('get_started')!({ section: toolNotesSection('import_from_tool') });
     const text = notes.content[0]!.text;
     for (const word of ['sources', 'list', 'preview', 'start', 'status', 'report', 'connect', 'No key, token or password']) expect(text, word).toContain(word);

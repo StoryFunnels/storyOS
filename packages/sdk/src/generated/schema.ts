@@ -4810,6 +4810,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/my-work/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home: my open assigned records that are overdue, due today or due later this week, across every database, with exact counts, where each one lives, and the state a tick sets (ticket #1550) */
+        get: operations["SearchController_myWorkHome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/recent": {
         parameters: {
             query?: never;
@@ -6216,6 +6233,24 @@ export interface paths {
         post?: never;
         /** Unstar */
         delete: operations["FavoritesController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/recent/opened": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The places I opened last (databases, views, documents, records), newest first, one entry per place, each resolved against what I can read now. Only mine: nobody else can read this list, admins included (ticket #1550) */
+        get: operations["RecentOpensController_list"];
+        put?: never;
+        /** I opened this place: put it first in my recently opened list. Opening the newest place again within a few minutes writes nothing (`recorded: false`). 404 for a place I cannot read (ticket #1550) */
+        post: operations["RecentOpensController_opened"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -10219,6 +10254,12 @@ export interface components {
             target_type: "record" | "database";
             /** Format: uuid */
             target_id: string;
+        };
+        OpenedDto: {
+            /** @enum {string} */
+            kind: "database" | "view" | "document" | "record";
+            /** Format: uuid */
+            id: string;
         };
         PublicSubmitDto: {
             /** @default {} */
@@ -17784,6 +17825,30 @@ export interface operations {
                 tab: string;
                 /** @description true keeps Done/Canceled rows (the My work page renders them greyed out); default drops them. */
                 include_finished?: string;
+                /** @description An IANA time zone (Europe/Kyiv). Overdue and due-this-week are then measured in that zone's calendar (a date with a time is converted into it; a date without one is that calendar day). Absent = the UTC day, as before. */
+                tz?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SearchController_myWorkHome: {
+        parameters: {
+            query?: {
+                /** @description The person's IANA time zone (Europe/Kyiv): "today" is that zone's day. Absent = the zone saved for their "Email me my work" digest, else the workspace's, else UTC. The answer says which in `tz` and `tz_source`. An unknown zone is a 422. */
+                tz?: string;
+                /** @description Rows returned, most overdue first (default 20, at most 100). The counts are always exact. */
+                limit?: string;
             };
             header?: never;
             path?: never;
@@ -19838,6 +19903,47 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RecentOpensController_list: {
+        parameters: {
+            query?: {
+                /** @description How many to return (default 10, at most 50). */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RecentOpensController_opened: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenedDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {

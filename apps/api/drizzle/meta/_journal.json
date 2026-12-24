@@ -1079,6 +1079,13 @@
       "when": 1798041294162,
       "tag": "0153_agent_coaching_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1798118946215,
+      "tag": "0154_recent_opens",
+      "breakpoints": true
     }
   ]
 }

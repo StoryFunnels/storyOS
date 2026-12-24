@@ -10,7 +10,7 @@ design the workspace, not just fill it. `get_started` is the orientation tool: i
 
 `get_started` also carries the long reference text that the tool list leaves out, so a client that
 caps tools or context stays light. Each tool's listed description is a short lead that ends with a
-pointer such as `[Full notes: get_started section "TOOL NOTES create_automation"]`. The full grammar
+pointer such as `[More: get_started section "create_automation"]`. A bare tool name is enough for `section`; it reads that tool's notes. The full grammar
 (every automation trigger and action, pack install options, field config, source setup) is in that
 tool's **TOOL NOTES** section. The filter cheat-sheet is in **FILTERS**, and the icon names for the
 `icon` parameter are in **ICONS**.
@@ -435,7 +435,7 @@ team board, but just my rows"; invisible to teammates, and `clear: true` removes
 
 | Tool | What it does |
 |---|---|
-| `get_my_work` | For the identity the token belongs to: `kind` is `assigned` (default), `created`, `assigned_by_me`, `waiting` (approvals to decide and unanswered mentions), `recent` or `favorites`. Finished records are never returned; totals are exact and `truncated` says when a list was cut. See [My Work](/concepts/mentions-and-notifications/#my-work-what-is-waiting-on-you). |
+| `get_my_work` | For the identity the token belongs to: `kind` is `assigned` (default), `created`, `assigned_by_me`, `waiting` (approvals to decide and unanswered mentions), `recent`, `favorites` or `due` (what Home shows: overdue, due today and due this week across every database, with exact counts, the finished state a tick sets, and an optional `tz`). Finished records are never returned; totals are exact and `truncated` says when a list was cut. See [My Work](/concepts/mentions-and-notifications/#my-work-what-is-waiting-on-you). |
 | `list_notifications` / `get_unread_count` / `mark_notifications` | What's waiting for you (assignments, mentions, comments, state changes, approval requests, and an agent's budget notices `agent_budget_warning` and `agent_budget_paused`); a single unread number; mark read or archive (`all: true` clears the inbox). |
 
 ## Agents, runs and automations

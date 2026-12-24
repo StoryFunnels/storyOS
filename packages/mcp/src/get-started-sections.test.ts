@@ -10,7 +10,8 @@ import type { Ctx, EffectiveScope } from './client.js';
  * reference text is its own section, fetched by exact name. Everything here is derived from the LIVE registry: a lead that points at a
  * section that does not exist, or a lead that is not a verbatim extract of the full text, fails here.
  */
-const NO_SECTION_CAP = 10_000;
+// ticket #1508: was 10_000. Every tool whose lead was cut gets an index line of its own (~30 chars), and 38 more tools now have notes.
+const NO_SECTION_CAP = 11_500;
 const ctx = { client: {} as never, baseUrl: 'http://t', token: 't' } as Ctx;
 const ADMIN: EffectiveScope = { scope: 'admin', allowRunButton: true };
 
@@ -130,10 +131,10 @@ describe('every lead points at the EXACT section that exists', () => {
     expect(reg.notes.size).toBeGreaterThan(80);
     for (const tool of reg.notes.keys()) {
       const listed = reg.descriptions.get(tool)!;
-      // ticket #1288: ONE canonical pointer, `[Full notes: get_started section "TOOL NOTES <tool>"]` (double quotes, no `=`).
-      const named = [...listed.matchAll(/\[Full notes: get_started section "([^"]+)"\]/g)].map((m) => m[1]!);
-      expect(named, `${tool}: the lead names a get_started section`).toContain(toolNotesSection(tool));
-      for (const n of named) expect(names.has(n), `${tool}: lead points at '${n}', which is not a section`).toBe(true);
+      // ticket #1288: ONE canonical pointer, `[More: get_started section "TOOL NOTES <tool>"]` (double quotes, no `=`).
+      const named = [...listed.matchAll(/\[More: get_started section "([^"]+)"\]/g)].map((m) => m[1]!);
+      expect(named, `${tool}: the lead names a get_started section`).toContain(tool);
+      for (const n of named) expect(names.has(n) || names.has(toolNotesSection(n)), `${tool}: lead points at '${n}', which is not a section`).toBe(true);
     }
   });
 
@@ -144,11 +145,12 @@ describe('every lead points at the EXACT section that exists', () => {
     const seen = new Set<string>();
     for (const c of cfgs) for (const m of c.matchAll(/get_started section \\"([^"\\]+)\\"/g)) seen.add(m[1]!);
     expect(seen.size).toBeGreaterThan(50);
-    for (const n of seen) expect(names.has(n), `a description points at section '${n}'`).toBe(true);
+    // ticket #1508: a bare tool name is a valid pointer (get_started resolves it to that tool's TOOL NOTES).
+    for (const n of seen) expect(names.has(n) || names.has(toolNotesSection(n)), `a description points at section '${n}'`).toBe(true);
   });
 
   it('a tool that was not shortened claims no notes', () => {
-    for (const [tool, listed] of reg.descriptions) if (!reg.notes.has(tool)) expect(listed, tool).not.toContain('[Full notes: get_started');
+    for (const [tool, listed] of reg.descriptions) if (!reg.notes.has(tool)) expect(listed, tool).not.toContain('[More: get_started');
   });
 
   it('the agent-run profile (get_started offered, whole descriptions) keeps every description whole and carries no notes pointer', () => {
@@ -157,7 +159,7 @@ describe('every lead points at the EXACT section that exists', () => {
     const run = register({ scope: 'write', allowRunButton: false, role: 'member', onlyTools: r.allow, ...(r.wholeDescriptions ? { wholeDescriptions: true } : {}) });
     expect(run.notes.size).toBe(0);
     for (const [tool, d] of run.descriptions) {
-      expect(d, tool).not.toContain('[Full notes: get_started');
+      expect(d, tool).not.toContain('[More: get_started');
       expect(reg.notes.get(tool) ?? reg.descriptions.get(tool), tool).toBe(d);
     }
   });
