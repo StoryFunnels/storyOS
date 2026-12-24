@@ -171,7 +171,7 @@ export function buildIconCatalog(): {
  *  - the pointer is only added where `get_started` is actually offered (a profile without it keeps the full text, which is small).
  * The generated lead is whole sentences, never a mid-sentence cut. Caps are enforced by description-budget.test.ts.
  */
-export const SHORT_DESCRIPTION_CAP = 340;
+export const SHORT_DESCRIPTION_CAP = 250;
 
 /** #704 - the one wording of the field `description` parameter, shared by add_field and update_field. */
 const FIELD_DESCRIPTION_PARAM =
@@ -180,7 +180,7 @@ export const TOOL_NOTES_HEADING = 'TOOL NOTES';
 /** The exact section string get_started's `section` argument accepts for one tool's full text. */
 export const toolNotesSection = (tool: string): string => `${TOOL_NOTES_HEADING} ${tool}`;
 /** The pointer a shortened description ends on: names the exact section, so a model never has to guess or fetch everything. */
-export const toolNotesPointer = (tool: string): string => ` [Full notes: get_started section "${toolNotesSection(tool)}"]`;
+export const toolNotesPointer = (tool: string): string => ` [More: get_started section "${tool}"]`;
 /**
  * Ticket #1503 - the full text of import_from_tool, kept OUT of the listed description (ticket #1262's budget) and served by get_started
  * as its TOOL NOTES section. One tool for every source, so a source added later needs no new tool.
@@ -196,7 +196,7 @@ const IMPORT_FROM_TOOL_NOTES = [
   'No key, token or password is accepted by any argument or returned in any answer; a source is connected by a person on its StoryOS settings page. `invite_people` names people the preview found, each by name; an import invites nobody otherwise.',
   'The caller needs the role the source\'s own screen needs (Linear and Airtable: workspace admin) and gets that screen\'s refusal otherwise; an agent run cannot list, preview or start.',
   'Linear imports the teams chosen in its settings, so `items` stays empty; its options are scope (open_and_recent or all) and include_history (true or false).',
-  'Airtable takes `items`: base ids from list. Its options are count_rows (false previews the schema alone, one Airtable call per base) and max_api_calls (the run stops before passing it and carries on when started again). The preview names every field that will not come across and counts the Airtable API calls; the token is entered on the Airtable page in StoryOS Settings, never here. A collaborator is matched to an existing member by email, nobody is invited.',
+  'Airtable takes `items`: base ids from list. Its options are count_rows (false previews the schema alone, one Airtable call per base) and max_api_calls (the run stops before passing it and carries on when started again). The preview names every field that will not come across and counts the Airtable API calls; the token is entered on the Airtable page under Settings → Integrations, never here. A collaborator is matched to an existing member by email, nobody is invited.',
 ].join('\n');
 
 export const FILTERS_SECTION = 'FILTERS';
@@ -1343,7 +1343,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     if (lead !== null && full) {
       toolNotes.set(name, full);
       if (short !== undefined) handWritten.add(name);
-      listed.description = lead.includes(`section "${toolNotesSection(name)}"`) ? lead : lead + toolNotesPointer(name);
+      listed.description = lead.includes(`section "${name}"`) ? lead : lead + toolNotesPointer(name);
     }
     server.registerTool(name as string, { ...listed, inputSchema: sdkInputSchema } as never, wrapped as never);
   };
@@ -1352,13 +1352,13 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Get started',
       description:
-        "Orientation for these tools plus a workspace map (spaces → databases → fields). Without `section` it returns the overview and an index of section names; with `section` it returns one reference section (FILTERS, ICONS, WORKING NOTES, TOOL NOTES <tool>).",
+        "Orientation for these tools plus a workspace map (spaces → databases → fields). Without `section` it returns the overview and an index of section names; with `section` it returns one reference section (FILTERS, ICONS, WORKING NOTES, a tool name).",
       inputSchema: {
         workspace: z.string().optional().describe('Workspace name or id to map (optional).'),
         section: z
           .string()
           .optional()
-          .describe("Optional. One section name from the index this tool returns when called without it, e.g. 'TOOL NOTES create_automation', 'FILTERS', 'ICONS'. Exact name first, then case-insensitive. Omit for the overview and the index."),
+          .describe("Optional. One section name from the index this tool returns when called without it, e.g. 'TOOL NOTES create_automation', 'FILTERS', 'ICONS'; a bare tool name such as 'create_automation' reads that tool's TOOL NOTES. Exact name first, then case-insensitive. Omit for the overview and the index."),
       },
     },
     handle<{ workspace?: string; section?: string }>(async ({ workspace, section }) => {
@@ -1391,7 +1391,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
          * outward capabilities in words costs one line and is the whole fix.
          */
         // #1260 — the agents paragraph: states and queue behaviour here mirror runners/run-state.ts and wake.constants.ts; update them together.
-        'AGENTS: an agent is a record in the Agents database (agentic_os/agents) — setup_agents provisions it (idempotent), get_agents shows the pack, and you hire an agent with create_record there (ai_mode: Non-AI, Your own AI or StoryOS AI; target_databases / target_spaces say where it works, read the resolved list with get_agent_scope, and everything that can wake it (triggers, automation rules with on/off, buttons, and the built-in ways such as @mention) with get_agent_wake_sources; approval_policy lists what needs a person; monthly_token_budget / monthly_run_cap cap it, empty = no limit). create_agent_trigger wakes it when a record reaches a state or a relation field links it, run_agent / a run_agent automation action starts it, and each wake leaves a run in the Runs database. "Your own AI" agents run on a Runner, a program on the person\'s own computer that is paired in StoryOS Settings by a person (there is no tool for it; list_runners reads yours). A wake with no active, online Runner is queued, not lost: it runs when a Runner is back (cancelled after 7 days unserved). list_agent_wakes gives each wake ONE derived run_state — e.g. running, needs_approval, waiting_for_runner, runner_offline, waiting_for_budget (the agent used its monthly budget; it resumes at the month\'s reset or when the budget is raised), done, failed — and get_agent_wake_summary the counts; the Run records themselves are in get_runs / get_run. Records already in a trigger state before the trigger existed get no wake by themselves: list_agent_catch_up names them and a person starts the catch-up. Held actions appear in list_approvals; only a person decides them. get_my_work lists what is waiting on you.',
+        'AGENTS: an agent is a record in the Agents database (agentic_os/agents) — setup_agents provisions it (idempotent), get_agents shows the pack, and you hire an agent with create_record there (ai_mode: Non-AI, Your own AI or StoryOS AI; target_databases / target_spaces say where it works, read the resolved list with get_agent_scope, and everything that can wake it (triggers, automation rules with on/off, buttons, and the built-in ways such as @mention) with get_agent_wake_sources; approval_policy lists what needs a person; monthly_token_budget / monthly_run_cap cap it, empty = no limit). create_agent_trigger wakes it when a record reaches a state or a relation field links it, run_agent / a run_agent automation action starts it, and each wake leaves a run in the Runs database. "Your own AI" agents run on a Runner, a program on the person\'s own computer that is paired in Settings → Runners by a person (there is no tool for it; list_runners reads yours). A wake with no active, online Runner is queued, not lost: it runs when a Runner is back (cancelled after 7 days unserved). list_agent_wakes gives each wake ONE derived run_state — e.g. running, needs_approval, waiting_for_runner, runner_offline, waiting_for_budget (the agent used its monthly budget; it resumes at the month\'s reset or when the budget is raised), done, failed — and get_agent_wake_summary the counts; the Run records themselves are in get_runs / get_run. Records already in a trigger state before the trigger existed get no wake by themselves: list_agent_catch_up names them and a person starts the catch-up. Held actions appear in list_approvals; only a person decides them. get_my_work lists what is waiting on you.',
         'AUTOMATE (admin): describe_database first, then create_automation = trigger (record_created/_updated/_linked, schedule, or webhook_received) + optional condition (a query_records-style filter) + 1–10 actions. ' +
         'Rules REACH OUTSIDE StoryOS — they can send real email, call any public HTTP API, and post to Slack, from scheduled and triggered rules alike, not just from buttons. ' +
         'Actions: set/create/create_records/comment/notify/send_email/send_webhook/http_request/send_slack_message/run_agent. ' +
@@ -1430,7 +1430,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       sections.set(ICONS_SECTION, iconCatalogText());
       if (section !== undefined && section.trim() !== '') {
         const wanted = section.trim();
-        const found = sections.has(wanted) ? wanted : [...sections.keys()].find((name) => name.toLowerCase() === wanted.toLowerCase());
+        // A listed description points at a tool's full text by the bare tool name (the shorter pointer, ticket #1508); the exact
+        // `TOOL NOTES <tool>` heading from the index keeps working.
+        const lookup = (name: string) => (sections.has(name) ? name : [...sections.keys()].find((k) => k.toLowerCase() === name.toLowerCase()));
+        const found = lookup(wanted) ?? lookup(toolNotesSection(wanted));
         if (found === undefined) {
           return text(
             `Unknown section '${wanted}'. Nothing was returned. Valid sections (pass one exactly, as get_started section='<name>'):\n${[...sections.keys()].join('\n')}`,
@@ -2416,6 +2419,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'link_records',
     {
       title: 'Link records',
+      short:
+        "Link a record through a relation field to target records (by uuid or public number). Default ADDS links; `replace: true` sets the link set to exactly `targets` (how a one-to-many link is re-pointed or cleared).",
       description:
         'Link a record through a relation field to target records (by uuid or public number). Default ADDS links; `replace: true` sets the link set to exactly `targets`, which is how a one-to-many link is re-pointed or cleared (adding a second target without replace returns a 409). Target ids come from search / query_records.',
       inputSchema: {
@@ -3145,14 +3150,14 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Get record history',
       short:
-        "What happened to a record, newest first, through one of four lenses (`kind`): \"fields\" (default; per-field changes with before/after), \"versions\" (whole-record snapshots; id to restore_version), \"activity\" (the full trail including comments, links and attachments) and \"document_versions\" (description snapshots; id to restore_document_version). Every row carries `source` (human/agent/automation/mcp). [Full notes: get_started section \"TOOL NOTES get_history\"]",
+        "What happened to a record, newest first, through one of four lenses (`kind`: fields, versions, activity, document_versions). Every row carries `source` (human/agent/automation/mcp).",
       description:
         'What happened to this record, newest first, through one of four lenses. kind:"fields" (default) = per-field changes with readable before/after values — use this to answer "who changed the status and when". kind:"versions" = whole-record snapshots, each with a version id you can hand to restore_version. kind:"activity" = the full trail including comments, links and attachments, not just value edits. kind:"document_versions" = snapshots of the record\'s DESCRIPTION document (BlockNote), each with a version id you can hand to restore_document_version — separate from "versions" above which never covers the description. Four lenses on one question, so pick by what you are answering rather than calling all four. Every row carries `source` (human/agent/automation/mcp); an agent-made row also carries `agent_id` and `agent_name` (null otherwise), so "which agent did that" needs no second call.',
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
         record: z.string().describe('Record uuid or public number.'),
-        kind: z.enum(['fields', 'versions', 'activity', 'document_versions']).optional().describe('Default "fields".'),
+        kind: z.enum(['fields', 'versions', 'activity', 'document_versions']).optional().describe('Default "fields". fields = per-field changes with readable before/after values ("who changed the status and when"); versions = whole-record snapshots (the version id goes to restore_version); activity = the full trail including comments, links and attachments; document_versions = snapshots of the record\'s description document (the id goes to restore_document_version). Each answers a different question; the four are not interchangeable.'),
         limit: z.number().int().min(1).max(100).optional().describe('Default 20.'),
         cursor: z.string().optional().describe('next_cursor from a previous call.'),
       },
@@ -3630,6 +3635,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'request_signature',
     {
       title: 'Request a signature',
+      short:
+        "Ask outside people to sign a record. create EMAILS each signer (unless send:false, a draft); send and remind email them too; revoke kills every link and CANNOT BE UNDONE (confirm:true). You can never sign, enter a code or decline for anyone. Needs edit access.",
       description:
         'Ask outside people to sign a record. create EMAILS each signer (unless send:false, a draft); send and remind email them too; revoke kills every link and CANNOT BE UNDONE (confirm:true); seal retries a failed sealed PDF. Needs edit access. You can never sign, enter a code or decline for anyone: they do it on their own page.',
       inputSchema: {
@@ -3947,6 +3954,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'build_schema',
     {
       title: 'Build a proposed schema',
+      short:
+        "Build an approved plan from propose_schema in ONE call: every database, field, relation and state together, reusing existing databases where the plan says reuse. A plan field or state may carry a `description` (the field's help text, up to 200 characters).",
       description:
         'Build an approved plan from propose_schema in ONE call — every database, field, relation and state together, reusing existing databases where the plan says reuse. A plan field (and a state) may carry a `description`, the field\'s help text (plain text, up to 200 characters). Returns what was created or reused, with ids.',
       inputSchema: {
@@ -3992,7 +4001,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Install a pack',
       short:
-        "Install a Business Pack by slug (from list_packs): creates its databases, fields, relations and views in one call. Idempotent. `preview: true` reports, changing nothing, per database create / reuse / collision and what it would add. Automations that send anything outside the workspace or run an agent, and state-bound agent triggers, install SWITCHED OFF: name them in enable_automations / enable_agent_triggers to switch one on. A failed install rolls back everything that request installed. [Full notes: get_started section \"TOOL NOTES install_pack\"]",
+        "Install a Business Pack by slug (from list_packs): creates its databases, fields, relations and views in one call. `preview: true` reports, changing nothing, per database create / reuse / collision. Automations that send anything outside the workspace or run an agent, and state-bound agent triggers, install SWITCHED OFF: name them in enable_automations / enable_agent_triggers to switch one on. A failed install rolls back.",
       description:
         'Install a Business Pack by slug (from list_packs) — creates its databases, fields, relations and views in one call. Idempotent. Set preview to see exactly what it would do WITHOUT changing anything: per database create / reuse / collision, and for a database that already exists a `gains` list of the fields, select options and views it would ADD plus anything it would keep as it is (with the reason) or refuse. Installing a newer version of a pack already installed brings its agents up to date: an agent nobody changed is updated automatically, and one a person edited is KEPT as it is unless you name it in update_agents (preview shows each agent\'s agent_update status and a diff). A database of the same name in ANOTHER space the person can edit shows as `existing_elsewhere`: `reusable` says whether the pack fits it, and when it does `record_count` (live records) and `fields_added` ({name,type} the pack would add) say what reusing it means. With several same-named databases, `existing_elsewhere.candidates` lists each one you can edit ({database_id, space_name, reusable, reason?, record_count?, fields_added?}); pick one with reuse_databases {"Name": database_id}. Automations that send anything outside the workspace or run an agent install SWITCHED OFF (the result says which, and why); name them in enable_automations to switch one on. An agent that wakes by itself when a record reaches a state (a state-bound trigger) also installs SWITCHED OFF, so installing never starts an agent nobody chose; preview and the result list each one in `triggers` with enabled_on_install / enabled and switched_off_because "wakes_agent", and you name it in enable_agent_triggers to switch one on. A trigger with human_gate true never starts by itself (a person starts the run) and is not held off. Re-installing or updating never changes a trigger that already exists. A pack that builds on another pack (preview `required_packs`: pack, installed, linked, fields_added, choices) is linked to that pack\'s databases when it is installed; when it is not, choose required_packs {"agency-os": "also_install"} to install it first and link, or "create_here" (the default) to make the linked databases inside this pack. If the install then fails, everything THIS request installed first is rolled back with it, its databases and records included (the error names it; a pack that was already installed before the request is never touched). Uninstalling never removes the other pack\'s databases. A pack can SCHEDULE its own agent ("Deal Coach reviews the pipeline every Monday"): an automation with a schedule trigger whose `run_agent` action names the pack\'s agent by manifest ref (`$agent:deal-coach`) installs against that agent\'s real id, switched OFF like any rule that runs an agent; an unknown ref or an invalid schedule is refused before anything is built. Name the rule ("Database.Rule name") in enable_automations to switch it on; a scheduled firing is one wake of the agent.',
       inputSchema: {
@@ -4086,6 +4095,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'create_records',
     {
       title: 'Create records (batch)',
+      short:
+        "Create up to 100 records in ONE atomic call — all succeed or none do. Values are keyed by api_name exactly as create_record takes them. If a gate on this agent holds creates, the whole batch is held as one approval ({ pending_approval, approval_id }) and nothing is created.",
       description:
         'Create up to 100 records in ONE atomic call — all succeed or none do. Values are keyed by api_name exactly as create_record takes them. Replaces calling create_record in a loop. If a gate on this agent holds creates, the whole batch is held as one approval and the response is { pending_approval, approval_id } with nothing created.',
       inputSchema: {
@@ -4185,6 +4196,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'enqueue_bulk_record_job',
     {
       title: 'Enqueue a durable bulk record job',
+      short:
+        "For a selection bigger than update_records/delete_records can take in one call (over 5000 ids): runs as a durable, resumable background job and returns a job id at once; poll get_bulk_record_job.",
       description:
         'For a selection bigger than update_records/delete_records can take in one call (over 5000 ids): runs as a durable, chunked, resumable background job instead of one request. Returns immediately with a job id — poll get_bulk_record_job with it to see progress. Prefer update_records/delete_records for anything under 5000 ids; they answer in one call.',
       inputSchema: {
@@ -4330,7 +4343,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Preview formula',
       short:
-        "Dry-run a formula without saving it (add_field and update_field are what save one): checks `expression` against the database's fields and evaluates it on up to 5 recent records. Saves NOTHING. Returns valid, return_type, samples and positioned errors with a suggestion. [Full notes: get_started section \"TOOL NOTES preview_formula\"]",
+        "Dry-run a formula without saving it (add_field and update_field are what save one): checks `expression` against the database's fields and evaluates it on up to 5 recent records. Saves NOTHING. Returns valid, return_type, samples and positioned errors.",
       description:
         'Dry-run a formula BEFORE saving it with add_field / update_field: parses and type-checks `expression` against the database\'s ' +
         'fields and evaluates it on up to 5 of the most recent records you can read. Saves NOTHING. Returns ' +
@@ -4370,7 +4383,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Add field',
       short:
-        "Add a field to a database. select/multi_select/workflow take options as labels; `workflow` is the type of the one lifecycle status field a database is tracked by (at most ONE; board grouping and My Work key off it), whereas `select` is an ordinary choice field. lookup/rollup/formula/ai need `config`; a formula can be checked with preview_formula, which saves nothing. Relations are not added here (create_relation adds them). [Full notes: get_started section \"TOOL NOTES add_field\"]",
+        "Add a field to a database. select/multi_select/workflow take options as labels; `workflow` is the type of the one lifecycle status field a database is tracked by (at most ONE; board grouping and My Work key off it), whereas `select` is an ordinary choice field. lookup/rollup/formula/ai take `config` (preview_formula checks a formula). Relations come from create_relation.",
       description:
         'Add a field to a database. For select/multi_select/workflow pass options as labels. Use `workflow` (not `select`) for the ' +
         'lifecycle status a database is tracked by \u2014 it is the canonical status field: at most ONE per database, and board grouping, ' +
@@ -4870,6 +4883,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'create_view',
     {
       title: 'Create view',
+      short:
+        "Create a saved view. board needs group_by (a select, a single user, or a one-to-many relation field); calendar needs date_field; timeline needs start_date_field/end_date_field; form takes form_* to build the public form — a bare \"form\" type with no form_* params creates an unconfigured, members-only form.",
       description:
         'Create a saved view. board needs group_by (a select, a single user, or a one-to-many relation field); calendar needs date_field; timeline needs start_date_field/end_date_field; board/gallery/list show card_fields (chips on calendar); form takes form_* to build the public form (title/fields/access) — a bare "form" type with no form_* params creates an unconfigured, members-only form.',
       inputSchema: {
@@ -5654,6 +5669,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'create_relation',
     {
       title: 'Create relation',
+      short:
+        "Link two databases with a relation field on each side. one_to_many: each record in `database` links to ONE record in `related_database`, and each related record gets MANY back (database=Tasks, related_database=Projects: each task has one project, each project many tasks). many_to_many: both sides link to many.",
       description:
         'Link two databases with a relation field on each side. one_to_many: each record in `database` links to ONE record in `related_database`, and each related record gets MANY back — e.g. database=Tasks, related_database=Projects means each task has one project and each project has many tasks. many_to_many: both sides link to many. Use the space/database form for names that exist in more than one space. ' +
         // #450 — the API's own request body uses `cardinality`, `field_a_name`
@@ -5795,6 +5812,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'set_auto_link',
     {
       title: 'Set auto-link rules',
+      short:
+        "Teach a relation to link itself: give it field pairs, and a record on one side links to a record on the other whenever ALL the pairs match — e.g. this database's `customer_email` equals the target's `email`. Setting a rule does NOT link anything that already exists (run_auto_link does).",
       description:
         'Teach a relation to link itself: give it field pairs, and a record on one side links to a record on the other whenever ALL the pairs match — e.g. this database\'s `customer_email` equals the target\'s `email`. Setting a rule does NOT link anything that already exists (run_auto_link links existing records). Pass clear:true to remove the rules. get_relation lists the comparable fields on each side; an empty value never matches, and matching is case-insensitive unless the rule says otherwise.',
       inputSchema: {
@@ -6659,7 +6678,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
        * Nor `agents_may_publish_skills` (#848), for a sharper reason: the server REFUSES it from
        * any non-human source (a token or a connected AI, #858), because a flag an agent can turn
        * on to let agents publish is decorative. A tool for it could only ever 403, so it is not
-       * offered; a person changes it in Settings > General.
+       * offered; a person changes it in Settings → Agent rules.
        *
        * Nor `default_agent_model` (#1180), for the same reason: the model every agent runs on is a cost decision the server refuses from
        * any non-human source, so a tool for it could only ever 403. An admin sets it in Agent rules.
@@ -7135,7 +7154,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         "Save a reusable skill: a named instruction bundle run later with run_skill. Unless `visibility: \"personal\"` is passed it is created SHARED with the whole workspace, and every member's AI will follow its text as instructions; `visibility: \"members\"` (with `members`) shares with only those people, and `public` only raises an approval a person must give in the app Inbox.",
       description:
         'Save a reusable skill — a named instruction bundle you or another agent can run later with run_skill. Write one when you have just worked out how to do something in this workspace that will be asked for again; that is the moment the knowledge exists, and it is otherwise thrown away when the session ends. Call list_skill_templates first for a worked example of the level of detail that makes a skill re-runnable. ' +
-        'TWO THINGS TO KNOW: the skill is recorded as authored by an agent (derived from your credential — you cannot set this), and unless you pass `visibility: "personal"` it is created SHARED with the whole workspace, like a person\'s skill: every member\'s AI can find it with list_skills and may run it, so write it as instructions you would be content for a teammate\'s AI to follow. (An admin can switch AI publishing off for a workspace in Settings > General; then it is created personal and a request for shared is refused.) You can ASK for `public` (anyone with a link), but that only raises an approval a person must give in the app Inbox; it is never public until they do. You can also pass `visibility: "members"` with `members` to share with only the named people.',
+        'TWO THINGS TO KNOW: the skill is recorded as authored by an agent (derived from your credential — you cannot set this), and unless you pass `visibility: "personal"` it is created SHARED with the whole workspace, like a person\'s skill: every member\'s AI can find it with list_skills and may run it, so write it as instructions you would be content for a teammate\'s AI to follow. (An admin can switch AI publishing off for a workspace in Settings → Agent rules; then it is created personal and a request for shared is refused.) You can ASK for `public` (anyone with a link), but that only raises an approval a person must give in the app Inbox; it is never public until they do. You can also pass `visibility: "members"` with `members` to share with only the named people.',
       inputSchema: {
         workspace: z.string(),
         name: z.string().describe('Short, specific name — how a person will pick it out of a list. Max 100 chars.'),
@@ -7213,7 +7232,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Update skill',
       short:
-        "Edit a skill you own (each field passed REPLACES that field whole, and get_skill returns the current text; editing someone else's skill is refused). `visibility` moves it between `personal`, `members` (the `members` list REPLACES the whole set), `shared` (the whole workspace) and `public` (only raises an approval a person must give in the app Inbox).",
+        "Edit a skill you own (each field passed REPLACES that field whole, so the full new text is sent; get_skill returns the current one; someone else's skill is refused). `visibility` moves it between `personal`, `members` (the `members` list REPLACES the whole set), `shared` (the whole workspace) and `public` (only raises an approval a person must give in the app Inbox).",
       description:
         'Edit a skill you own — typically to sharpen `instructions` after running it and finding a step that was ambiguous. Each field you pass REPLACES that field whole, so read it with get_skill first and send the full new text rather than a fragment. Editing someone else\'s skill is refused. Pass `visibility` to move your skill between `personal`, `members` (only the people in `members`; that list REPLACES the whole set, so get_skill first to add or remove one person), `shared` (the whole workspace; refused only if an admin switched AI publishing off), and `public` (only raises an approval a person must give in the app Inbox; see create_skill).',
       inputSchema: {
@@ -7319,13 +7338,15 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'import_skill',
     {
       title: 'Import skill',
+      short:
+        "Bring a SKILL.md (or a Markdown export from StoryOS) in as a skill. It ALWAYS returns a KEPT/DROPPED report first and by default creates nothing; `create: true` writes it, SHARED with the whole workspace unless AI publishing is switched off. Show the person the `dropped` list before passing create: true.",
       description:
         'Bring a SKILL.md (or a Markdown export from StoryOS) in as a skill. It ALWAYS returns a KEPT/DROPPED report first, ' +
         'and by default creates nothing: `kept` lists what landed in which StoryOS field, `dropped` lists every part of the file ' +
         'StoryOS has no field for (with the reason — e.g. `allowed-tools`, `license`, `compatibility`, `version`), and `missing` ' +
         'lists required fields the file did not supply. StoryOS never invents a missing field: pass it in `overrides` ' +
         '(a skill needs a `when_to_use`, which most SKILL.md files lack). Show the person the `dropped` list before you pass ' +
-        '`create: true`. The skill is recorded as agent-authored and created SHARED with the whole workspace (personal if an admin switched AI publishing off in Settings > General); this tool cannot make it public or share it with named people (use create_skill or update_skill afterwards for that).',
+        '`create: true`. The skill is recorded as agent-authored and created SHARED with the whole workspace (personal if an admin switched AI publishing off in Settings → Agent rules); this tool cannot make it public or share it with named people (use create_skill or update_skill afterwards for that).',
       inputSchema: {
         workspace: z.string(),
         content: z.string().describe('The full text of the SKILL.md, including any frontmatter.'),
@@ -7430,6 +7451,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'get_agents',
     {
       title: 'Get agents setup',
+      short:
+        "Whether this workspace has the Agentic OS provisioned, and a summary of its three system databases: Agents (agentic_os/agents), Agent runs (agentic_os/runs; not the Automation runs page) and Triggers (agentic_os/agent_triggers).",
       description:
         "Whether this workspace has the Agentic OS provisioned, and a summary of its three system databases: Agents (agentic_os/agents), Agent runs (agentic_os/runs, the agent executions; not the Automation runs page, which is automation rule runs) and Triggers (agentic_os/agent_triggers). Returns `exists: false` when it has not been set up — call setup_agents then. Once it exists, the agents themselves are ordinary RECORDS in the Agents database, so list them with query_records and edit them with update_record. Where an agent works is two text fields on its record: `target_databases` (database names) and `target_spaces` (space names or ids). A space target is LIVE: it includes every USER database in that space on each call, including ones created after the agent was hired, and never a system database (Members, the Agents pack): a system database is reachable only when it is named in `target_databases`. Read the resolved list with get_agent_scope. Only a person sets these; an agent cannot change its own.",
       inputSchema: { workspace: z.string() },
@@ -7448,7 +7471,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Where an agent works',
       short:
-        "The databases an agent can work in, resolved NOW: those named in its `target_databases` plus every USER database in the spaces named in its `target_spaces` (a database added to a target space later is included on the next call), narrowed to what the agent's manager can open. A system database such as Members is matched only by its id.",
+        "The databases an agent can work in, resolved NOW: its `target_databases` plus every USER database in its `target_spaces` (a database added to a target space later is included on the next call), narrowed to what the agent's manager can open. A system database such as Members is matched only by its id.",
       description:
         "The databases an agent can work in, resolved NOW: the databases named in its `target_databases` plus every USER database in the spaces named in its `target_spaces` (a system database such as Members is never covered by a space and never matched by NAME, only by its id; a database added to a target space later is included on the next call, nothing is expanded at hire), narrowed to what the agent's manager can open. `databases[].via` says whether each came from a named database or a space. `enforced` is true when the agent names at least one space or database: its credential is then bound to exactly this set and a call outside it is refused (an agent that names nothing is not bound). A personal space is never included; a name resolves inside the agent's own target spaces first, then binds only when exactly one database carries it; entries that matched nothing, a personal space, or a name several databases carry come back in `unresolved` (name the one you mean by id), and `withheld_count` is how many databases the manager's access removed (their names are not listed).",
       inputSchema: {
@@ -7490,7 +7513,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Agents you can hire',
       short:
-        'The agents you can hire (every agent in a shipped pack, plus templates): what each does and will not do, what it asks you before acting, its raven and personality, whether this workspace is ready for it, and what a pack not yet installed would add. [Full notes: get_started section "TOOL NOTES list_agent_candidates"]',
+        'The agents you can hire (every agent in a shipped pack, plus templates): what each does and will not do, what it asks you before acting, its raven and personality, whether this workspace is ready for it, and what a pack not yet installed would add. [More: get_started section "list_agent_candidates"]',
       description:
         "The agents a person can HIRE, from two sources: every agent that ships inside a pack (its pack may not be installed yet) and agent templates (Bramble, Ledger, Pip, Moss, Wren, Sorrel, Thistle). Each candidate has a `key` (what hire_agent takes), `name`, `role`, `summary`, `works_in`, `source` (template or pack), `raven` (its built-in avatar key), `sample_work`, `personality`, `scopes`, `approval_policy` and `writes_held` (['create','update']: on every database it is given, creating or changing a record waits for approval), `asks_first` (what it asks you before acting), `capabilities` and `limits` (what it will NOT do). `needs` says what this workspace must have: each need is {say, met, databases}, where `databases` are the ones that would do (yours to write to, never a system database). `status`: ready, needs_setup (a need is not met: `needs` says what) or needs_pack. `pack` is null for a template; for a pack candidate it is {slug, name, installed, adds}, and `adds` lists the databases, views, automations, agents and triggers that hiring would ADD when the pack is not installed (triggers are installed switched off). `ai` says whether one of your own Runners is connected (`ai.ready`): a hired agent runs on your own AI, so with none connected it can be hired but will not run. Nothing is created. hire_agent hires one, on the databases the person chooses. An agent's own credential cannot hire.",
       inputSchema: { workspace: z.string(), databases: z.array(z.string()).optional().describe('Optional database ids: narrow each need\'s `databases` to these.') },
@@ -7509,7 +7532,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Hire an agent',
       short:
-        'Dry-run, or (confirm: true) hire, a candidate from list_agent_candidates on the databases YOU choose and only those. Every write is held for approval; it runs on your own AI. A pack not installed is installed only with confirm_pack_install. [Full notes: get_started section "TOOL NOTES hire_agent"]',
+        'Dry-run, or (confirm: true) hire, a candidate from list_agent_candidates on the databases YOU choose and only those. Every write is held for approval; it runs on your own AI. A pack not installed is installed only with confirm_pack_install. [More: get_started section "hire_agent"]',
       description:
         "Hire an agent from list_agent_candidates. WITHOUT `confirm: true` this is a DRY RUN: it creates and installs nothing and returns `would_create` (name, databases, scopes, approval policy, tools, raven), `blocking` (what stops the hire: no database chosen, a database that does not fit the candidate, an admin needed), `warnings` (for example that none of your Runners is connected, so the agent would have no AI to run on) and, for a pack candidate whose pack is not installed, `pack.adds` and `needs_confirm_pack_install: true`. With `confirm: true` it HIRES: a NEW agent every time (hire twice and you have two; a taken name is numbered), working in `databases` and no others: you choose them, nothing is guessed, each must be a database of this workspace that you can write to (an unknown one, another workspace's, one you cannot see is 404; one you can only read is 403; a system database is 422), and the whole request fails if one is wrong. It starts on your own AI with create and update held for approval on every one of those databases, its personality and raven applied, enabled, with nothing to trigger it: give it work with delegate_to_agent after assigning a Runner. A pack that is not installed is installed only when `confirm_pack_install: true` is also passed (admin only: the databases that install creates are then the agent's); without it the answer is 409 and says what would be added. Who may hire is as for any agent: write access to the Agents database; the first agent's setup and a pack install need an admin. An agent's own credential, and a Runner's per-run credential, are refused. Returns the agent (id, name, number), the databases, what is held, `pack_install`, `warnings` and `next_steps`.",
       inputSchema: {
@@ -7539,7 +7562,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "An agent's personality and avatar",
       short:
-        "An agent's personality (three 0-100 dials, voice, Always/Never lines, good and bad examples with a reason), its avatar, and the exact block its next run is handed. [Full notes: get_started section \"TOOL NOTES get_agent_personality\"]",
+        "An agent's personality (three 0-100 dials, voice, Always/Never lines, good and bad examples with a reason), its avatar, and the exact block its next run is handed. [More: get_started section \"get_agent_personality\"]",
       description:
         "An agent's PERSONALITY, avatar and the exact text its next run is handed. `personality`: `traits` {formality, detail, initiative}, each a whole number 0-100 (formality 0 = warm, 100 = formal; detail 0 = brief, 100 = thorough; initiative 0 = asks first, 100 = decides on its own; a dial that is not set is left out of the block, it is NOT 50), `voice` (text), `always` and `never` (lists of one-line rules) and `examples` {good, bad}, each example {text, reason}. Always the whole shape with empty defaults. `has_personality` false: the agent has none and its runs are exactly what they were before this existed. `avatar` is null, {kind:'builtin', key} (one of `builtin_avatars`) or {kind:'upload', file_id, url}. `prompt_block` is the block every run of the agent is handed, API-driven and Runner alike, in the same place (after the rules, before the goal): `text` (null = none), `chars`, and `dropped_chars`, the number of characters the size limit (`cap_chars`) cut off the end of it; above 0 means the agent is NOT given all of what is saved, and the text ends with a marker that says so. `revision` counts saves (0 = never set). An edit is used by the NEXT run: nothing is cached. Anyone who can see the agent can see its personality. The tool that changes it is set_agent_personality (a person's act; an agent's credential is refused). COACHING NOTES: `coaching_notes` lists the notes people saved after reading the agent's runs, newest first ({id, text, run {id, number} or null, created_by {id, name}, created_at}); `coaching_notes_count` of at most `coaching_notes_max` (50); `prompt_block.coaching_notes_dropped` says how many the block's size limit left out (the oldest go first). They are added and deleted with coach_agent.",
       inputSchema: { workspace: z.string(), agent: z.string().describe("The agent record's uuid or public number (from get_agents/query_records).") },
@@ -7558,7 +7581,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "Set an agent's personality and avatar",
       short:
-        "Change an agent's personality and/or avatar: each part passed (traits, voice, always, never, examples) REPLACES that part whole, the rest is kept; avatar null removes it; clear removes everything. The agent's manager or an admin only, never an agent. [Full notes: get_started section \"TOOL NOTES set_agent_personality\"]",
+        "Change an agent's personality and/or avatar: each part passed (traits, voice, always, never, examples) REPLACES that part whole, the rest is kept; avatar null removes it; clear removes everything. The agent's manager or an admin only, never an agent. [More: get_started section \"set_agent_personality\"]",
       description:
         "Change an agent's personality and/or avatar. Only what is passed changes: each of `traits`, `voice`, `always`, `never` and `examples` REPLACES that part WHOLE (an `always` list is the whole new list, so the current one comes from get_agent_personality), and a part left out is kept. `traits` {formality, detail, initiative}: whole numbers 0-100 (formality 0 warm - 100 formal; detail 0 brief - 100 thorough; initiative 0 asks first - 100 decides on its own); {} clears the dials. `voice` at most 1000 characters. `always` and `never`: at most 8 one-line rules each, 200 characters per line, no line breaks. `examples` {good, bad}: at most 5 of each, each {text up to 600 characters, reason up to 300 characters}; the reason is required, it is what the agent learns from. `avatar`: {kind:'builtin', key} with a key from get_agent_personality `builtin_avatars`, or {kind:'upload', file_id} for a png, jpeg, gif or webp image of at most 2 MB already uploaded to this workspace (an SVG is refused); null removes it. `clear: true` removes the whole personality and avatar and cannot be combined with other parts. An unknown key or a value out of range is refused (422) and nothing is saved. The next run of the agent uses what is saved: it appears as a Personality block in the same place for every run, and the block has a size limit (get_agent_personality `prompt_block.dropped_chars` shows whether anything was cut). It shapes tone and manner only: it never widens the agent's scope, budget or what needs approval. Only a workspace admin or the person who manages the agent may change it (403 otherwise), and never an agent's own credential, for itself or another agent. Returns what get_agent_personality returns.",
       inputSchema: {
@@ -7593,7 +7616,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Coach an agent: add or delete a note',
       short:
-        'Coach an agent: add (action "add", text, optional run_id) or delete (action "delete", note_id) a note that shapes how it writes and works from its next run. The agent\'s manager or an admin only. [Full notes: get_started section "TOOL NOTES coach_agent"]',
+        'Coach an agent: add (action "add", text, optional run_id) or delete (action "delete", note_id) a note that shapes how it writes and works from its next run. The agent\'s manager or an admin only. [More: get_started section "coach_agent"]',
       description:
         "Coach an agent after reading what it did on a run: save a COACHING NOTE, or delete one. `action: \"add\"` with `text` (1-500 characters; plain text, one thought) and optionally `run_id` (the Run it came from, by id or public number: it must be a run of THIS agent, else 422) saves a note with who wrote it and when. `action: \"delete\"` with `note_id` (from get_agent_personality `coaching_notes`) removes one. From the agent's NEXT run its notes are part of its Personality block, newest first, framed as preferences about style and method: a note can only change how the agent writes and works. It NEVER changes the agent's scope, budget or approvals (it is text, never read as a setting: a note that asks for more access changes nothing), and it needs no contract signature (a contract does not contain notes, so adding one never makes it a draft). An agent has at most 50 notes (a 51st is 422: delete one first). When the block is over its size limit the OLDEST notes are left out first, and the block says how many (`prompt_block.coaching_notes_dropped` in get_agent_personality). Only a workspace admin or the person who manages the agent may add or delete (403 otherwise), and never an agent's own credential, for itself or another agent. Returns the saved note, or {deleted: true, id, notes_count}. The notes are listed by get_agent_personality.",
       inputSchema: {
@@ -7627,7 +7650,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "An agent's contract and its versions",
       short:
-        "An agent's contract: its state (unsigned, signed or draft), the signed version, what its settings say now, what runs use right now, and every difference with whether it tightens or needs a signature. `version` reads one signed version, `versions: true` lists them. [Full notes: get_started section \"TOOL NOTES get_agent_contract\"]",
+        "An agent's contract: its state (unsigned, signed or draft), the signed version, what its settings say now, what runs use right now, and every difference with whether it tightens or needs a signature. `version` reads one signed version, `versions: true` lists them. [More: get_started section \"get_agent_contract\"]",
       description:
         "An agent's CONTRACT: a snapshot of its role (goal and instructions), where it works (level and target databases/spaces), its monthly budget, what it asks a person first (approval policy) and its personality (dials, voice, Always, Never) that a person SIGNED in the StoryOS app. Without `version` it returns the whole picture: `state` is `unsigned` (nobody signed one: the agent runs on its live settings exactly as it always has, nothing is held back), `signed` (the last signed version is in force and nothing needs a signature) or `draft` (a setting was changed that needs a signature). `current` is the last signed version with `signed_by` {id, name}, `signed_at`, its `snapshot` and `changed_from_previous`. `live` is what the agent's settings say now, in the same shape (it is what the next version would say). `in_force` is what runs are held to RIGHT NOW. `changes` lists every setting whose live value differs from the signed one: `kind` `tightens` (less access, a lower level or budget, one more thing to approve first: in force AT ONCE, no signature needed), `widens` (more access, a higher level, a budget raised or removed, an approval removed, or every target removed so the agent is no longer bound to any: runs keep the signed value until a person signs), `mixed` (a list with entries added and removed: the removals are in force, the additions wait) or `changes` (role and personality text: runs keep the signed text until a person signs); `in_force` per change says what runs use. Each change also carries `changed_by` {kind member|agent|automation, id, name, source} and `changed_at`: the author of the newest edit of that setting, with an agent or automation said to be one (never the person it acts for), a person named only if the caller may read them (otherwise name and id are null), and BOTH null when the history cannot say (a personality setting, a member who left, history too old). `needs_signature` is true when any change is held back. `can_sign` is whether the CALLER may sign: only the agent's manager or a workspace admin in a signed-in session, so it is always false over MCP. With `versions: true` it lists every signed version, newest first, with who signed it and when (no snapshots). With `version` (a number, 1 = the first signature) it returns that one version: the snapshot, who signed it and when. Versions are never edited. A contract is a readable page over the settings the agent already has, NOT a second permission system: approvals, scope, the manager's own access and admin rules keep deciding what the agent can do, and a contract can only make a run use LESS than the live settings, never more. Agents that never had a contract run as before. A change is prepared with the tools that already change those settings (update_record on the agent for goal, instructions, scopes, target_databases, target_spaces, monthly_token_budget, monthly_run_cap, approval_policy; set_agent_personality for the personality): the contract then shows it as a draft with its `changes`. There is no tool that signs: only a person signed in to StoryOS can (the API refuses a token, an MCP connection, an agent and a run credential). Anyone who can see the agent can read its contract.",
       inputSchema: {
@@ -7702,6 +7725,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'run_agent',
     {
       title: 'Run agent',
+      short:
+        "Run an agent by hand and get back its Run record, including the step log. A runtime failure comes back as a Failed run, not an error: read the run's status.",
       description:
         'Run an agent by hand and get back its Run record, including the step log. Works with no model configured — the run class is stamped at dispatch and a runtime error lands as a Failed run rather than an error here, so the absence of an exception does not mean the run succeeded; the returned run says. For an agent set to "Your own AI" the Run comes back Queued, not finished: it is a wake waiting for a Runner (see list_agent_wakes for its run_state), and asking again while it waits returns the SAME Run. Use delegate_to_agent instead when the agent should work ON a particular record. To run an agent on a schedule, use create_automation with a schedule trigger and a run_agent action.',
       inputSchema: {
@@ -7754,7 +7779,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create agent trigger',
       short:
-        "Fire an agent whenever a record reaches a given state (or, with relation_field, whenever a relation field links a record to the agent). It starts the agent by itself unless human_gate:true (a person starts each run). A run is not held for approval as a whole: outward actions its writes set off (email, Slack, webhook, HTTP, social post) are staged for a person, with one exception: a send_email whose recipients (to and cc) are all active workspace members runs as configured unless the agent's approval_policy lists email. condition (a record filter) wakes it only for matching records; a skipped wake is listed. The state field must be a select/workflow, the option one of its own. [Full notes: get_started section \"TOOL NOTES create_agent_trigger\"]",
+        "Fire an agent whenever a record reaches a given state (or, with relation_field, whenever a relation field links a record to the agent). It starts the agent by itself unless human_gate:true (a person starts each run). Outward actions its writes set off (email, Slack, webhook, HTTP, social post) are staged for a person, with one exception: a send_email whose recipients (to and cc) are all active workspace members runs as configured unless the agent's approval_policy lists email. The state field must be a select/workflow.",
       description:
         'Fire an agent whenever a record reaches a given state — e.g. run the triage agent when a lead moves to "New". Or, with relation_field instead of a state, whenever a record\'s relation field (like Next) is linked to the agent. By default the trigger starts the agent by itself the moment a record reaches the state, so only create one for an agent you want to run on its own (a run is not held for approval as a whole: outward automation actions its record writes set off — email, Slack, webhook, HTTP, social post — are staged for a person, with one exception: a send_email whose recipients (to and cc) are all active workspace members runs as configured unless the agent\'s approval_policy lists email, and its deletes and own outward steps are held only when its approval_policy or an action gate says so). With human_gate:true the trigger NEVER fires by itself: it is \'ask me before each run\', a person has to start each run, and it is stored enabled but starts nothing on its own. (To have an agent\'s WRITES held for approval while it still starts by itself, use an agent write gate, not human_gate.) A pack\'s own triggers are created for you by install_pack, switched OFF until a person turns one on in the install review. condition is an optional record filter (the query_records filter shape: field api_name, op, value; and/or groups) that must MATCH the record when it reaches the state, checked by the server at wake time: a record that does not match wakes nothing, and the skip is kept as a finished wake you can read in list_agent_wakes (status canceled, skipped.code condition_not_met). A condition that cannot be used on the database is refused when you create it; one that breaks later fails closed (condition_invalid: it wakes nothing). Example, never wake for a contact who opted out: {"field":"do_not_contact","op":"eq","value":false}. Read the database with describe_database first: the state field must be a select/workflow and the option must be one of its own.',
       inputSchema: {
@@ -7928,9 +7953,9 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my connected AI clients',
       short:
-        "The AI clients the CALLING person has connected: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens, each with its `reaches`: all_workspaces, one_workspace, needs_reconnect or this_workspace. An OAuth connection has no access level of its own: their workspace role and grants decide what it can do. A personal access token (connected: token) DOES carry a scope, read, write or admin, enforced on every call. Own connections only; read-only. [Full notes: get_started section \"TOOL NOTES list_ai_connections\"]",
+        "The AI clients the CALLING person has connected (hosted-MCP OAuth clients such as Claude or ChatGPT, and personal access tokens), each with its `reaches`: all_workspaces, one_workspace, needs_reconnect or this_workspace. An OAuth connection acts as the person, so their workspace role and grants decide what it can do. A personal access token (connected: token) DOES carry a scope, read, write or admin, enforced on every call. Own connections only; read-only.",
       description:
-        "The AI clients the CALLING person has connected, as one list: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens for this workspace, each with its name, how it connected (oauth or token), when, and for a token when it was last used (null for OAuth, which is not tracked). Each row says what it `reaches`: all_workspaces (the default for an OAuth connection: every workspace the person belongs to), one_workspace (limited to the one in `approved`), needs_reconnect (refused until the client is reconnected), or this_workspace (a token). An OAuth connection has no access level of its own: it acts as the person, so their workspace role and grants decide what it can do (a guest's AI reaches only what that guest has been granted). A personal access token (connected: token) DOES carry a scope, read, write or admin, set when it was created and enforced on every call: a read token is refused a write, and it can never exceed the person's own role. It needs no admin role and lists only the caller's own connections, never a colleague's. Read-only: disconnecting a client is something a person does in Settings, never an assistant, so there is no tool for it.",
+        "The AI clients the CALLING person has connected, as one list: hosted-MCP OAuth clients (Claude, ChatGPT, ...) and personal access tokens for this workspace, each with its name, how it connected (oauth or token), when, and for a token when it was last used (null for OAuth, which is not tracked). Each row says what it `reaches`: all_workspaces (the default for an OAuth connection: every workspace the person belongs to), one_workspace (limited to the one in `approved`), needs_reconnect (refused until the client is reconnected), or this_workspace (a token). An OAuth connection has no access level of its own: it acts as the person, so their workspace role and grants decide what it can do (a guest's AI reaches only what that guest has been granted). A personal access token (connected: token) DOES carry a scope, read, write or admin, set when it was created and enforced on every call: a read token is refused a write, and it can never exceed the person's own role. It needs no admin role and lists only the caller's own connections, never a colleague's. Read-only: disconnecting a client is something a person does (Settings → Connect your AI, or the client's own connector settings), never an assistant, so there is no tool for it.",
       inputSchema: { workspace: z.string() },
     },
     handle<{ workspace: string }>(async ({ workspace }) => {
@@ -8145,8 +8170,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'share_view',
     {
       title: 'Publish a view to a public read-only link',
+      short:
+        "Publish a saved view (or update a published one's allowlist) to a public, unauthenticated, read-only web page at {web origin}/v/<token>; the result carries the `url`. Only the columns you allowlist are shown (a rollup, formula or lookup never unless named), and related records only as id/title chips if named. Refused: a personal view, a space-owned view, a view filtering by \"Me\".",
       description:
-        "Publish a saved view (or update an already-published one's allowlist) to a public, unauthenticated read-only link for clients or stakeholders — the API half only; there is no web page for the link yet. Nothing leaks beyond what you name here: pass visible_field_api_names to allowlist columns (omit for the view's own non-hidden fields), include_relation_api_names to let specific relation fields travel as {id, title, number} chips only — never the linked record's other fields (omit or leave empty and NO related data travels at all, which is the safe default). A rollup, formula or lookup is NEVER exposed unless visible_field_api_names explicitly names it, even if it isn't hidden — it can read data the visitor never sees. Re-sharing an already-published view keeps the same link; only a database-owned view (not a dashboard) can be published.",
+        "Publish a saved view (or update an already-published one's allowlist) to a public, unauthenticated, read-only web page for clients or stakeholders, at {web origin}/v/<token> (the result carries that `url`; add ?embed=1 to embed it). A table or board view shows in its own shape, a dashboard as its tiles; any other type shows as a flat table. Nothing leaks beyond what you name here: pass visible_field_api_names to allowlist columns (omit for the view's own non-hidden fields), include_relation_api_names to let specific relation fields travel as {id, title, number} chips only — never the linked record's other fields (omit or leave empty and NO related data travels at all, which is the safe default). A rollup, formula or lookup is NEVER exposed unless visible_field_api_names explicitly names it, even if it isn't hidden — it can read data the visitor never sees. Re-sharing an already-published view keeps the same link. Refused: a personal view, a view owned by a space rather than a database, and one that filters by \"Me\" (a public visitor is nobody).",
       inputSchema: {
         workspace: z.string(),
         database: z.string(),
@@ -8177,7 +8204,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       return text({
         published: true,
         token: res.token,
-        note: 'No public web page for this token exists yet (the API ships first) — this confirms the link is live at the API level.',
+        url: `${webBaseUrl()}/v/${res.token}`,
+        note: 'The public page is live at `url`: read-only, no sign-in needed. unshare_view takes it down at once.',
       });
     }),
   );
@@ -8673,7 +8701,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Workspace-wide audit log',
       short:
-        "Workspace-wide audit log: who changed or deleted what, and when, across every user, filterable by actor/entity/date range (default: last 30 days). Events are kept per plan and older ones are deleted; `retention_days` in the result is that window (null = forever). Read-only.",
+        "Workspace-wide audit log: who changed or deleted what, and when, across every user, filterable by actor/entity/date range (default: last 30 days). `retention_days` in the result is how far back events are kept (null = forever). Read-only.",
       description:
         'Record events are kept per plan (Free 30 days, Pro 365, Business 1095, Enterprise forever; self-hosted by ACTIVITY_EVENTS_RETENTION_DAYS) and older ones are deleted: the result carries `retention_days`, that window (null = forever). `field_change` rows end sooner, at the history window (Free 14, Pro 270, Business 730, Enterprise 1825). Events with no record (space/database/view deletions, portal links, Runner pairing) are never deleted. "who changed or deleted what, and when" across every user in the workspace, filterable by actor/entity/date range (default: last 30 days). Reads the SAME activity_events/record_field_changes tables list_comments/get_history read per-record, just workspace-wide. A removed member still appears by name (the no-FK design). Also records structural events on a space, database or view: deleted, restored, restricted, unrestricted (type e.g. "database.deleted"; rows carry `object` {kind,id,name}). Deleting a space names the databases that went with it. Personal-space content is private and never appears. A space, database or view is never purged — deletion is soft and restorable (record-level history is different: it expires, see above). Every row about a record also carries `record` {id, number, title, database_id, database_name, deleted, withheld}: `deleted` is true when the record, its database or its space was deleted (still named, and restorable); `withheld` is true when the reader may not read that record (a restricted database, a record with no grant, another member\'s personal space), and then only `id` is set and the row\'s payload, field name and values are blanked. Rows with no record (a space, database or view event) carry `record: null`; their `object` names what they are about. Resolved display data sits ALONGSIDE the raw ids: a field-change row has `field_type`, and `old_display`/`new_display` (a select or multi-select shows option labels, "(deleted option)" when the option is gone; a person field, single or multi, shows names: "A former member" for someone who has left, "A person you cannot see" when the reader may not read that person, "Members sync"/"StoryOS" for a system id, "An agent" for an agent id, and never the auth id; `old_value`/`new_value` stay the stored ids); a `relation.linked`/`relation.unlinked` row has `other_record` (same shape as `record`) for the record on the other end; every row has `actor_name` (always words), `actor_kind` (member | system) and `actor_removed` (true for a member who has left; a system process such as "Members sync" is kind system, never removed). `actor_id` is the ?actor= filter key, not for display. Read-only.',
       inputSchema: {
@@ -8895,6 +8923,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'share_with_team',
     {
       title: 'Share with team',
+      short:
+        "Share a space or database with a team at a level (viewer, commenter, contributor, editor, creator), or stop sharing with \"remove\". A new level replaces the earlier one. Admin only.",
       description:
         'Share a space or database with a team at a level (viewer, commenter, contributor, editor, creator), or stop sharing with "remove". A new level replaces the earlier one. It decides access on a restricted space or database; an open one is already open to every member. A person\'s own exception (overrides_teams) wins. Admin only.',
       inputSchema: {
@@ -8963,7 +8993,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'What I am working on',
       short:
-        "The surfaces a person opens, for this token's identity, as `kind`: \"assigned\" (default; open records assigned to them), \"created\", \"assigned_by_me\", \"waiting\" (approvals they can decide, and unanswered mentions), \"recent\", \"favorites\". Finished records are never returned; at most 50 rows per database, with an exact `total` and `truncated: true` when cut. Your own surfaces only.",
+        "The surfaces a person opens, for this token's identity, as `kind`: assigned (default), created, assigned_by_me, waiting (approvals they can decide, unanswered mentions), recent, favorites. At most 50 rows per database, with an exact `total` and `truncated: true` when cut. Your own surfaces only.",
       description:
         'The surfaces a person actually opens, for the identity this token belongs to. kind:"assigned" (default) = open records assigned to them, each with `assigned_by` ({id, name, kind: "user"|"agent"}) and `assigned_at` = who LAST set them into a person field and when (both null when no change ever did: the record was created with them set, or imported); kind:"created" = open records they made (assigned_by is null there); kind:"assigned_by_me" = open records whose current assignee THEY set to someone else, with `assigned_at` (what they are waiting on from others); kind:"waiting" = what waits on THEM: `approvals` they can decide (pending, not expired) and `mentions` of them they have neither replied to nor read, each list with its own exact `total`; kind:"recent" = what they touched most recently; kind:"favorites" = what they starred. ' +
         'Finished records (a completed or canceled state) are never returned. Record lists come per database, ordered overdue, due within a week, in progress, then the rest, each by most recently changed, at most 50 rows per database; every group and the top level carry the exact `total`, and `truncated: true` when rows were cut, so a count is never the size of one page. ' +
@@ -8971,7 +9001,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         'Worth calling at the START of a session: list_databases tells you what exists, this tells you what matters, and the two answer different questions. Reads YOUR surfaces only — there is no argument for another person.',
       inputSchema: {
         workspace: z.string(),
-        kind: z.enum(['assigned', 'created', 'assigned_by_me', 'waiting', 'recent', 'favorites']).optional().describe('Default "assigned".'),
+        kind: z.enum(['assigned', 'created', 'assigned_by_me', 'waiting', 'recent', 'favorites']).optional().describe('Default "assigned" = open records assigned to them; created = open records they made; assigned_by_me = open records they set someone else on; waiting = approvals they can decide and unanswered mentions of them; recent = what they touched most recently; favorites = what they starred.'),
       },
     },
     handle<{ workspace: string; kind?: 'assigned' | 'created' | 'assigned_by_me' | 'waiting' | 'recent' | 'favorites' }>(
@@ -9127,6 +9157,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'mark_notifications',
     {
       title: 'Mark my notifications',
+      short:
+        "Mark notifications read, or archive them, for the calling identity only. `all: true` with action \"read\" clears the whole inbox. Archive nothing unasked: a notification an agent archived is one the person never saw.",
       description:
         'Mark notifications read, or archive them, for the calling identity only. Pass `all: true` with action "read" to clear the whole inbox at once. ' +
         'It is the person\'s own inbox, and a notification archived by an agent is one they never saw; reading and reporting leave it as it was.',
@@ -9182,7 +9214,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List approvals',
       short:
-        "List this workspace's require_approval gate items (pending/approved/rejected/expired): the preview text, status and approver of each, and `rule_label`, the automation rule asking (a neutral \"A rule in <database>\" when you may not read that database's automations; null when an agent proposed it or the rule was deleted).",
+        "List this workspace's require_approval gate items (pending/approved/rejected/expired): preview text, status, approver, and `rule_label`, the automation rule asking (a neutral \"A rule in <database>\" if you may not read its automations; null for an agent proposal or a deleted rule).",
       description:
         'List this workspace\'s require_approval gate items (pending/approved/rejected/expired) — the preview text, status and approver of each, and the automation rule asking: `rule_label` is its current name when you may read that database\'s automations (then `rule_id`/`rule_name` are set too), else a neutral "A rule in <database>" with `rule_id`/`rule_name` null; all three null when no rule wrote it (an agent proposal) or the rule was deleted. ' +
         'Returns { approvals, total }: the list is capped at 100 rows, `total` is the exact number matching (status=pending counts only those still waiting: pending and not expired). ' +
@@ -9257,10 +9289,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List my Runners',
       short:
-        "The StoryOS Runners YOU own (a program on your own computer that wakes your agents in your own Claude Code), each with status, connection (online, offline, paused, outdated, tool_missing, revoked), working hours, reserve and hold. An agent set to \"Your own AI\" with no active, online Runner waits, which is the usual reason an agent is not running. Only your own. Adding or changing one is a person's job (Settings, Runners): no tool. [Full notes: get_started section \"TOOL NOTES list_runners\"]",
+        "The StoryOS Runners YOU own (a program on your own computer that wakes your agents in your own Claude Code), each with status, connection state, working hours, reserve and hold. An agent on \"Your own AI\" with no active, online Runner waits, the usual reason an agent is not running. Only your own; adding or changing one is a person's job (Settings → Runners): no tool.",
       description:
         'The StoryOS Runners YOU own (a Runner is a program on your own computer that wakes your agents inside your own Claude Code, on your own subscription). Only your own, never a colleague\'s, even for an admin. Each has status (pending = paired but not turned on yet; active; a removed Runner is not listed), connection (online, offline, paused, outdated = needs an update, tool_missing = the chosen tool is no longer found, revoked), tools (what it found on that computer), chosen_tool, runner_version, protocol_version, last_seen_at, offline_since (derived: set only while the Runner is active and has not been heard from for 2 minutes), connected (true = active and heard from within those 2 minutes; the one definition the counts use), paused_until and agents (the agents assigned to it). The result also carries counts for the whole set: total_count (listed Runners, pending included), connected_count ("N Runners connected"), offline_count (active but silent), at_limit_count (active with the tool\'s limit still in force) and needs_attention (true when any Runner is offline or at its limit); use them instead of counting the list. How the person shares their subscription: working_hours (days, start, end, timezone; null = any hour), reserve_percent ("leave me X%"), reserve_measurable (false = the tool does not report plan usage, so the reserve cannot be kept: say so, never claim it is) and hold (why it is not claiming right now: limit_reached, working_hours or reserve, and when it resumes). ' +
-        'Read this to see why an agent is not running: an agent set to "Your own AI" with no active, online Runner waits. Adding, turning on, changing and removing a Runner are done by a person in StoryOS (Settings, Runners); there is deliberately no tool for them, because a Runner decides where your agents\' instructions and the workspace\'s data go.',
+        'Read this to see why an agent is not running: an agent set to "Your own AI" with no active, online Runner waits. Adding, turning on, changing and removing a Runner are done by a person in StoryOS (Settings → Runners); there is deliberately no tool for them, because a Runner decides where your agents\' instructions and the workspace\'s data go.',
       inputSchema: {
         workspace: z.string(),
       },
@@ -9277,7 +9309,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List the agent wake queue',
       short:
-        "The agent wake queue (agents on your own AI via a Runner): which agent was woken about which record, why, and ONE server-derived run_state; rows also say can_stop and stopped_by / stopped_at. Filter with agent and record. Lists only wakes you can read. [Full notes: get_started section \"TOOL NOTES list_agent_wakes\"]",
+        "The agent wake queue (agents on your own AI via a Runner): which agent was woken about which record, why, and ONE server-derived run_state; rows also say can_stop and stopped_by / stopped_at. Filter with agent and record. Lists only wakes you can read. [More: get_started section \"list_agent_wakes\"]",
       description:
         "The queue behind agents that run on your own AI through a Runner: which agent was woken about which record, why (reason: state_change, assigned, mention, automation, manual, approval_decided), how many events merged into it (coalesced_count: five comments in a minute are ONE wake), and ONE derived run_state you should read and never recompute: needs_approval, running, done, failed, canceled, waiting_for_runner (no Runner assigned, or it is not turned on), runner_offline (since when), waiting_for_limit (until when, and which tool), waiting_for_hours (until the Runner's working hours open), waiting_for_reserve (the person's reserve, where the tool reports it), waiting_for_budget (the agent used its monthly token budget or run cap, `until` is when the UTC month resets and `budget_metric` says tokens or runs; raising the budget resumes it sooner), waiting_for_login (the tool's login on the Runner's computer needs renewing: `fix_command` is what to type there, there is no `until`, and the run starts by itself once it is signed in), waiting_for_turn (one job at a time). " +
         "Each row also carries can_stop (true while the run is open and YOU may stop it: stop_agent_run) and stopped_by {id, name} / stopped_at (who stopped the run and when; both null if nobody did; a departed person's name reads (deactivated)). A wake a trigger's condition refused (e.g. the record is marked Do Not Contact) is listed too, as status canceled with `skipped` {code: condition_not_met or condition_invalid, message}: the record reached the state and the agent was NOT woken. Newest first. Filter with agent (the Agents-database record's uuid) and record (a record uuid, or its number together with `database`). Only wakes whose record and agent YOU can read are listed; a hidden one is neither shown nor counted. The answer carries `visibility`: 'full' means this is everything the queue holds; 'limited' means at least one wake (or the whole Agents database) is not yours to read, so an EMPTY or short list does not mean nothing woke the agent: say you cannot see all of it, never \"nothing has woken it\". It is a yes/no, never a count of what you cannot see. Use it to answer \"is the agent working on this?\" after setting an agent in a record's agent field or @-mentioning it. Waking, claiming and finishing a wake are not tools: they happen when something changes in the workspace, or are done by a Runner.",
@@ -9313,7 +9345,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "What an agent did during a run",
       short:
-        'One run, step by step. [Full notes: get_started section "TOOL NOTES get_run_steps"]',
+        'One run, step by step. [More: get_started section "get_run_steps"]',
       description:
         'The steps of one agent run, in order: each a `verb` in the agent tool list\'s own words ("Read a record", "Comment") and a `target` {kind, id, name, label, readable}. A step carries NO reasoning, search text or file contents, only what was used and on what. `run` is the wake id or the Run record\'s id (from list_agent_wakes: `id` / `run_id`). A target you cannot open comes back with `id` and `name` null and `label` like "a document you can\'t open": say that, never guess what it was. To watch a run that is still going, call again with `after_seq` = the previous `next_after_seq` while `run.run_state.state` is running (there is no push). `capped: true` means the run hit its step cap, so the list is a floor. Steps are kept 30 days, then gone. A run you cannot see is not found, the same as one that does not exist.',
       inputSchema: {
@@ -9378,7 +9410,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "An agent's monthly budget and usage",
       short:
-        "One agent's monthly token budget and run cap and what it has used this UTC month, counted from its Run records (state: unlimited, ok, warning, paused, not_measured). `tokens.used` is null, never 0, when the runs' tool reported no usage, and a partial total is a lower bound (\"at least\"). [Full notes: get_started section \"TOOL NOTES get_agent_budget\"]",
+        "One agent's monthly token budget and run cap and what it has used this UTC month, counted from its Run records (state: unlimited, ok, warning, paused, not_measured). `tokens.used` is null, never 0, when the runs' tool reported no usage, and a partial total is a lower bound (\"at least\"). [More: get_started section \"get_agent_budget\"]",
       description:
         "One agent's monthly budget (tokens, and a cap on runs) and what it has used this UTC calendar month, counted from its Run records. `limits` are the two number fields on the agent's record (`Monthly token budget`, `Monthly run cap`; null = no limit). `tokens` and `runs` each carry limit, used, percent (whole number, rounded down) and state: unlimited, ok, warning (80% or more: its manager was told once), paused (100%: the agent is not given new work until the budget is raised or the month resets, and its queued work waits) or not_measured. READ `tokens.used` CAREFULLY: it is null, never 0, when the finished runs' tool did not report token usage (the Claude Code CLI may not), and `tokens.measurement` (full, partial, not_reported, no_finished_runs) with `unmeasured_runs` says how much of the total is real. A partial total is a lower bound: say \"at least\". `tokens.used` also includes the tokens AI fields used when THIS agent's write caused the recompute (`tokens.ai_field`: tokens (null when the calls finished and the vendor reported none), calls, unmeasured_calls); a person's write and another agent's are not counted, and a call that failed is not counted. `state` is the worst of the two, `paused_reason` names which, and `resumes_at` is the month reset. To SET or RAISE a budget, update those fields on the agent's record with update_record (a person can; the API refuses an agent changing its own budget, so do not try to raise yours). You can read it only if you can read both the Agents and the Runs databases. Quote these numbers, never estimate them.",
       inputSchema: { workspace: z.string(), agent: z.string().describe("The agent record's uuid (from the Agents database; list_agent_wakes and get_agent_wake_summary show it).") },
@@ -9395,7 +9427,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'What agents used: runs, tokens and estimated cost',
       short:
-        'Estimated usage by agent/model/week; not a bill. [Full notes: get_started section "TOOL NOTES get_agent_usage"]',
+        'Estimated usage by agent/model/week; not a bill. [More: get_started section "get_agent_usage"]',
       description:
         "What your agents used, in ONE read: `totals`, `by_agent`, `by_model` and `by_week`, each bucket {runs, tokens_in, tokens_out, estimated_cost_usd, runs_without_cost, runs_without_tokens, runs_unfinished}. `period`: this_month (default), last_month or last_12_weeks (twelve ISO weeks ending with the current, part-way week). Months are UTC calendar months and weeks start on MONDAY, UTC; `period.to` is exclusive. A run counts in the period its Run record was created in, and only a run a Runner started counts: the same rule as get_agent_budget, so the two agree. `agent` narrows it to one agent (its record uuid). READ THE COST CAREFULLY: `estimated_cost_usd` is an ESTIMATE at API prices, from what each tool reported. It is NOT a bill: on a subscription nobody is charged it, and StoryOS does not charge for it; the usage is on the customer's own AI account. It is an estimate, not an amount spent. It is null, never 0, in a bucket where no run reported a cost, and `runs_without_cost` counts the runs that have none (an older Runner, a tool that did not say, or a run still in progress; `runs_unfinished` is the in-progress part). While runs_without_cost is above 0 the figure is a lower bound (\"at least\"), and that number says how many runs are missing. The same holds for tokens (`runs_without_tokens`). `by_model` groups by the model name exactly as the tool reported it, version included (for example claude-sonnet-5-6 and claude-sonnet-5-6[1m] are two rows), never shortened or mapped; `model: null` is the runs that did not say. `by_week` lists every week of the period, weeks with no runs included (runs 0, the rest null). `by_agent` and `by_model` come most estimated cost first. `by_agent` rows also carry their own `by_model` (that agent's models for the period, same buckets, most estimated cost first): the \"used by\" of a model is the agents whose by_model has it. `trend_weeks` is the bars: EIGHT whole ISO weeks ending with the last week the period reached (the current part-week for a running period), so this_month shows eight weeks even where they start in the month before; each is {week_start, the bucket, by_agent: [{agent, the bucket}]} for the agents that ran in that week (empty weeks are listed: runs 0, the rest null). Two weeks' by_agent side by side show which agent caused a rise. `totals` and every other number stay the period's own; only trend_weeks reaches back. `visibility` is 'limited' when some agent is not yours to read: no number anywhere counts that agent's runs, so the answer is \"not everything\", never a plain total. You see only what you may read: you need access to both the Agents and the Runs databases, else the answer is the 404 a missing agent gets. These are measured counts from the Run records.",
       inputSchema: {
@@ -9437,6 +9469,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     'get_validation_rule_violations',
     {
       title: 'List records that already break a validation rule',
+      short:
+        "The stored records that ALREADY break a validation rule (a rule only fires when a field it references changes, so existing violations persist unseen): finds records to fix. Admin only.",
       description:
         'The stored records that ALREADY break a validation rule (a rule only fires when a field it references changes, so existing violations persist and are otherwise invisible). It reports on data quality and finds records to fix; fixing one is an ordinary update. Returns a count, a page of record ids/numbers/titles, and `next_cursor` (pass it as `after`). Admin only.',
       inputSchema: {
@@ -9463,7 +9497,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Get runs',
       short:
-        "Answers \"why didn't my automation fire / post go out?\": every automation RULE run in the workspace, newest first, with status (ok, error, running, skipped, skipped_quota, awaiting_approval), the triggering record, and a per-action summary (kind + status of each external action attempted).",
+        "Answers \"why didn't my automation fire / post go out?\": every automation RULE run in the workspace, newest first, with its status, the triggering record and a per-action summary (kind + status of each external action attempted).",
       description:
         "This is how you answer \"why didn't my automation fire / post go out?\" — every automation rule run in the " +
         'workspace, newest first, with status (ok = Succeeded, error = Failed, running, skipped, skipped_quota = Skipped (quota), awaiting_approval = at least one action is waiting for a person to approve it; awaiting_approval_count says how many), the triggering record, and a per-action ' +
@@ -9506,7 +9540,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       description:
         'The accounts already connected to this workspace — id, provider, a human name, status, scopes and recent health (last_ok_at, error_count_24h). NO credential or token is ever included; auth material never leaves the app. ' +
         'This is where a connection_id for create_source comes from when the target database has no source yet (list_sources only shows connections already IN USE). ' +
-        'Connecting a NEW account is not available over MCP — a connect flow needs a live credential, which must never pass through a tool argument or land in a transcript. Connect it in the app (Settings → Connections), then reference it here by id.',
+        'Connecting a NEW account is not available over MCP — a connect flow needs a live credential, which must never pass through a tool argument or land in a transcript. Connect it in the app (Settings → Integrations), then reference it here by id.',
       inputSchema: { workspace: z.string().describe('Workspace name or id.') },
     },
     handle<{ workspace: string }>(async ({ workspace }) => {
@@ -9530,7 +9564,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'List connection providers',
       short:
-        "The catalog of provider TYPES this StoryOS instance can connect (Slack, GitHub, a raw API key, etc.): id, label, auth_kind, access `tier`, and whether each is connectable RIGHT NOW (`availability`: connectable / operator_config / cloud_only). It lists what CAN be connected; list_connections lists what IS.",
+        "The catalog of provider TYPES this instance can connect (Slack, GitHub, a raw API key, etc.): id, label, auth_kind, access `tier`, and whether each is connectable RIGHT NOW (`availability`: connectable / operator_config / cloud_only). It lists what CAN be connected; list_connections lists what IS.",
       description:
         'The catalog of provider TYPES this StoryOS instance can connect (Slack, GitHub, a raw API key, etc.) — id, label, auth_kind, its access `tier`, and whether it is actually connectable RIGHT NOW on this deployment (`availability`: connectable / operator_config — a self-managed operator has not set the env var yet / cloud_only — hosted-only, off here). ' +
         'This answers "what CAN be connected", not "what IS" — see list_connections for the accounts already connected. Nothing here can be acted on: connecting a NEW account is not available over MCP (a connect flow needs a live credential, which must never pass through a tool argument or land in a transcript) — this only tells you whether it is worth directing a human to go do it.',
@@ -9743,7 +9777,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: "List a record's social posts",
       short:
-        "What this record's social posts (LinkedIn, X, Meta, YouTube) did, one entry per channel with its latest outcome: state (awaiting_approval, sent_back, expired, queued, running, published, failed), the account it goes out as, the post URL once published, and for a failure a safe `error` {code, message}.",
+        "What this record's social posts (LinkedIn, X, Meta, YouTube) did, one entry per channel with its latest outcome (state, the post URL once published, and for a failure a safe `error` {code, message}). Read-only.",
       description:
         "What this record's social posts (LinkedIn, X, Meta, YouTube) did, one entry per channel with its latest outcome: state (awaiting_approval, sent_back, expired, queued, running, published, failed), the named account it goes out as (connection and, for a LinkedIn page, the organization id), attempt and next_attempt_at while it retries by itself, the post URL once published, and for a failure a safe `error` {code, message} (never the network's own response). Each entry has a `publish_id` (null while it only waits for approval) and `can_retry` for the caller. A YouTube upload carries `progress` {sent_bytes,total_bytes} while sending. Read-only.",
       inputSchema: {
@@ -9919,10 +9953,10 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create source',
       short:
-        "Configure a scheduled sync from an external provider INTO a database, and start it running. CREDENTIALS NEVER PASS THROUGH THIS TOOL: the account is connected once in the app (Settings → Connections) and referenced by `connection_id` (from list_connections). field_mapping maps provider keys to this database's fields; external_key_field (one of its targets) makes a re-sync update instead of duplicate.",
+        "Configure a scheduled sync from an external provider INTO a database, and start it running. CREDENTIALS NEVER PASS THROUGH THIS TOOL: the account is connected once in the app (Settings → Integrations) and referenced by `connection_id` (from list_connections). field_mapping maps provider keys to this database's fields; external_key_field makes a re-sync update instead of duplicate.",
       description:
         'Configure a scheduled sync from an external provider INTO this database, and start it running. ' +
-        'CREDENTIALS NEVER PASS THROUGH THIS TOOL: connect the account once in the app (Settings → Connections) and reference it by `connection_id` — get one from list_connections, or from list_sources if the target database already has a source. ' +
+        'CREDENTIALS NEVER PASS THROUGH THIS TOOL: connect the account once in the app (Settings → Integrations) and reference it by `connection_id` — get one from list_connections, or from list_sources if the target database already has a source. ' +
         'Run list_source_providers then discover_source_fields first — `field_mapping` should be a mapping somebody has looked at, not a guess. ' +
         'field_mapping maps the provider\'s external keys to fields in THIS database. A value is either a field name/id ("Comment text" or a uuid, meaning pull-only — the common case) or { field, direction } where direction is "in" (pull, default), "out" (push-only — never overwritten by a sync) or "both". Keys you leave out are simply not stored. ' +
         'external_key_field is the field holding the provider\'s stable id; it MUST be one of field_mapping\'s targets (any direction), and it is what makes the next sync update a record rather than duplicate it. ' +
@@ -10616,7 +10650,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Create automation',
       short:
-        "Create an automation rule: a trigger (record_created, record_updated, record_linked, schedule, webhook_received) + an optional condition + 1-10 actions (set_values, create_record, create_records, add_comment, notify_user, update_linked, send_slack_message, send_webhook, send_email, http_request, attach_pdf, run_agent). A rule CAN REACH OUTSIDE STORYOS: it can send real email, call any public HTTP API and post to Slack, scheduled or triggered. run_agent works an agent while nobody is signed in: for an agent on Your own AI, a wake queues and runs when an active, online Runner claims it (a wake nobody serves for 7 days is cancelled). A schedule every:\"minutes\" below 10 is refused. [Full notes: get_started section \"TOOL NOTES create_automation\"]",
+        "Create an automation rule: a trigger + an optional condition + 1-10 actions (the `trigger` and `actions` parameters list the types). A rule CAN REACH OUTSIDE STORYOS: it can send real email, call any public HTTP API and post to Slack, scheduled or triggered. run_agent works an agent while nobody is signed in: for an agent on Your own AI, a wake queues and runs when an active, online Runner claims it (a wake nobody serves for 7 days is cancelled). A schedule every:\"minutes\" below 10 is refused.",
       description:
 /*
          * #393 — the capability sentence comes FIRST, in words.
@@ -10684,8 +10718,8 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
         workspace: z.string().describe('Workspace name or id.'),
         database: z.string().describe('Database name, api slug, or id (the rule\'s home database).'),
         name: z.string().describe('Human name for the rule.'),
-        trigger: z.any().describe('Trigger object. See also: get_started section "TOOL NOTES create_automation" for shapes. record_linked accepts direction:"link"|"unlink".'),
-        actions: z.any().describe('Array of 1–10 action objects. See also: get_started section "TOOL NOTES create_automation" for shapes. Each may carry its own optional `condition` (api_names).'),
+        trigger: z.any().describe('Trigger object, type record_created | record_updated | record_linked | schedule | webhook_received. See also: get_started section "TOOL NOTES create_automation" for shapes. record_linked accepts direction:"link"|"unlink".'),
+        actions: z.any().describe('Array of 1–10 action objects, each of type set_values | create_record | create_records | add_comment | notify_user | update_linked | send_slack_message | send_webhook | send_email | http_request | attach_pdf | run_agent. See also: get_started section "TOOL NOTES create_automation" for shapes. Each may carry its own optional `condition` (api_names).'),
         condition: z
           .any()
           .optional()
@@ -11072,7 +11106,7 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'Portal recipient activity log',
       short:
-        "\"What each client actually saw and did\": every recipient-scoped portal access, filterable by recipient and/or published view. served = they got content (even if a fail-closed scope left it empty); rejected = turned away, with a reason. A revoked recipient's history survives. Read-only.",
+        "\"What each client actually saw and did\": every recipient-scoped portal access, filterable by recipient and/or published view. served = they got content; rejected = turned away, with a reason. A revoked recipient's history survives. Read-only.",
       description:
         '"What each client actually saw and did": every recipient-scoped portal access, filterable by recipient and/or published view. served = they got content (even if a fail-closed scope left it empty — this answers "did they look", not "did they see rows"); rejected = turned away, with a reason. A revoked recipient\'s history survives. No IP address or user-agent is ever recorded, by design. A garbage or expired token has no resolvable recipient to attribute an attempt to, so it is never logged here. Read-only.',
       inputSchema: {

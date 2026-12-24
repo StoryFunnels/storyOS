@@ -134,7 +134,7 @@ export class WorkspaceController {
     // key is PRESENT, either value: an agent has no business touching the flag at all.
     if (body.agents_may_publish_skills !== undefined && (req.auth?.source ?? 'human') !== 'human') {
       throw new ForbiddenException(
-        'Whether agents may publish skills to the workspace is decided by a person: it cannot be changed through an API token or a connected AI, even one acting for an admin. Change it in Settings > General.',
+        'Whether agents may publish skills to the workspace is decided by a person: it cannot be changed through an API token or a connected AI, even one acting for an admin. Change it in Settings → Agent rules.',
       );
     }
     // #1180 — the model every agent uses by default is a COST decision for the workspace, made by an admin who is a person: an agent
