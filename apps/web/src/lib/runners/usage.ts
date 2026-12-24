@@ -35,6 +35,8 @@ export interface UsageBucket {
 
 export interface UsageAgentRow extends UsageBucket {
   agent: { id: string | null; name: string | null; deleted: boolean };
+  /** Ticket #1522: this agent's own models for the period, most cost first. Absent from an API that predates it. */
+  by_model?: UsageModelRow[];
 }
 export interface UsageModelRow extends UsageBucket {
   model: string | null;
@@ -43,12 +45,19 @@ export interface UsageWeekRow extends UsageBucket {
   week_start: string;
 }
 
+/** Ticket #1522: one of the eight whole ISO weeks the chart draws, with the same week split by agent (only to write the sentence). */
+export interface UsageTrendWeek extends UsageWeekRow {
+  by_agent: UsageAgentRow[];
+}
+
 export interface AgentUsage {
   period: { key: UsagePeriodKey; from: string; to: string; timezone: 'UTC'; week_starts_on: 'monday' };
   totals: UsageBucket;
   by_agent: UsageAgentRow[];
   by_model: UsageModelRow[];
   by_week: UsageWeekRow[];
+  /** Eight whole ISO weeks, the last being the last week the period reached; reaches into the previous month for `this_month`. */
+  trend_weeks?: UsageTrendWeek[];
 }
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -183,32 +192,98 @@ export interface Verdict {
   sentence: string;
 }
 
-const timesWords = (r: number) => `${(Math.round(r * 10) / 10).toString().replace(/\.0$/, '')} times`;
+const HALVES = ['', 'one and a half', 'twice', 'two and a half', 'three', 'three and a half', 'four', 'four and a half', 'five'];
+
+/** "about two and a half times": a ratio to the nearest half, in words up to five, then the number. */
+export function timesWords(r: number): string {
+  const halves = Math.round(r * 2) - 2; // 1.5 -> 1, 2 -> 2, 2.5 -> 3
+  if (halves >= 1 && halves < HALVES.length) return halves === 2 ? 'twice' : `${HALVES[halves]} times`;
+  return `${Math.round(r)} times`;
+}
+
+/** `14–20 Dec` for the week starting on `start` (a UTC Monday), `28 Dec – 3 Jan` across a month. */
+export function weekRange(start: string): string {
+  const from = new Date(`${start}T00:00:00Z`);
+  const to = new Date(from.getTime() + 6 * DAY_MS);
+  return from.getUTCMonth() === to.getUTCMonth() ? `${from.getUTCDate()}–${dayMonth(to)}` : `${dayMonth(from)} – ${dayMonth(to)}`;
+}
+
+const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four'];
 
 /**
- * "Is it going up?" The last COMPLETE week against the average of up to four complete weeks before it that have a cost. A week still
- * going is never the one compared (it would read as a collapse on Monday). Null when there is nothing honest to compare: fewer
- * than two weeks with a cost, or an earlier average of nothing. The design's second half ("most of the rise was X") needs per-agent
- * weeks, which the one read does not send, so it is not claimed.
+ * "Is it going up?" (ticket #1523, Dara). The last WHOLE week against the average of the four weeks before it (those with a cost). A week
+ * still going is never the one compared. When the last week is clearly higher (1.25 or more) the sentence names the agent whose cost
+ * rose the most that week, worked out from the per-agent split of the same weeks: an agent with no cost that week is never named, and a
+ * week with no cost says nothing at all. The agent is "most of the rise" only when it is at least half of it, else "the biggest
+ * rise". Null when there is nothing honest to compare. Never stacked bars: the split only writes this sentence.
  */
-export function verdict(bars: readonly WeekBar[]): Verdict | null {
-  const complete = bars.filter((b) => !b.partial);
-  const last = complete[complete.length - 1];
-  if (!last || last.cost === null) return null;
-  const before = complete
-    .slice(0, -1)
-    .filter((b) => b.cost !== null)
-    .slice(-4);
+export function trendVerdict(weeks: readonly UsageTrendWeek[], now: Date): Verdict | null {
+  const wholeEnd = (w: UsageTrendWeek) => new Date(`${w.week_start}T00:00:00Z`).getTime() + 7 * DAY_MS <= now.getTime();
+  let lastIdx = -1;
+  weeks.forEach((w, i) => {
+    if (wholeEnd(w)) lastIdx = i;
+  });
+  const last = weeks[lastIdx];
+  if (!last || last.estimated_cost_usd === null) return null;
+  const before = weeks.slice(Math.max(0, lastIdx - 4), lastIdx).filter((w) => w.estimated_cost_usd !== null);
   if (before.length === 0) return null;
-  const avg = before.reduce((s, b) => s + (b.cost as number), 0) / before.length;
+  const avg = before.reduce((sum, w) => sum + (w.estimated_cost_usd as number), 0) / before.length;
   if (avg <= 0) return null;
-  const ratio = last.cost / avg;
-  const against = `the average of the ${before.length === 1 ? 'week' : `${before.length} weeks`} before it`;
-  const partial = bars.find((b) => b.partial);
-  const tail = partial ? ` This week has only had ${plural(partial.daysSoFar, 'day')} so far (striped).` : '';
-  if (ratio >= 1.25) return { kind: 'yes', sentence: `Yes. Last full week (from ${last.label}) cost about ${timesWords(ratio)} ${against}.${tail}` };
-  if (ratio <= 0.8) return { kind: 'no', sentence: `No. Last full week (from ${last.label}) cost about ${timesWords(ratio)} ${against}.${tail}` };
-  return { kind: 'same', sentence: `About the same. Last full week (from ${last.label}) cost about as much as ${against}.${tail}` };
+  const ratio = (last.estimated_cost_usd as number) / avg;
+  const range = weekRange(last.week_start);
+  const against = before.length === 1 ? 'the week before it' : `the ${NUMBER_WORDS[before.length] ?? before.length} weeks before it`;
+  const running = weeks.find((w) => !wholeEnd(w));
+  const days = running ? Math.max(1, Math.min(7, Math.floor((now.getTime() - new Date(`${running.week_start}T00:00:00Z`).getTime()) / DAY_MS) + 1)) : 0;
+  const tail = running ? ` This week has only had ${plural(days, 'day')} so far (striped).` : '';
+  if (ratio >= 1.25) {
+    let who = '';
+    let best: { name: string; delta: number } | null = null;
+    for (const a of last.by_agent) {
+      if (a.estimated_cost_usd === null) continue;
+      const base = before.reduce((sum, w) => sum + (w.by_agent.find((x) => x.agent.id === a.agent.id)?.estimated_cost_usd ?? 0), 0) / before.length;
+      const delta = a.estimated_cost_usd - base;
+      if (delta > 0 && (!best || delta > best.delta)) best = { name: a.agent.name ?? 'an agent that has since been deleted', delta };
+    }
+    const rise = (last.estimated_cost_usd as number) - avg;
+    if (best) who = best.delta >= rise / 2 ? `, and most of the rise was ${best.name}` : `, and the biggest rise was ${best.name}`;
+    return { kind: 'yes', sentence: `Yes. Last week (${range}) cost about ${timesWords(ratio)} the average of ${against}${who}.${tail}` };
+  }
+  if (ratio <= 0.8) return { kind: 'no', sentence: `No. Last week (${range}) cost about ${Math.round(ratio * 100)}% of the average of ${against}.${tail}` };
+  return { kind: 'same', sentence: `No. Last week was about the same as ${before.length === 1 ? 'the week before it' : `the ${NUMBER_WORDS[before.length] ?? before.length} weeks before it`}.${tail}` };
+}
+
+/** The bars of the chart: the eight whole weeks when the API sends them, else the period's own weeks (an API that predates ticket #1522). */
+export function chartWeeks(u: AgentUsage): UsageWeekRow[] {
+  return u.trend_weeks ?? u.by_week;
+}
+
+/** The sentence under the chart's title when its first bar is earlier than the totals' period. Null when they agree. */
+export function beforePeriodNote(u: AgentUsage): string | null {
+  const first = chartWeeks(u)[0];
+  if (!first || !u.trend_weeks) return null;
+  const from = new Date(u.period.from);
+  const start = new Date(`${first.week_start}T00:00:00Z`);
+  if (start.getTime() >= from.getTime()) return null;
+  const month = (d: Date) => d.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
+  const key = u.period.key;
+  const totals = key === 'last_12_weeks' ? 'the totals above are the last 12 weeks' : `the totals above are ${month(from)} only`;
+  return `The bars go back into ${month(start)}; ${totals}.`;
+}
+
+/** Models in the order a list shows them: as the API sent them (most cost first), with "not reported" always last, never dropped. */
+export function modelsNullLast<T extends { model: string | null }>(models: readonly T[]): T[] {
+  return [...models.filter((m) => m.model !== null), ...models.filter((m) => m.model === null)];
+}
+
+/** The agents that used one model, in the order of the agent table (most cost first). */
+export function usedBy(usage: Pick<AgentUsage, 'by_agent'>, model: string | null): string[] {
+  return usage.by_agent.filter((a) => (a.by_model ?? []).some((m) => m.model === model)).map((a) => a.agent.name ?? 'A deleted agent');
+}
+
+/** `A, B, C, D and 5 more`: the first four names, then the count. */
+export function usedByText(names: readonly string[]): string {
+  if (names.length <= 4) return names.join(', ');
+  return `${names.slice(0, 4).join(', ')} and ${names.length - 4} more`;
 }
 
 /** Whether a read says nothing was run: the empty state, not a table of zeros. */
