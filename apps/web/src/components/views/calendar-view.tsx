@@ -286,15 +286,13 @@ export function CalendarView({
   // the existing "always land on the 1st" behaviour (AC6), unaffected by
   // anchorDate's day-of-month component the rest of the time.
   const shiftAnchor = (delta: number) => {
+    // On a phone, with one day opened from a "+N", a step is one day of that day (the 3-day window stays where it was).
+    if (phoneWeek && soloDay) return setSoloDay((d) => addDays(d!, delta));
     setAnchorDate((d) => {
       if (mode === 'month') return new Date(d.getFullYear(), d.getMonth() + delta, 1);
       if (mode === 'week') return addDays(d, delta * (phoneWeek ? (soloDay ? 1 : 3) : 7));
       return addDays(d, delta);
     });
-  };
-  const shiftPhone = (delta: number) => {
-    if (soloDay) setSoloDay((d) => addDays(d!, delta));
-    else shiftAnchor(delta);
   };
   const showingToday = isShowingToday(mode, anchorDate, today, shownWeek);
   const headerLabel =
@@ -312,10 +310,10 @@ export function CalendarView({
         <span className="whitespace-nowrap text-sm font-semibold text-ink">{headerLabel}</span>
         {/* #1275 item 8 — the calendar's navigation is drawn at the toolbar's 26px, from the toolbar's own chip class
             (toolbar-chip.ts), so the two rows share a height and a border. Prev / next are the square form of it. */}
-        <button className={cn(chipClass(), CAL_NAV_ICON)} onClick={() => (phoneWeek ? shiftPhone(-1) : shiftAnchor(-1))} aria-label="Previous">
+        <button className={cn(chipClass(), CAL_NAV_ICON)} onClick={() => shiftAnchor(-1)} aria-label="Previous">
           <ChevronLeft className="h-3.5 w-3.5" />
         </button>
-        <button className={cn(chipClass(), CAL_NAV_ICON)} onClick={() => (phoneWeek ? shiftPhone(1) : shiftAnchor(1))} aria-label="Next">
+        <button className={cn(chipClass(), CAL_NAV_ICON)} onClick={() => shiftAnchor(1)} aria-label="Next">
           <ChevronRight className="h-3.5 w-3.5" />
         </button>
         {/* #808 — Today was correct and still read as broken: pressed while the view
@@ -493,7 +491,7 @@ export function CalendarView({
           onReschedule={(rec, values) => updateRecord.mutate({ rec, values })}
           maxLanes={phoneWeek && !soloDay ? 2 : undefined}
           onMoreDay={phoneWeek && !soloDay ? (d) => setSoloDay(d) : undefined}
-          onSwipe={phoneWeek ? (delta) => shiftPhone(delta) : undefined}
+          onSwipe={phoneWeek ? (delta) => shiftAnchor(delta) : undefined}
         />
       )}
     </div>
