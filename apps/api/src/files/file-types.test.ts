@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bytesMatchStoredMime, classifyFile, describeRefused, publicFilename, serveModeOf, withExtensionOf } from './file-types';
+import { bytesMatchStoredMime, classifyFile, declaredTypeAllowed, describeRefused, isTextName, publicFilename, serveModeOf, textGuard, withExtensionOf } from './file-types';
 import { dispositionFilename } from './remote-file-fetch';
 import { parseRange } from './files.service';
 import { LocalDiskStorage, S3Storage } from '../attachments/storage';
@@ -27,6 +27,10 @@ describe('classifyFile: the bytes decide, the name and the declared type do not'
     ['docx (a zip, labelled by the name)', Buffer.from([0x50, 0x4b, 3, 4, 0, 0]), 'a.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
     ['text', Buffer.from('hello\nworld\n'), 'a.txt', 'text/plain'],
     ['csv', Buffer.from('a,b\n1,2\n'), 'a.csv', 'text/csv'],
+    ['markdown', Buffer.from('# Notes\n\n- one\n- two\n'), 'notes.md', 'text/markdown'],
+    ['markdown, upper-case name', Buffer.from('# Notes\n'), 'README.MD', 'text/markdown'],
+    ['markdown that is HTML-looking (still text; it is served as a download)', html, 'page.md', 'text/markdown'],
+    ['markdown with a byte-order mark and accents', Buffer.from('\uFEFF# Café notes\n'), 'a.md', 'text/markdown'],
     ['png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'), 'a', 'image/png'],
   ])('%s', (_n, bytes, name, mime) => {
     expect(classifyFile(bytes, name)?.mime).toBe(mime);
@@ -37,7 +41,9 @@ describe('classifyFile: the bytes decide, the name and the declared type do not'
     ['SVG named .png', svg, 'a.png'], ['SVG named .mp4', svg, 'a.mp4'], ['SVG named .txt', svg, 'a.txt'],
     ['XML', Buffer.from('<?xml version="1.0"?><a/>'), 'a.xml'], ['JavaScript', Buffer.from('alert(1)'), 'a.js'],
     ['text that starts with markup', Buffer.from('  <b>hi</b>'), 'a.txt'], ['text that hides a script', Buffer.from('hi there <script>x</script>'), 'a.txt'],
-    ['text that is binary', Buffer.from([104, 105, 0, 1, 2]), 'a.txt'], ['text with no .txt name', Buffer.from('hello'), 'a'], ['text named .md', Buffer.from('hello'), 'a.md'],
+    ['text that is binary', Buffer.from([104, 105, 0, 1, 2]), 'a.txt'], ['text with no .txt name', Buffer.from('hello'), 'a'], ['text named .markdown (only .txt, .csv and .md)', Buffer.from('hello'), 'a.markdown'],
+    ['binary named .md', Buffer.from([104, 105, 0, 1, 2]), 'a.md'], ['a PNG named .md', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'), 'a.md'],
+    ['a PDF named .md', Buffer.from('%PDF-1.4\n'), 'a.md'], ['a zip named .md', Buffer.from([0x50, 0x4b, 3, 4, 0, 0]), 'a.md'], ['an mp4 named .md', ftyp('isom'), 'a.md'], ['bytes that are not UTF-8 named .md', Buffer.from([0xff, 0xfe, 0xfd, 0x41]), 'a.md'],
     ['audio-only mp4 (M4A)', ftyp('M4A '), 'a.mp4'], ['an image in an ISO box (heic)', ftyp('heic'), 'a.mp4'],
     ['matroska (not webm)', Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]), Buffer.from('matroska')]), 'a.webm'],
     ['a ftyp box too small to be a box', Buffer.concat([u32(4), Buffer.from('ftypisom')]), 'a.mp4'],
@@ -72,6 +78,47 @@ describe('how a stored type is served', () => {
     expect(bytesMatchStoredMime(ftyp('isom'), 'video/webm')).toBe(false); // an mp4 stored as webm
     expect(bytesMatchStoredMime(Buffer.from('%PDF-1.4'), 'application/pdf')).toBe(true);
     expect(bytesMatchStoredMime(html, 'application/pdf')).toBe(false);
+  });
+});
+
+describe('text files, ticket #1536: taken by name AND content, always a download', () => {
+  it('every text type, stored under its own type, is served as an opaque download', () => {
+    for (const t of ['text/plain', 'text/csv', 'text/markdown']) expect(serveModeOf(t), t).toBe('attachment');
+  });
+
+  it('the name decides which names are text: .txt, .csv and .md, in any case, and nothing else', () => {
+    for (const n of ['a.txt', 'a.CSV', 'Notes v2.md', 'README.MD']) expect(isTextName(n), n).toBe(true);
+    for (const n of ['a', 'a.markdown', 'a.html', 'a.md.exe', 'md', '.mdx', 'a.js']) expect(isTextName(n), n).toBe(false);
+  });
+
+  it('the guard holds the WHOLE content to the head\'s rule: a NUL byte or invalid UTF-8 anywhere is not text', () => {
+    const feed = (parts: Buffer[]) => { const g = textGuard(); return parts.every((p) => g.chunk(p)) && g.finish(); };
+    expect(feed([Buffer.from('# hello\n'), Buffer.from('more\n')])).toBe(true);
+    expect(feed([Buffer.from('# hello\n'), Buffer.from([104, 0, 105])])).toBe(false); // a NUL in a later chunk
+    expect(feed([Buffer.from('# hello\n'), Buffer.from([0xff, 0xfe])])).toBe(false); // not UTF-8, in a later chunk
+    // A character split across two chunks is fine; one cut off at the end of the file is not.
+    const euro = Buffer.from('€');
+    expect(feed([euro.subarray(0, 1), euro.subarray(1)])).toBe(true);
+    expect(feed([Buffer.from('a'), euro.subarray(0, 2)])).toBe(false);
+  });
+
+  it('the dry run predicts by NAME for a text file, whatever the host declares', () => {
+    expect(declaredTypeAllowed('application/octet-stream', 'notes.md')).toBe(true);
+    expect(declaredTypeAllowed('application/octet-stream', 'notes.txt')).toBe(true);
+    expect(declaredTypeAllowed('binary/octet-stream', 'Notes.MD')).toBe(true);
+    expect(declaredTypeAllowed(null, 'notes.md')).toBe(true);
+    expect(declaredTypeAllowed('text/markdown', 'notes.md')).toBe(true);
+    // Other octet-stream files stay refused, and so does a text type under a name the copy would refuse.
+    expect(declaredTypeAllowed('application/octet-stream', 'data.bin')).toBe(false);
+    expect(declaredTypeAllowed('application/octet-stream', 'noname')).toBe(false);
+    expect(declaredTypeAllowed('application/octet-stream', 'page.html')).toBe(false);
+    expect(declaredTypeAllowed('text/markdown', 'noname')).toBe(false);
+    expect(declaredTypeAllowed('text/html', 'notes.md')).toBe(false);
+  });
+
+  it('a stored text type keeps its extension when the name has none', () => {
+    expect(withExtensionOf('Notes', 'text/markdown')).toBe('Notes.md');
+    expect(describeRefused(Buffer.from([104, 105, 0, 1]))).toBe('binary');
   });
 });
 

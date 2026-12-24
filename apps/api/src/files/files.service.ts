@@ -21,7 +21,7 @@ import { toWebHeaders } from '../auth/auth.guard';
 import { TokensService } from '../tokens/tokens.service';
 import { mintDownloadUrl, verifyDownloadSignature } from './signed-download';
 import { SAFE_IMAGE_MIMES, sniffImageMime } from './image-sniff';
-import { bytesMatchStoredMime, classifyFile, describeRefused, publicFilename, serveModeOf, SNIFF_BYTES, withExtensionOf, type ClassifiedFile, type ServeMode } from './file-types';
+import { bytesMatchStoredMime, classifyFile, describeRefused, publicFilename, serveModeOf, SNIFF_BYTES, textGuard, withExtensionOf, type ClassifiedFile, type ServeMode } from './file-types';
 import { env } from '../config/env';
 
 /** 10 MB — editor images, not bulk file storage. Exported (ticket #1478): the Linear image copy caps its download at the same figure. */
@@ -37,6 +37,8 @@ export const importedFileMaxBytes = (): number => clampImportedFileLimit(env().I
 /** Thrown inside the byte counter when a stream is longer than its limit; never leaves `storeImportedFile`. */
 class FileTooLargeError extends Error {}
 class FileIdleError extends Error {}
+/** Thrown inside the stream when a file stored as text turns out, after the head, not to be text (ticket #1536); never leaves `storeImportedFile`. */
+class NotTextError extends Error {}
 
 export type StoredImportedFile =
   | { ok: true; id: string; url: string; mime: string; kind: ClassifiedFile['kind']; size: number }
@@ -97,6 +99,8 @@ export class FilesService {
    *  - THE LIMIT IS ENFORCED WHILE READING. A byte counter fails the stream the moment the total passes `maxBytes`; what was written is
    *    removed. (A `Content-Length` the other side announced is not trusted for this; it only allows an early refusal upstream.)
    *  - THE BYTES DECIDE THE TYPE (`classifyFile`): a type not on the allow-list is refused BEFORE anything is written, and named for the report.
+   *  - A TEXT FILE IS TEXT TO THE END (ticket #1536): a file taken as plain text, CSV or Markdown has every byte checked as it streams past
+   *    (valid UTF-8, no NUL), not only the head; the first failure removes what was written and the file is `type_not_allowed` (`not_text`).
    *  - A STALLED SOURCE is abandoned after `idleTimeoutMs` without a byte, and a trickle after `totalTimeoutMs` in all.
    *  - ALL OR NOTHING. A failure at any point leaves no object in storage and no row.
    */
@@ -137,17 +141,20 @@ export class FilesService {
 
     // 2. Everything onward, counted as it is read: the stream fails the moment the total passes the limit or the source goes quiet.
     let total = 0;
+    const guard = type.kind === 'text' ? textGuard() : null;
+    const checked = (chunk: Buffer) => { if (guard && !guard.chunk(chunk)) throw new NotTextError(); return chunk; };
     const rest = NodeReadable.from((async function* () {
-      for (const h of held) { total += h.length; yield h; }
+      for (const h of held) { total += h.length; yield checked(h); }
       while (!ended) {
         if (Date.now() > deadline) throw new FileIdleError('too slow');
         const next = await readWithin(source!, idleMs);
-        if (next.done) return;
+        if (next.done) break;
         const chunk = Buffer.from(next.value);
         total += chunk.length;
         if (total > limit) throw new FileTooLargeError();
-        yield chunk;
+        yield checked(chunk);
       }
+      if (guard && !guard.finish()) throw new NotTextError();
     })());
     const key = `editor/${workspaceId}/${randomUUID()}`;
     try {
@@ -156,6 +163,7 @@ export class FilesService {
       cancel();
       await getStorage().delete(key).catch(() => undefined);
       if (error instanceof FileTooLargeError) return { ok: false, reason: 'too_large', limit };
+      if (error instanceof NotTextError) return { ok: false, reason: 'type_not_allowed', detected: 'not_text' };
       return { ok: false, reason: 'store_failed' };
     }
     try {

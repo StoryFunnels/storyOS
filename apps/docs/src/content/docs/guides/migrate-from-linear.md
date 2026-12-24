@@ -432,7 +432,8 @@ copied. **There is no button for the repair yet; it is an API call** (admin only
   upload host for the headers of each file that has no copy yet (no file is downloaded) and lists, per file: where it
   sits, its name, the type Linear declares, its size in bytes (`null` when Linear does not say, never a guess) and a
   verdict against the current limit: `would_copy`, `over_limit`, `type_not_allowed`, `unknown` (the size was not
-  announced) or `not_checked` (Linear did not answer; see `probe_error`). `summary` gives the largest size seen and the
+  announced) or `not_checked` (Linear did not answer; see `probe_error`). A `.md`, `.txt` or `.csv` file carries
+  `content_check: "must_be_text"`: whatever Linear declares, it is copied only if its content is text, which only the copy can tell. `summary` gives the largest size seen and the
   number over the limit, so the limit can be set from real numbers. The verdict goes by the declared type; the copy
   itself decides from the file's bytes. Send a small `limit` (default 100); it pages like the copy.
 - `POST /workspaces/{ws}/integrations/linear/images/copy` copies them and points the text at the copy. Only the
@@ -445,10 +446,23 @@ again with the `next_offset` it gave.
 
 **Which files are copied.** The type is decided by the file's own bytes, not by the name or by what Linear
 says it is. Allowed: PNG, JPEG, GIF, WebP; MP4, WebM, QuickTime (`.mov`) video; PDF; zip; Word, Excel and
-PowerPoint (`.docx`, `.xlsx`, `.pptx`); plain text and CSV. Videos, PDFs and pictures open in the browser;
+PowerPoint (`.docx`, `.xlsx`, `.pptx`); plain text, CSV and Markdown. Videos, PDFs and pictures open in the browser;
 the rest download. Anything else is not copied and is listed as `type_not_allowed` with what it looks like
-(`html`, `svg`, `xml`, `matroska`, `unknown`, and so on). Web pages, SVG, XML and scripts are never copied
+(`html`, `svg`, `xml`, `matroska`, `binary`, `unknown`, and so on). Web pages, SVG, XML and scripts are never copied
 or served as a page.
+
+**Markdown and text files.** Linear serves a `.md` file as a generic download (`application/octet-stream`), so
+the type it declares says nothing. A file is copied as text when its **name ends in `.md`, `.txt` or `.csv`**
+and its **whole content is text**: valid UTF-8 from the first byte to the last, with no NUL byte (a file that
+turns binary after its first few kilobytes is refused too, as `not_text`). Under a `.md` name a picture, PDF,
+zip or any other binary is refused, not stored as what it really is. Any other generic download stays refused
+(`blob.bin` with text inside is `type_not_allowed`): the name has to say it is text. A Markdown file may contain
+HTML, as Markdown does, and it is still text. It is **never shown as a page**: every text copy is served as a
+download of opaque bytes (`attachment`, `nosniff`, a sandbox policy), so a web page or script renamed to `.md`
+cannot run. The dry run cannot read a file's content (it asks only for headers), so for these it says
+`would_copy` with `content_check: "must_be_text"`: it will be copied **if its content is text**; the copy
+decides after the download. The same rule is the one the Airtable import uses for the attachments it copies;
+there is no second copy of it per importer.
 
 **How big.** A file may be up to 250 MB by default (`IMPORTED_FILE_MAX_BYTES`, never more than 1 GB). It is
 read as a stream, so size costs disk, not memory. A file over the limit is not copied: it stays in the text
