@@ -21,7 +21,8 @@
  *
  * FAILING CLOSED IS THE POINT. Every case where it cannot tell — gh missing,
  * unauthenticated, rate-limited, a base it cannot diff, a file list GitHub
- * truncated — exits non-zero and says so. #722's own failure was answering
+ * truncated and could not be completed by paginating (ticket #1562) — exits
+ * non-zero and says so. #722's own failure was answering
  * "skipped" and exiting 0 for four days; #745's rule is that unresolvable must
  * never read as "no problem".
  *
@@ -211,6 +212,43 @@ function liveBody() {
   return out;
 }
 
+/**
+ * ticket #1562: `gh pr list --json files` returns AT MOST 100 files per PR. A PR with
+ * more (PR #1869 had 103) made the loop below die for EVERY other open PR, because
+ * "returned 100 of 103 changed files" is a cannot-tell. Failing closed was right;
+ * failing every PR in the repo for one large neighbour was the cost.
+ *
+ * So when the list is shorter than the PR's true `changedFiles`, fetch that one PR's
+ * files through the paginated REST endpoint (100 per page) and compare the count
+ * AGAIN. Only a still-short list, or a failed/unparseable request, dies. Never
+ * "failed request = no files". The REST endpoint itself stops at 3000 files, so a
+ * PR bigger than that still dies here, correctly: the count re-check catches it.
+ *
+ * The PR being checked is not subject to the 100 cap: its files come from the
+ * local `git diff`, not from `gh pr list`, and it is skipped (SELF) in the loop.
+ */
+function fetchAllFiles(pr, have) {
+  const out = sh('gh', ['api', '--paginate', `repos/{owner}/{repo}/pulls/${pr.number}/files?per_page=100`,
+                        '--jq', '.[] | .filename | @json']);
+  if (typeof out !== 'string') {
+    die(`could not fetch the full file list of PR #${pr.number}`,
+        `\`gh pr list\` returned ${have} of ${pr.changedFiles} and the paginated request failed. A failed request is NOT the same as "no more files".`);
+  }
+  const paths = [];
+  for (const line of out.split('\n')) {
+    if (!line.trim()) continue;
+    let v;
+    try {
+      v = JSON.parse(line);
+    } catch {
+      die(`the paginated file list of PR #${pr.number} was unparseable`);
+    }
+    if (typeof v !== 'string') die(`the paginated file list of PR #${pr.number} had an unexpected shape`);
+    paths.push(v);
+  }
+  return paths;
+}
+
 const hits = [];
 for (const pr of prs) {
   if (SELF !== null && pr.number === SELF) continue;
@@ -222,11 +260,15 @@ for (const pr of prs) {
      returns it for free, so a truncated `files` array is detectable with a real
      signal rather than by hoping it comes back a non-array. Confirmed live that
      the two match on an untruncated PR. */
-  if (typeof pr.changedFiles === 'number' && pr.changedFiles !== pr.files.length) {
-    die(`PR #${pr.number} returned ${pr.files.length} of ${pr.changedFiles} changed files`,
-        'GitHub truncated the list, so an overlap could be hiding in the part we cannot see.');
+  let paths = pr.files.map((f) => f.path);
+  if (typeof pr.changedFiles === 'number' && pr.changedFiles !== paths.length) {
+    paths = fetchAllFiles(pr, paths.length);
+    if (pr.changedFiles !== paths.length) {
+      die(`PR #${pr.number} returned ${paths.length} of ${pr.changedFiles} changed files, even paginated`,
+          'GitHub truncated the list (the REST endpoint stops at 3000 files), so an overlap could be hiding in the part we cannot see.');
+    }
   }
-  const shared = pr.files.map((f) => f.path).filter((p) => mine.has(p));
+  const shared = paths.filter((p) => mine.has(p));
   if (shared.length) hits.push({ pr, shared });
 }
 
