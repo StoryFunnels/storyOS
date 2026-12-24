@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { TOUCH_SMALL } from '@/lib/touch-target';
 import type { ViewSummary, useViewMutations } from './use-view-state';
 import { buildViewMenu } from './view-menu';
 import type { ViewMenuHandlers } from './view-menu';
@@ -222,7 +223,7 @@ export function ViewTab({
           onClick={() => onSetPinned(!pinned)}
           aria-label={pinned ? `Unpin ${view.name} from tabs` : `Pin ${view.name} to tabs`}
           title={pinned ? 'Unpin from tabs' : 'Pin to tabs'}
-          className="rounded p-1 text-faint hover:bg-active hover:text-ink"
+          className={cn('rounded p-1 text-faint hover:bg-active hover:text-ink', TOUCH_SMALL)}
         >
           {pinned ? <X className="h-3.5 w-3.5" /> : <Star className="h-3.5 w-3.5" />}
         </button>
@@ -238,6 +239,7 @@ export function ViewTab({
                 // not drawn, so a touch user is never promised a control that only a mouse can reveal.
                 className={cn(
                   'rounded p-1 text-muted hover:bg-active hover:text-ink',
+                  TOUCH_SMALL,
                   !isActive && 'sr-only',
                 )}
                 onClick={(e) => e.stopPropagation()}

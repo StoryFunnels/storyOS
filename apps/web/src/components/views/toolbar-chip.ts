@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { TOUCH_Y_26 } from '@/lib/touch-target';
 
 /**
  * #992 / #994 — the toolbar's controls, as one set of classes so Filter, Sort, Group, Find and the pinned chips cannot
@@ -17,6 +18,7 @@ import { cn } from '@/lib/utils';
 export function chipClass(active = false): string {
   return cn(
     'inline-flex h-[26px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-chip)] border px-2.5 text-label',
+    TOUCH_Y_26,
     active
       ? 'border-ink-secondary bg-card text-ink'
       : 'border-border-default bg-card text-ink-secondary hover:border-border-strong hover:text-ink',
