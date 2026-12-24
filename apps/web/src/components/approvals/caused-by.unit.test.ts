@@ -6,7 +6,7 @@ const agent: CausedBy = { agent_id: 'a1', agent_name: 'Sales assistant', run_id:
 
 describe('notificationWho (ticket #1193)', () => {
   it('an agent-caused approval names the agent and run, not the rule author who is the notification actor', () => {
-    expect(notificationWho({ caused_by: agent, actor: person, record: null })).toEqual({ kind: 'agent', name: 'Sales assistant (run 42)' });
+    expect(notificationWho({ caused_by: agent, actor: person, record: null })).toEqual({ kind: 'agent', name: 'Sales assistant (run 42)', agentId: 'a1' });
   });
   it('a person-caused approval is unchanged: the actor, "Someone" with a record, "StoryOS" without', () => {
     expect(notificationWho({ caused_by: null, actor: person, record: {} })).toMatchObject({ kind: 'person', name: 'Dana Rule-Author' });

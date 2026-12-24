@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Segmented } from '@/components/ui/segmented';
-import { AgentAvatar } from '@/components/tyron/agent-avatar';
+import { AgentMark } from '@/components/runners/agent-mark';
 import { runsView, tokensView } from '@/lib/runners/budget';
 import { shortDate } from '@/lib/runners/words';
 import type { BudgetDto, MetricView } from '@/lib/runners/budget';
@@ -33,6 +33,7 @@ import {
   weekBars,
 } from '@/lib/runners/usage';
 import type { AgentUsage, UsageAgentRow, UsageModelRow, UsagePeriodKey, WeekBar } from '@/lib/runners/usage';
+import type { AgentAvatarValue } from '@/lib/runners/personality';
 import { useAgentUsage } from '@/lib/runners/usage-queries';
 import { cn } from '@/lib/utils';
 
@@ -223,6 +224,7 @@ const TABLE_COLS = 'grid items-start gap-x-2 px-3 min-[701px]:gap-x-3 grid-cols-
 function AgentTable({ ws, usage }: { ws: string; usage: AgentUsage }) {
   const { agents } = useAgents(ws);
   const jobs = new Map(agents.map((a) => [a.id, a.job]));
+  const avatars = new Map(agents.map((a) => [a.id, a.avatar]));
   const mostId = usage.by_agent.find((r) => r.estimated_cost_usd !== null)?.agent.id ?? null;
   return (
     <section className="overflow-hidden rounded-[var(--radius-card)] border border-border-default bg-card" data-testid="usage-agents">
@@ -234,7 +236,7 @@ function AgentTable({ ws, usage }: { ws: string; usage: AgentUsage }) {
         <span className="max-[700px]:hidden">Budget this month</span>
       </div>
       {usage.by_agent.map((row, i) => (
-        <AgentRow key={row.agent.id ?? `gone-${i}`} ws={ws} row={row} job={row.agent.id ? jobs.get(row.agent.id) ?? '' : ''} usedTheMost={row.agent.id !== null && row.agent.id === mostId} period={usage.period.key} />
+        <AgentRow key={row.agent.id ?? `gone-${i}`} ws={ws} row={row} job={row.agent.id ? jobs.get(row.agent.id) ?? '' : ''} avatar={row.agent.id ? avatars.get(row.agent.id) ?? null : null} usedTheMost={row.agent.id !== null && row.agent.id === mostId} period={usage.period.key} />
       ))}
       <div className={cn(TABLE_COLS, 'border-t border-border-default bg-hover py-2.5 text-body font-semibold text-ink')}>
         <span>All {usage.by_agent.length} agents</span>
@@ -250,7 +252,7 @@ function AgentTable({ ws, usage }: { ws: string; usage: AgentUsage }) {
   );
 }
 
-function AgentRow({ ws, row, job, usedTheMost, period }: { ws: string; row: UsageAgentRow; job: string; usedTheMost: boolean; period: UsagePeriodKey }) {
+function AgentRow({ ws, row, job, avatar, usedTheMost, period }: { ws: string; row: UsageAgentRow; job: string; avatar: AgentAvatarValue | null; usedTheMost: boolean; period: UsagePeriodKey }) {
   const [open, setOpen] = useState(false);
   const id = row.agent.id;
   const name = row.agent.name ?? 'A deleted agent';
@@ -267,7 +269,7 @@ function AgentRow({ ws, row, job, usedTheMost, period }: { ws: string; row: Usag
       >
         <span className="flex min-w-0 items-start gap-2">
           <ChevronRight aria-hidden className={cn('mt-1.5 h-3.5 w-3.5 shrink-0 text-muted transition-transform', open && 'rotate-90')} />
-          <AgentAvatar name={name} shape="circle" className="h-[26px] w-[26px] shrink-0 [&>svg]:h-3.5 [&>svg]:w-3.5 max-[700px]:hidden" />
+          <AgentMark name={name} avatar={avatar} size="sm" className="h-[26px] w-[26px] shrink-0 [&>svg]:h-3.5 [&>svg]:w-3.5 max-[700px]:hidden" />
           <span className="min-w-0 leading-[1.35]">
             <b className="block font-bold">{name}</b>
             {usedTheMost && <span className="mr-1 inline-block whitespace-nowrap rounded-[4px] bg-active px-1.5 text-label font-medium text-ink-secondary">Used the most</span>}

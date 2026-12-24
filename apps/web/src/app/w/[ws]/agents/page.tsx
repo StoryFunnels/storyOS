@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { StatusMark } from '@/components/runners/status-mark';
-import { AgentAvatar } from '@/components/tyron/agent-avatar';
+import { AgentMark } from '@/components/runners/agent-mark';
 import { Button } from '@/components/ui/button';
 import { Tabs, tabPanelId } from '@/components/ui/tabs';
 import { UsageTab } from '@/components/runners/usage-tab';
@@ -116,7 +116,7 @@ export default function AgentsIndexPage() {
                 return (
                   <Link key={a.id} href={`/w/${ws}/agents/${a.id}`} className={`${COLS} border-t border-border-default py-2.5 text-body text-ink hover:bg-hover max-[700px]:[&:nth-child(2)]:border-t-0`} data-testid="agent-row">
                     <span className="flex min-w-0 items-center gap-2">
-                      <AgentAvatar name={a.name} shape="circle" className="h-[26px] w-[26px] [&>svg]:h-3.5 [&>svg]:w-3.5" />
+                      <AgentMark name={a.name} avatar={a.avatar} size="sm" className="h-[26px] w-[26px] [&>svg]:h-3.5 [&>svg]:w-3.5" />
                       <span className="min-w-0 leading-[1.35]">
                         <b className="block truncate font-bold">{a.name}</b>
                         <small className="line-clamp-2 text-label text-muted">{a.job || 'No job written yet'}</small>

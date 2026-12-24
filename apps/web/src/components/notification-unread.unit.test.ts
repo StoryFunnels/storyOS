@@ -87,7 +87,7 @@ describe('the dense full-page row', () => {
   });
   it('shows an agent with the shared agent mark at the row size, not a re-drawn one', () => {
     const who = read('./approvals/who.tsx');
-    expect(who).toContain('<AgentAvatar');
-    expect(who).toMatch(/size === 18 \? 'sm'/);
+    expect(who).toContain('<AgentMark');
+    expect(who).toMatch(/size === 18 \? 'xs'/);
   });
 });

@@ -1,5 +1,6 @@
 import { richTextPreview } from '@/components/table-view/cell-text';
 import type { WakeSummary, WakeSummaryAgent } from './types';
+import type { AgentAvatarValue } from './personality';
 
 /**
  * Ticket #1139 — an agent as the agent page needs it, read from its record in the Agents system database.
@@ -13,6 +14,8 @@ export interface AgentRecordLike {
   values: Record<string, unknown>;
   created_by: string | null;
   created_at?: string;
+  /** Ticket #1525: the agent's picture, on a record of the Agents database read by a real caller (null = none set). */
+  avatar?: AgentAvatarValue | null;
 }
 
 export interface FieldWithOptions {
@@ -37,6 +40,8 @@ export interface AgentView {
   /** Ticket #1180 — the saved `tools` text and `model` as stored (null = not set: the essentials, and the workspace's model). */
   tools: string | null;
   model: string | null;
+  /** Ticket #1544: its own picture (a raven or an upload), or null: then the general agent mark is drawn. */
+  avatar: AgentAvatarValue | null;
 }
 
 function labelOf(value: unknown, field: FieldWithOptions | undefined): string | null {
@@ -65,6 +70,7 @@ export function toAgentView(rec: AgentRecordLike, fields: readonly FieldWithOpti
     job: richTextPreview(rec.values['goal'], 400),
     asksBefore: labelsOf(rec.values['approval_policy'], f('approval_policy')),
     hiredAt: rec.created_at ?? null,
+    avatar: rec.avatar ?? null,
     tools: typeof rec.values['tools'] === 'string' && rec.values['tools'].trim() ? rec.values['tools'] : null,
     model: typeof rec.values['model'] === 'string' && rec.values['model'].trim() ? rec.values['model'].trim() : null,
   };
