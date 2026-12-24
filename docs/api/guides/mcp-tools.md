@@ -209,6 +209,11 @@ so a screen or an agent can link straight to each. It is additive: every other f
 - `name` is the space's current name, which is the base's name unless someone renamed the space since.
 - A run id StoryOS does not know still answers `state: "unknown"` with no `detail`.
 
+The report of a ClickUp import (`GET /workspaces/{ws}/imports/runs/clickup/{run}/report`, and the same `report` action) does the same (ticket #1558):
+`detail.spaces` is one `{ id, name }` for each StoryOS space the run's lists were written into (a ClickUp space becomes one), in the order the run
+took its lists, once each. The rules above hold unchanged: a partial run lists the spaces reached so far, a space the caller's sidebar does not show
+or one deleted since is left out, `[]` when none remain, and an unknown run id has no `detail`.
+
 ### Documents and folders
 
 `list_documents` / `get_document` / `create_document` / `update_document` / `delete_document`, and

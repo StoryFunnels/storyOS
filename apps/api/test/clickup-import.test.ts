@@ -11,7 +11,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Logger } from '@nestjs/common';
 import { createTestApp } from './helpers/app';
 import { signUpUser } from './helpers/users';
-import { call, joinAs } from './helpers/members';
+import { call, grant, joinAs, setRestricted } from './helpers/members';
 import type { Person } from './helpers/members';
 import { connectTestDb } from './helpers/db';
 import { CL, makeClickUpFake, taskIdOf } from './helpers/clickup-fake';
@@ -20,6 +20,11 @@ import { ConnectionsService } from '../src/connections/connections.service';
 import { MembersProjectionSubscriber } from '../src/members/members-projection.subscriber';
 import type { ConnectionFetcher } from '../src/connections/providers/types';
 import { ClickUpImportService } from '../src/clickup-import/clickup-import.service';
+import { ClickUpImportSource } from '../src/clickup-import/clickup-import-source';
+import { DB } from '../src/db/db.module';
+import { memberships } from '../src/db/schema';
+import { and, eq } from 'drizzle-orm';
+import type { ImportContext } from '../src/imports/import-source';
 import { CREDENTIAL_REFUSAL } from '../src/imports/credential-guard';
 import { CUSTOM_FIELD_TYPES, SCALAR_DESTINATIONS, planCustomFields, paletteColorForHex } from '../src/clickup-import/clickup-mapping';
 import { UNWRITABLE_FIELD_TYPES } from '@storyos/schemas';
@@ -825,6 +830,121 @@ describe('a credential in an import request is refused by the RULE and never ech
   });
 });
 
+// ───────────────────────── ticket #1558: the report names the spaces it made ─────────────────────────
+describe('the report names the spaces the import made (ticket #1558)', () => {
+  let ws: string;
+  let member: Person;
+  let runId: string;
+  let report: Awaited<ReturnType<typeof runImport>>['report'];
+  let projectsId: string;
+  let officeId: string;
+
+  const source = () => app.get(ClickUpImportSource);
+  /** The report as a person with this membership would get it. The route refuses a non-admin (the importer is admin-only), so the filter is
+   *  reached the way the route reaches it: through the source, with the caller's REAL membership row. */
+  async function reportAs(person: Person): Promise<{ detail: { spaces: Array<{ id: string; name: string }> } }> {
+    const row = await app.get(DB).query.memberships.findFirst({ where: and(eq(memberships.workspaceId, ws), eq(memberships.userId, person.id)) });
+    const ctx: ImportContext = { membership: row!, workspaceId: ws, userId: person.id };
+    return (await source().report(ctx, runId)) as never;
+  }
+  const viaRoute = async (id = runId) => (await api(owner.token, ws, 'GET', `/imports/runs/clickup/${id}/report`)).json();
+  const spaceNamed = async (name: string) => (await q<{ id: string }>('select id from spaces where workspace_id = $1 and name = $2', [ws, name]))[0]!.id;
+  const restore = (id: string) => pool.query('update spaces set deleted_at = null where id = $1', [id]);
+
+  beforeAll(async () => {
+    const made = await freshWorkspace('spaces report');
+    ws = made.ws;
+    member = made.member!;
+    svc.seams = { transport: makeFake(member).transport, sleep: async () => undefined };
+    const result = await runImport(ws);
+    runId = result.runId;
+    report = result.report;
+    projectsId = await spaceNamed('Pinewood Projects');
+    officeId = await spaceNamed('Pinewood Office');
+  }, 180_000);
+  beforeEach(() => { svc.seams = { transport: fake.transport, sleep: async () => undefined }; });
+
+  it('lists one {id, name} per ClickUp space the import made, in the order the run took its lists, matching a hand count', async () => {
+    // Hand count: the Pinewood fake has TWO ClickUp spaces (Projects, with three lists, and Office, with one), so the import made TWO spaces.
+    expect(await count('select count(*) n from spaces where workspace_id = $1 and name in ($2, $3)', [ws, 'Pinewood Projects', 'Pinewood Office'])).toBe(2);
+    expect(report.detail.spaces).toEqual([{ id: projectsId, name: 'Pinewood Projects' }, { id: officeId, name: 'Pinewood Office' }]);
+  });
+
+  it('adds spaces as the LAST key of detail and moves nothing else', () => {
+    expect(Object.keys(report.detail)).toEqual(['lists', 'attachments', 'comments', 'people', 'api_calls', 'spaces']);
+    expect(Object.keys(report)).toEqual(['source', 'run_id', 'state', 'counts', 'did_not_come_across', 'problems', 'detail']);
+    expect(report.detail.lists).toHaveLength(4);
+  });
+
+  it('leaves out a space that was deleted since the import: not an error, the rest of the report still answers', async () => {
+    await pool.query('update spaces set deleted_at = now() where id = $1', [officeId]);
+    try {
+      const gone = await api(owner.token, ws, 'GET', `/imports/runs/clickup/${runId}/report`);
+      expect(gone.statusCode, gone.body).toBe(200);
+      expect(gone.json().detail.spaces).toEqual([{ id: projectsId, name: 'Pinewood Projects' }]);
+      expect(gone.json().detail.lists).toHaveLength(4);
+    } finally {
+      await restore(officeId);
+    }
+    expect((await viaRoute()).detail.spaces).toHaveLength(2);
+  });
+
+  it('is [] when every space it made is gone', async () => {
+    await pool.query('update spaces set deleted_at = now() where id in ($1, $2)', [projectsId, officeId]);
+    try {
+      expect((await viaRoute()).detail.spaces).toEqual([]);
+    } finally {
+      await restore(projectsId);
+      await restore(officeId);
+    }
+  });
+
+  it('names only the spaces the caller can open: a restricted space is not named to a member without a grant, and is again once granted', async () => {
+    expect((await reportAs(member)).detail.spaces.map((s) => s.id)).toEqual([projectsId, officeId]); // open workspace: the member sees both (what the filter must KEEP)
+    await setRestricted(app, owner.token, ws, 'space', officeId, true);
+    try {
+      expect((await reportAs(member)).detail.spaces).toEqual([{ id: projectsId, name: 'Pinewood Projects' }]);
+      expect((await viaRoute()).detail.spaces).toHaveLength(2); // the admin still sees both
+      await grant(app, owner.token, ws, member.id, { space_id: officeId }, 'viewer');
+      expect((await reportAs(member)).detail.spaces.map((s) => s.id)).toEqual([projectsId, officeId]);
+    } finally {
+      await setRestricted(app, owner.token, ws, 'space', officeId, false);
+    }
+  });
+
+  it('a guest holding a grant on ONE DATABASE in a space is shown that space (the sidebar door, not assertSpace); a guest whose grant is on another space is shown none', async () => {
+    const dbs = await q<{ id: string }>('select d.id from databases d join spaces s on s.id = d.space_id where d.workspace_id = $1 and s.name = $2 and d.deleted_at is null limit 1', [ws, 'Pinewood Office']);
+    const withGrant = await joinAs(app, owner.token, ws, 'ClickUp Spaces Guest A', 'guest', [{ database_id: dbs[0]!.id, role: 'viewer' }]);
+    const elsewhere = (await api(owner.token, ws, 'POST', '/spaces', { name: 'Pinewood Elsewhere' })).json().id as string;
+    const without = await joinAs(app, owner.token, ws, 'ClickUp Spaces Guest B', 'guest', [{ space_id: elsewhere, role: 'viewer' }]); // a guest needs SOME grant: this one is on another space
+    expect((await reportAs(withGrant)).detail.spaces).toEqual([{ id: officeId, name: 'Pinewood Office' }]);
+    expect((await reportAs(without)).detail.spaces).toEqual([]);
+  });
+
+  it('a partial run lists the spaces its lists have reached so far, once each, under the space\'s own name', async () => {
+    const state = (await q<{ s: { runs: Record<string, { list_ids: string[]; state: string }>; lists: Record<string, { space_id: string }> } }>("select settings -> 'clickup_imports' s from workspaces where id = $1", [ws]))[0]!.s;
+    const partial = 'partial-run-1558';
+    const merge = (runs: unknown) => pool.query(
+      "update workspaces set settings = jsonb_set(settings, '{clickup_imports}', (settings -> 'clickup_imports') || $2::jsonb) where id = $1", [ws, JSON.stringify({ runs })]);
+    try {
+      // the office list comes first in this run, then two projects lists (one space, named once); a list id the run has not made yet ('9999') has no space
+      const ids = ['9999', CL.office, CL.projects, CL.visits];
+      await merge({ ...state.runs, [partial]: { ...state.runs[runId], run_id: partial, state: 'running', list_ids: ids } });
+      const one = await viaRoute(partial);
+      expect(one.detail.spaces).toEqual([{ id: officeId, name: 'Pinewood Office' }, { id: projectsId, name: 'Pinewood Projects' }]);
+    } finally {
+      await merge(state.runs);
+    }
+  });
+
+  it('an unknown run id answers as before and carries no spaces', async () => {
+    const res = await api(owner.token, ws, 'GET', '/imports/runs/clickup/no-such-run/report');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().state).toBe('unknown');
+    expect(res.json().detail).toBeUndefined();
+  });
+});
+
 // ───────────────────────── the same thing through the MCP tool ─────────────────────────
 describe('through the one MCP tool', () => {
   type Mcp = { callTool(a: { name: string; arguments: Record<string, unknown> }): Promise<{ isError?: boolean; content: Array<{ type: string; text?: string }> }>; close(): Promise<void> };
@@ -872,6 +992,10 @@ describe('through the one MCP tool', () => {
     const report = await tool(ws, { action: 'report', source: 'clickup', run_id: run });
     expect(status.json().state).toBe('done');
     expect(report.json().counts).toMatchObject({ tasks: TASKS, lists: 4 });
+    // ticket #1558: the shared tool's report action carries the spaces the import made, with nothing else added to what it returned
+    const madeSpaces = await q<{ id: string; name: string }>("select id, name from spaces where workspace_id = $1 and name in ('Pinewood Projects', 'Pinewood Office') order by name desc", [ws]);
+    expect(madeSpaces).toHaveLength(2);
+    expect(report.json().detail.spaces).toEqual([{ id: madeSpaces[0]!.id, name: 'Pinewood Projects' }, { id: madeSpaces[1]!.id, name: 'Pinewood Office' }]);
     for (const t of [sources.text, listed.text, p.text, started.text, status.text, report.text]) {
       expect(t).not.toContain(TOKEN);
       expect(t).not.toContain(TOKEN.split('_')[2]!);

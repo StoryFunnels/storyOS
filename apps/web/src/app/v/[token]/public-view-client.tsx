@@ -129,7 +129,8 @@ export function PublicViewClient({
     }
   }
 
-  const wrap = embed ? 'p-4' : 'min-h-screen bg-[#FAF7F1] px-4 py-12';
+  // Ticket #1560: this page is drawn light whatever the theme (fixed cream and white), so its native controls stay light too.
+  const wrap = embed ? 'p-4 [color-scheme:light]' : 'min-h-screen bg-[#FAF7F1] px-4 py-12 [color-scheme:light]';
   const accent = def.branding.accent_color;
 
   return (

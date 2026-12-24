@@ -3,6 +3,9 @@
 /* StoryOS design tokens — docs/design/design-system.md
    Attio's structure, Borderlands' warmth. */
 :root {
+  /* Ticket #1560 — tells the browser which palette ITS controls (checkboxes, radios, selects, date pickers, scrollbars, autofill) use.
+     Without it they stay light on a dark page: bright white native squares. Dark flips below, next to the dark tokens. */
+  color-scheme: light;
   /* Surfaces */
   --bg-app: #faf7f1;
   --bg-sidebar: #f4efe5;
@@ -310,6 +313,7 @@
    must render in the mode the host picked without turning the whole settings page
    dark. Real pages still get it from <html data-theme>. */
 .theme-dark-scope {
+  color-scheme: dark;
   /* Surfaces — warm navy dark, not flat black */
   --bg-app: #0f131b;
   --bg-sidebar: #0b0e15;

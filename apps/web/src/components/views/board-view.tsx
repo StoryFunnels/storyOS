@@ -38,6 +38,7 @@ import { cn } from '@/lib/utils';
 import { RECORD_TITLE_WEIGHT } from '@/lib/record-title';
 import { StateGlyph } from './state-glyph';
 import { API_URL } from '@/lib/api';
+import { boardCollision, isTouchActivator, TOUCH_SCROLL_STEPS, touchAutoScroll } from './board-drag';
 import { coverImageUrl, isUrlCoverField } from './cover-fields';
 import { Avatar } from '@/components/ui/avatar';
 import { HEADER_ADD_BUTTON, HEADER_MENU_TRIGGER } from '@/components/ui/header-action';
@@ -368,6 +369,13 @@ export function BoardView({
   const [dragging, setDragging] = useState<RecordRow | null>(null);
   // A click that lands right after a drag is the drag's pointer-up, not intent to open.
   const lastDragEnd = useRef(0);
+  // Ticket #1559: while a finger holds a card the edge scroll starts slow and speeds up (see board-drag.ts); null for a mouse.
+  const [touchStep, setTouchStep] = useState<number | null>(null);
+  useEffect(() => {
+    if (touchStep === null) return;
+    const timers = TOUCH_SCROLL_STEPS.map((s, i) => (i === 0 ? null : window.setTimeout(() => setTouchStep(i), s.afterMs))).filter((t): t is number => t !== null);
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [touchStep === null]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ticket #1554: a mouse drags after 6px; a finger after a short press (250ms, steady within 8px), so a normal vertical scroll or a
   // sideways swipe never picks a card up. A pointer sensor loses a touch to the browser's own scrolling.
   const sensors = useSensors(
@@ -491,10 +499,12 @@ export function BoardView({
 
   function onDragStart(event: DragStartEvent) {
     setDragging(rows.find((r) => r.id === event.active.id) ?? null);
+    setTouchStep(isTouchActivator(event.activatorEvent) ? 0 : null);
   }
 
   function onDragEnd(event: DragEndEvent) {
     setDragging(null);
+    setTouchStep(null);
     lastDragEnd.current = Date.now();
     if (!groupField || !event.over) return;
     const overId = String(event.over.id);
@@ -599,7 +609,17 @@ export function BoardView({
   // hook so the early return cannot change hook order.
   if (records.isError) return <ViewQueryError error={records.error} onRetry={() => void records.refetch()} />;
   return (
-    <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={boardCollision}
+      autoScroll={touchStep === null ? true : touchAutoScroll(touchStep)}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => {
+        setDragging(null);
+        setTouchStep(null);
+      }}
+    >
       <div className="flex h-full flex-col">
       {/* Artifact's own flagged defect: "some groupings cannot be dragged, and
           nothing says so" — #499's read-only grouping (text/lookup) disabled the
