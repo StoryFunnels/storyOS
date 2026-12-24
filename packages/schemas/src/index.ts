@@ -63,6 +63,7 @@ export * from './column-match';
 export * from './portal';
 export * from './sign-requests';
 export * from './workflow-nomination';
+export * from './agent-candidates';
 export * from './agent-personality';
 export * from './agent-coaching';
 export * from './agent-contract';

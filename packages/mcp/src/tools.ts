@@ -932,6 +932,8 @@ export const TOOL_SCOPE: Record<string, ToolScope> = {
   get_agent_usage: 'read',
   // ticket #1515 - the personality is a person's setting. `write` scope for the set (never run credentials: the API refuses them and an agent's own token).
   get_agent_personality: 'read',
+  list_agent_candidates: 'read',
+  hire_agent: 'write',
   set_agent_personality: 'write',
   // ticket #1516 - coaching is a person's act, like the personality: `write` scope, never run credentials (the API refuses them and an agent's own token).
   coach_agent: 'write',
@@ -7478,6 +7480,55 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
       const ws = await resolveWorkspace(client, workspace);
       const res = await unwrap<unknown>(
         client.GET('/api/v1/workspaces/{ws}/agents/{agent}/wake-sources', { params: { path: { ws: ws.id, agent } } } as never),
+      );
+      return text(res);
+    }),
+  );
+
+  reg(
+    'list_agent_candidates',
+    {
+      title: 'Agents you can hire',
+      short:
+        'The agents you can hire (every agent in a shipped pack, plus templates): what each does and will not do, what it asks you before acting, its raven and personality, whether this workspace is ready for it, and what a pack not yet installed would add. [Full notes: get_started section "TOOL NOTES list_agent_candidates"]',
+      description:
+        "The agents a person can HIRE, from two sources: every agent that ships inside a pack (its pack may not be installed yet) and agent templates (Bramble, Ledger, Pip, Moss, Wren, Sorrel, Thistle). Each candidate has a `key` (what hire_agent takes), `name`, `role`, `summary`, `works_in`, `source` (template or pack), `raven` (its built-in avatar key), `sample_work`, `personality`, `scopes`, `approval_policy` and `writes_held` (['create','update']: on every database it is given, creating or changing a record waits for approval), `asks_first` (what it asks you before acting), `capabilities` and `limits` (what it will NOT do). `needs` says what this workspace must have: each need is {say, met, databases}, where `databases` are the ones that would do (yours to write to, never a system database). `status`: ready, needs_setup (a need is not met: `needs` says what) or needs_pack. `pack` is null for a template; for a pack candidate it is {slug, name, installed, adds}, and `adds` lists the databases, views, automations, agents and triggers that hiring would ADD when the pack is not installed (triggers are installed switched off). `ai` says whether one of your own Runners is connected (`ai.ready`): a hired agent runs on your own AI, so with none connected it can be hired but will not run. Nothing is created. hire_agent hires one, on the databases the person chooses. An agent's own credential cannot hire.",
+      inputSchema: { workspace: z.string(), databases: z.array(z.string()).optional().describe('Optional database ids: narrow each need\'s `databases` to these.') },
+    },
+    handle<{ workspace: string; databases?: string[] }>(async ({ workspace, databases }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const res = await unwrap<unknown>(
+        client.GET('/api/v1/workspaces/{ws}/agents/candidates', { params: { path: { ws: ws.id }, ...(databases && databases.length > 0 ? { query: { databases: databases.join(',') } } : {}) } } as never),
+      );
+      return text(res);
+    }),
+  );
+
+  reg(
+    'hire_agent',
+    {
+      title: 'Hire an agent',
+      short:
+        'Dry-run, or (confirm: true) hire, a candidate from list_agent_candidates on the databases YOU choose and only those. Every write is held for approval; it runs on your own AI. A pack not installed is installed only with confirm_pack_install. [Full notes: get_started section "TOOL NOTES hire_agent"]',
+      description:
+        "Hire an agent from list_agent_candidates. WITHOUT `confirm: true` this is a DRY RUN: it creates and installs nothing and returns `would_create` (name, databases, scopes, approval policy, tools, raven), `blocking` (what stops the hire: no database chosen, a database that does not fit the candidate, an admin needed), `warnings` (for example that none of your Runners is connected, so the agent would have no AI to run on) and, for a pack candidate whose pack is not installed, `pack.adds` and `needs_confirm_pack_install: true`. With `confirm: true` it HIRES: a NEW agent every time (hire twice and you have two; a taken name is numbered), working in `databases` and no others: you choose them, nothing is guessed, each must be a database of this workspace that you can write to (an unknown one, another workspace's, one you cannot see is 404; one you can only read is 403; a system database is 422), and the whole request fails if one is wrong. It starts on your own AI with create and update held for approval on every one of those databases, its personality and raven applied, enabled, with nothing to trigger it: give it work with delegate_to_agent after assigning a Runner. A pack that is not installed is installed only when `confirm_pack_install: true` is also passed (admin only: the databases that install creates are then the agent's); without it the answer is 409 and says what would be added. Who may hire is as for any agent: write access to the Agents database; the first agent's setup and a pack install need an admin. An agent's own credential, and a Runner's per-run credential, are refused. Returns the agent (id, name, number), the databases, what is held, `pack_install`, `warnings` and `next_steps`.",
+      inputSchema: {
+        workspace: z.string(),
+        candidate: z.string().describe('The candidate `key` from list_agent_candidates, e.g. "bramble" or "fern".'),
+        databases: z.array(z.string()).optional().describe('The database ids the agent works in. Required (at least one) unless the pack is being installed with confirm_pack_install.'),
+        name: z.string().optional().describe('A name for this agent; default is the candidate\'s. A name already used is numbered.'),
+        confirm: confirmFlag('true hires. Absent or false: a dry run that changes nothing.').optional(),
+        confirm_pack_install: z.boolean().optional().describe('true allows installing the candidate\'s pack when it is not installed (admin).'),
+      },
+    },
+    handle<{ workspace: string; candidate: string; databases?: string[]; name?: string; confirm?: boolean; confirm_pack_install?: boolean }>(async ({ workspace, candidate, databases, name, confirm, confirm_pack_install }) => {
+      const ws = await resolveWorkspace(client, workspace);
+      const body = { databases: databases ?? [], ...(name ? { name } : {}), ...(confirm_pack_install === true ? { confirm_pack_install: true } : {}) };
+      const params = { params: { path: { ws: ws.id, key: candidate } }, body };
+      const res = await unwrap<unknown>(
+        confirm === true
+          ? client.POST('/api/v1/workspaces/{ws}/agents/candidates/{key}/hire', params as never)
+          : client.POST('/api/v1/workspaces/{ws}/agents/candidates/{key}/prepare', params as never),
       );
       return text(res);
     }),

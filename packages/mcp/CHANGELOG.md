@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **New tools `list_agent_candidates` and `hire_agent`**: the agents a person can hire (every agent
+  in a shipped pack plus seven templates), what each does and will not do and whether the workspace
+  is ready for it; and hiring one. `hire_agent` is a dry run until `confirm: true`, works only in the
+  databases the caller chooses, starts on the caller's own AI with record writes held for approval,
+  and installs a pack that is not installed only with `confirm_pack_install: true` (admin).
 - **New tool `import_from_tool`**: move work in from another tool, one `action` at a time (`sources`, `list`,
   `preview`, `start`, `status`, `report`), for every source through the same tool (Linear today; a source added
   later needs no new tool). `start` needs the `preview_id` a preview of yours returned and is refused without

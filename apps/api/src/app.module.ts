@@ -45,6 +45,7 @@ import { RunnersModule } from './runners/runners.module';
 import { SkillsModule } from './skills/skills.module';
 import { TemplatesModule } from './templates/templates.module';
 import { PacksModule } from './packs/packs.module';
+import { AgentHireModule } from './agent-hire/agent-hire.module';
 import { RecordTemplatesModule } from './record-templates/record-templates.module';
 import { AccessModule } from './access/access.module';
 import { FavoritesModule } from './favorites/favorites.module';
@@ -126,6 +127,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     SkillsModule,
     TemplatesModule,
     PacksModule,
+    AgentHireModule,
     RecordTemplatesModule,
     AccessModule,
     FavoritesModule,

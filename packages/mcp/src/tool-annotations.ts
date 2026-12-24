@@ -241,6 +241,8 @@ export const ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   list_agent_catch_up: read(),
   get_agent_budget: read(),
   get_agent_personality: read(),
+  list_agent_candidates: read(),
+  hire_agent: add(), // creates a NEW agent every call (it never overwrites one); without confirm it only reads
   get_agent_contract: read(),
   set_agent_personality: overwrite({ same: true }), // each part passed replaces that part whole; the same call twice changes nothing more
   coach_agent: overwrite(), // add saves another note each time it is called (not idempotent); delete removes one

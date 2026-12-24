@@ -19,7 +19,7 @@ import { AgentPersonalityStore } from '../agents/agent-personality.store';
 import { effectiveTargets, targetEntriesText } from '../agents/agent-contract.logic';
 import { loadSignedSnapshot } from '../agents/agent-contract.store';
 import { parseTargetList } from '../agents/agent-contract.targets';
-import { SKILL_TEXT_CAP } from '../agents/agent-runtime';
+import { RECORD_CONTENT_RULE, SKILL_TEXT_CAP } from '../agents/agent-runtime';
 import type { Membership } from '../workspaces/workspace-access.guard';
 import { runnerConnection, offlineSince } from './runner-present';
 import { AgentBudgetService } from './agent-budget.service';
@@ -171,7 +171,7 @@ export interface ClaimedWake {
   reasons: WakeReasonEntry[];
   depth: number;
   run_id: string | null;
-  agent: { id: string; name: string; goal: string | null; instructions: string | null; skills: string | null; skill_instructions: ClaimedSkill[]; personality_block: string | null; target_databases: string | null; scope: { enforced: boolean; spaces: Array<{ id: string; name: string }>; databases: Array<{ id: string; name: string; space_id: string; via: 'database' | 'space' }>; unresolved: string[] }; model: string | null; tools: string[] };
+  agent: { id: string; name: string; goal: string | null; instructions: string | null; skills: string | null; skill_instructions: ClaimedSkill[]; personality_block: string | null; content_rule: string; target_databases: string | null; scope: { enforced: boolean; spaces: Array<{ id: string; name: string }>; databases: Array<{ id: string; name: string; space_id: string; via: 'database' | 'space' }>; unresolved: string[] }; model: string | null; tools: string[] };
   record: { id: string; database_id: string; number: number | null } | null;
   context: unknown;
   /**
@@ -863,6 +863,8 @@ export class AgentWakesService {
         // ticket #1515: the personality block, built by agent-runtime.ts (`personalityBlock`) - the very text a server-run model gets, so a
         // Runner run and a server run are handed one and the same block. null = the agent has none (the Runner then adds no section).
         personality_block: (await this.personalities.blockFor(wake.workspaceId, wake.agentId))?.text ?? null,
+        // ticket #1526: the record content rule (agent-runtime.ts RECORD_CONTENT_RULE): the very text a server-run model gets.
+        content_rule: RECORD_CONTENT_RULE,
         target_databases: targetDatabases,
         // ticket #1195: where the agent works, resolved at THIS claim (a space target includes databases added since the hire). When
         // `enforced`, the credential minted above is bound to exactly this set; the list is what the manager can open.
