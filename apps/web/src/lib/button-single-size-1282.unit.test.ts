@@ -243,3 +243,28 @@ describe('the 44px auth size is scoped to the auth card and the Join screens (#1
     }
   });
 });
+
+/**
+ * Ticket #1519, Otto's second SCOPED exception: `size="sign"` is 40px / 15px text (44px on a phone) and is asked for ONLY by the
+ * "Sign version N" button on the contract page. Same shape as the auth rule: declared in ui/button.tsx, and WHERE it may be used is pinned.
+ */
+const SIGN_FILES = ['components/runners/contract-page.tsx'];
+const ASKS_SIGN = /\bsize=\{?["']sign["']|\bsize:\s*["']sign["']/;
+
+describe('the 40px sign size is scoped to the contract page\'s Sign button (#1519)', () => {
+  it('sign is 40px / 15px (44px on a phone); default stays 28px and the two never share a string', () => {
+    const c = buttonVariants({ size: 'sign' });
+    expect(c).toContain('h-10');
+    expect(c).toContain('text-[15px]!');
+    expect(c).toContain('max-[700px]:h-11');
+    expect(c).not.toContain('h-7');
+    expect(buttonVariants({ size: 'default' })).not.toContain('h-10');
+  });
+  it('size="sign" is asked for ONLY in the contract page', () => {
+    const bad = ALL.filter((f) => ASKS_SIGN.test(readFileSync(f, 'utf8')) && !SIGN_FILES.includes(rel(f))).map(rel);
+    expect(bad).toEqual([]);
+  });
+  it('the scope is real: the contract page uses it', () => {
+    for (const f of SIGN_FILES) expect(ASKS_SIGN.test(readFileSync(join(SRC, f), 'utf8')), f).toBe(true);
+  });
+});

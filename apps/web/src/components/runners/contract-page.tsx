@@ -178,7 +178,7 @@ export function ContractPage({ ws, agentId }: { ws: string; agentId: string }) {
           <Link href={`/w/${ws}/agents/${agent.id}`} className={buttonVariants({ variant: 'secondary' })} data-testid="contract-change-settings">
             Change these settings
           </Link>
-          <Button type="button" disabled={blocker !== null || sign.isPending} onClick={onSign} aria-describedby="contract-bar-note" title={blocker ?? undefined} data-testid="contract-sign">
+          <Button type="button" size="sign" className="max-[700px]:w-full" disabled={blocker !== null || sign.isPending} onClick={onSign} aria-describedby="contract-bar-note" title={blocker ?? undefined} data-testid="contract-sign">
             {sign.isPending ? 'Signing…' : c.signable ? `Sign version ${version}` : 'Sign'}
           </Button>
         </div>
