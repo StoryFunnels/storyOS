@@ -370,7 +370,7 @@ export class SkillsService implements OnModuleInit {
             switchedOff ? ' An admin has switched off AI publishing, so this skill stays `personal`.' : ' Share it with the workspace instead.'
           } A person can make it public in the Skills library.`
         : 'An admin has switched off AI publishing to the workspace, so a skill authored over the API stays ' +
-            '`personal`. They can switch it back on in Settings > General; a person can also share it in the Skills library.',
+            '`personal`. They can switch it back on in Settings → Agent rules; a person can also share it in the Skills library.',
     );
   }
 
