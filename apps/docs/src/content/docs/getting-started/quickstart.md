@@ -5,28 +5,29 @@ sidebar:
   order: 2
 ---
 
-The whole product runs on your machine: one Postgres, two containers, one command. This page
+The whole product runs on your machine: five containers, one command. This page
 gets you to a working workspace; the [self-hosting guide](/self-hosting/overview/) covers
 production configuration.
 
 ## Requirements
 
 - Docker with Compose v2
-- ~1 GB RAM / 1 vCPU is plenty for a small team
+- Memory: see the [requirements](/self-hosting/overview/#requirements); the first run builds three images, which needs more than running them
 
 ## Run it
 
 ```bash
 git clone https://github.com/StoryFunnels/storyOS.git storyos && cd storyos
-echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" > .env
-docker compose up -d
+cp .env.example .env
+printf 'BETTER_AUTH_SECRET=%s\nCONNECTIONS_MASTER_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> .env
+docker compose up -d --build
 ```
 
 Open **http://localhost** and sign up. The first account creates its own workspace, and
 database migrations run automatically when the API boots.
 
 :::tip
-Only `BETTER_AUTH_SECRET` is required to boot. Email, Google sign-in, and S3 attachments are
+Only `BETTER_AUTH_SECRET` and `CONNECTIONS_MASTER_KEY` are required to boot. Email, Google sign-in, and S3 attachments are
 all optional — see the [configuration matrix](/self-hosting/configuration/).
 :::
 

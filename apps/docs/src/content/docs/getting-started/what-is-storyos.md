@@ -8,7 +8,7 @@ sidebar:
 StoryOS is a **connected-database work OS**: open source, self-hostable, and API-first.
 You define databases, connect them with real relations, and look at the same records
 through tables, kanban boards, calendars, galleries, lists, feeds, and timelines. Nothing
-is paywalled — the self-hosted core is fully capable, free forever.
+is paywalled — the self-hosted core is fully capable and free to self-host.
 
 The web UI is just the first client of a public REST API. Everything it does, a script —
 or an AI agent, via [MCP](/mcp/overview/) — can do too.
@@ -62,7 +62,7 @@ inside it.
 
 1. **Relations are the core primitive.** A database without relations is a spreadsheet.
 2. **API-first, no exceptions.** The UI consumes the same public API everyone else gets.
-3. **Capability is never paywalled.** The self-hosted core is fully capable, free forever.
+3. **Capability is never paywalled.** The self-hosted core is fully capable and free to self-host.
    Monetization is managed hosting and AI on top — never crippling the engine.
 4. **Structure over documents.** The unit of work is a record in a database, not a page in a tree.
 5. **Schema is data.** Databases, fields, relations, and views are API resources with stable IDs.
