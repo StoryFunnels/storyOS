@@ -174,28 +174,28 @@ export default function WorkspaceHome() {
       )}
 
       {/* Ticket #1551, the final Home design (ticket #1547): favourites row, then what needs you, then every place. On a phone that is
-          the order on screen; from lg up it is two columns (see the grid below). */}
-      <div className="flex flex-col gap-4 lg:grid lg:grid-flow-dense lg:grid-cols-2 lg:items-start" data-testid="home-blocks">
-        {/* Phone order is the DOM order. From lg up the left column is Needs you then Due, the right is Who is out then Recently used
-            (`lg:order-*` swaps those two only), and favourites and All places span both. A wrapper with nothing in it is hidden, so it
-            leaves no gap. */}
-        <div className="empty:hidden lg:col-span-2">
+          the order on screen; from lg up the middle is two stacks side by side. */}
+      <div className="flex flex-col gap-4" data-testid="home-blocks">
+        {/* Phone order is the DOM order: favourites, Needs you, Due, Recently used, Who is out, All places. From lg up the two middle
+            groups are two stacks side by side, each card directly under the one above (the design), so a tall Due list never pushes a
+            card on the other side down. `contents` dissolves the stacks on a phone, and a wrapper with nothing in it is hidden. */}
+        <div className="empty:hidden">
           <FavouritesRow ws={ws} newWorkspace={showChecklist} />
         </div>
-        <div className="empty:hidden lg:col-start-1">
-          <NeedsYou ws={ws} />
+        <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
+          <div className="contents lg:flex lg:flex-col lg:gap-4">
+            <NeedsYou ws={ws} />
+            <DueToday ws={ws} />
+          </div>
+          <div className="contents lg:flex lg:flex-col lg:gap-4">
+            <div className="empty:hidden lg:order-2">
+              <RecentlyUsed ws={ws} />
+            </div>
+            <div className="empty:hidden lg:order-1">{canInstall && <WhoIsOut ws={ws} />}</div>
+          </div>
         </div>
-        <div className="empty:hidden lg:col-start-1">
-          <DueToday ws={ws} />
-        </div>
-        <div className="empty:hidden lg:order-1 lg:col-start-2">
-          <RecentlyUsed ws={ws} />
-        </div>
-        <div className="empty:hidden lg:col-start-2">{canInstall && <WhoIsOut ws={ws} />}</div>
-        <div className="empty:hidden lg:order-2 lg:col-span-2">
-          <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
-        </div>
-        <div className="lg:order-3 lg:col-span-2">
+        <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
+        <div>
           <HomeLinks
             ws={ws}
             guest={!canInstall}
