@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ChevronDown, Star } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { AlertTriangle, Check, ChevronDown, FileText, LayoutList, Star } from 'lucide-react';
 import { DatabaseGlyph } from '@/components/database-glyph';
 import { useFavorites } from '@/components/sidebar';
 import { api } from '@/lib/api';
@@ -16,6 +17,10 @@ import { useDateFormat } from '@/lib/preferences';
 import { actionKindLabel } from '@/lib/run-labels';
 import type { DatabaseSummary, Space } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ambiguousNames, dueRows, overdueWords, recentHref, RECENT_SHOWN, type HomeDue, type RecentOpened } from '@/lib/home-due';
+import { recordHref, recordSegment } from '@/lib/records';
+import { browserTimeZone } from '@/lib/my-work-email';
 
 /**
  * Ticket #1551: the workspace Home, direction A "Your day" with the favourites row (design: the final Home screen, ticket #1547).
@@ -223,6 +228,177 @@ export function WhoIsOut({ ws }: { ws: string }) {
           ))}
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * "Due": my open assigned records that are overdue or due today, across every database (ticket #1550's `my-work/home`). Counts are the
+ * server's exact ones. A tick PATCHes the exact body the API handed out and offers Undo with the other one; the server keeps no undo
+ * state. A row that cannot be ticked here still shows a checkbox, disabled, with the reason (no button is hidden). Not drawn while it
+ * loads or when the read fails: a card saying "nothing due" about a list that did not load would be a lie.
+ */
+export function DueToday({ ws }: { ws: string }) {
+  const qc = useQueryClient();
+  const fmt = useDateFormat();
+  const tz = browserTimeZone() ?? undefined;
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const due = useQuery({
+    queryKey: ['home-due', ws, tz],
+    queryFn: async () => {
+      const { data, error } = await api.GET('/api/v1/workspaces/{ws}/my-work/home' as never, {
+        params: { path: { ws }, query: { tz, limit: 20 } },
+      } as never);
+      if (error) throw error;
+      return data as unknown as HomeDue;
+    },
+    retry: false,
+  });
+  const patch = useMutation({
+    mutationFn: async (v: { db: string; id: string; body: { values: Record<string, string | null> } }) => {
+      const { error } = await api.PATCH('/api/v1/workspaces/{ws}/databases/{db}/records/{rec}', {
+        params: { path: { ws, db: v.db, rec: v.id } },
+        body: v.body,
+      } as never);
+      if (error) throw error;
+    },
+  });
+  if (!due.data) return null;
+  const { rows, more, later, dueNow } = dueRows(due.data, ticked);
+  const flag = (id: string, on: boolean) =>
+    setTicked((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const tick = (item: (typeof rows)[number]) => {
+    if (!item.tick || !item.undo) return;
+    flag(item.id, true);
+    patch.mutate(
+      { db: item.database.id, id: item.id, body: item.tick },
+      {
+        onSuccess: () => {
+          void qc.invalidateQueries({ queryKey: ['home-due', ws] });
+          toast.success(`Done: ${item.title || 'Untitled'}`, {
+            action: {
+              label: 'Undo',
+              onClick: () =>
+                patch.mutate(
+                  { db: item.database.id, id: item.id, body: item.undo! },
+                  {
+                    onSuccess: () => {
+                      flag(item.id, false);
+                      void qc.invalidateQueries({ queryKey: ['home-due', ws] });
+                    },
+                    onError: () => toast.error('Could not undo'),
+                  },
+                ),
+            },
+          });
+        },
+        onError: () => {
+          flag(item.id, false);
+          toast.error('Could not mark it done');
+        },
+      },
+    );
+  };
+  return (
+    <section className={BLOCK_CARD} data-testid="home-due">
+      <div className="mb-1 flex items-center justify-between">
+        <h2 className={BLOCK_TITLE}>Due{dueNow > 0 ? ` · ${dueNow}` : ''}</h2>
+        <Link href={`/w/${ws}/me`} className={LINK}>
+          My work
+        </Link>
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState variant="list" title={`All clear for today.${later > 0 ? ` ${later} due later this week.` : ''}`} />
+      ) : (
+        <div className="divide-y divide-border-default">
+          {rows.map((i) => (
+            <div key={i.id} className="flex items-center gap-2 py-1.5">
+              <button
+                type="button"
+                aria-label={`Mark ${i.title || 'Untitled'} done`}
+                title={i.can_tick ? 'Mark done' : 'Cannot be marked done from here: open it to change its state'}
+                disabled={!i.can_tick || !i.tick || patch.isPending}
+                onClick={() => tick(i)}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border-strong text-transparent hover:text-muted disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden />
+              </button>
+              <Link href={recordHref(ws, i.database.id, i)} className="min-w-0 flex-1">
+                <span className="block truncate text-body text-ink">{i.title || 'Untitled'}</span>
+                <span className="block truncate text-label text-muted">
+                  {i.database.name} · {i.bucket === 'overdue' ? overdueWords(i.days_from_today) : 'due today'}
+                  {i.bucket === 'overdue' ? ` · ${fmt.date(i.due.day)}` : ''}
+                </span>
+              </Link>
+            </div>
+          ))}
+        </div>
+      )}
+      {(more > 0 || (rows.length > 0 && later > 0)) && (
+        <p className="m-0 mt-1 text-label text-muted">
+          {more > 0 ? `${more} more overdue or due today` : ''}
+          {more > 0 && later > 0 ? ' · ' : ''}
+          {later > 0 ? `${later} due later this week` : ''}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * "Recently used": the places this person opened last (ticket #1550's `recent/opened`), newest first. It is theirs alone: private from
+ * everyone, admins too. A place they lost access to is simply absent. Nothing is drawn while it loads, fails, or is empty (a new person
+ * has opened nothing yet, and the favourites row already carries that welcome).
+ */
+export function RecentlyUsed({ ws }: { ws: string }) {
+  const recent = useQuery({
+    queryKey: ['home-recent', ws],
+    queryFn: async () => {
+      const { data, error } = await api.GET('/api/v1/workspaces/{ws}/recent/opened' as never, {
+        params: { path: { ws }, query: { limit: RECENT_SHOWN } },
+      } as never);
+      if (error) throw error;
+      return (data as unknown as { items: RecentOpened[] }).items;
+    },
+    retry: false,
+  });
+  const items = (recent.data ?? []).slice(0, RECENT_SHOWN);
+  if (items.length === 0) return null;
+  const dup = ambiguousNames(items);
+  return (
+    <section className={BLOCK_CARD} data-testid="home-recent">
+      <h2 className={cn(BLOCK_TITLE, 'mb-1')}>Recently used</h2>
+      <div className="divide-y divide-border-default">
+        {items.map((r) => {
+          const where = [r.database && r.kind !== 'database' ? r.database.name : null, r.space?.name].filter(Boolean).join(' · ');
+          return (
+            <Link
+              key={`${r.kind}:${r.id}`}
+              href={recentHref(ws, r, r.kind === 'record' ? recordSegment({ id: r.id, title: r.name, number: r.number }) : undefined)}
+              className="flex items-center gap-2 py-1.5"
+            >
+              {r.kind === 'document' ? (
+                <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+              ) : r.kind === 'view' ? (
+                <LayoutList className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+              ) : (
+                <DatabaseGlyph icon={r.icon} color={r.color} id={r.database?.id ?? r.id} />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body text-ink">{r.name || 'Untitled'}</span>
+                {(dup.has(r.name) || r.kind === 'record' || r.kind === 'view') && where && (
+                  <span className="block truncate text-label text-muted">{where}</span>
+                )}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
     </section>
   );
 }

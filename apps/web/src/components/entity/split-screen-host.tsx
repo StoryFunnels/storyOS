@@ -40,6 +40,7 @@ import {
   withOpenTargets,
 } from './split-screen';
 import type { SplitTarget } from './split-screen';
+import { useReportOpened } from '@/lib/use-report-opened';
 
 /**
  * Split-screen host (#146; stacking #166/#167/#168; fixes #182/#183/#184; list
@@ -516,6 +517,7 @@ export function RecordSurface({ ws, db, rec }: { ws: string; db: string; rec: st
   // only spine in the layout that couldn't tell you what it was, precisely when you
   // need it, since docking is how you park a record to look at something else.
   const primary = useRecordQuery(ws, db, rec);
+  useReportOpened(ws, 'record', primary.data?.id);
   const controls = useRegisterPrimaryLabel(primary.data?.title || 'Untitled', primary.data?.number, 'record');
   return (
     <RecordDetail

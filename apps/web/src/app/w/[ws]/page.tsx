@@ -22,7 +22,7 @@ import { takePendingShare } from '@/lib/pending-share';
 import { useSession } from '@/lib/auth-client';
 import { greeting, homeSubLine } from '@/lib/greeting';
 import { ShareWorkspaceCard } from '@/components/onboarding/share-workspace-card';
-import { AllPlaces, BLOCK_CARD, BLOCK_TITLE, FavouritesRow, HomeLinks, NeedsYou, WhoIsOut } from '@/components/home/home-sections';
+import { AllPlaces, BLOCK_CARD, BLOCK_TITLE, DueToday, FavouritesRow, HomeLinks, NeedsYou, RecentlyUsed, WhoIsOut } from '@/components/home/home-sections';
 
 export default function WorkspaceHome() {
   const { ws } = useParams<{ ws: string }>();
@@ -174,25 +174,41 @@ export default function WorkspaceHome() {
       )}
 
       {/* Ticket #1551, the final Home design (ticket #1547): favourites row, then what needs you, then every place. On a phone that is
-          the order on screen; from lg up "Needs you" sits on the left and the rest follows. Due and Recently used join when their API
-          (ticket #1550) is on main. */}
-      <div className="flex flex-col gap-4" data-testid="home-blocks">
-        <FavouritesRow ws={ws} newWorkspace={showChecklist} />
-        <NeedsYou ws={ws} />
-        {canInstall && <WhoIsOut ws={ws} />}
-        <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
-        <HomeLinks
-          ws={ws}
-          guest={!canInstall}
-          onStartNew={
-            canInstall
-              ? () => {
-                  setGallerySlug(undefined);
-                  setGalleryOpen(true);
-                }
-              : undefined
-          }
-        />
+          the order on screen; from lg up it is two columns (see the grid below). */}
+      <div className="flex flex-col gap-4 lg:grid lg:grid-flow-dense lg:grid-cols-2 lg:items-start" data-testid="home-blocks">
+        {/* Phone order is the DOM order. From lg up the left column is Needs you then Due, the right is Who is out then Recently used
+            (`lg:order-*` swaps those two only), and favourites and All places span both. A wrapper with nothing in it is hidden, so it
+            leaves no gap. */}
+        <div className="empty:hidden lg:col-span-2">
+          <FavouritesRow ws={ws} newWorkspace={showChecklist} />
+        </div>
+        <div className="empty:hidden lg:col-start-1">
+          <NeedsYou ws={ws} />
+        </div>
+        <div className="empty:hidden lg:col-start-1">
+          <DueToday ws={ws} />
+        </div>
+        <div className="empty:hidden lg:order-1 lg:col-start-2">
+          <RecentlyUsed ws={ws} />
+        </div>
+        <div className="empty:hidden lg:col-start-2">{canInstall && <WhoIsOut ws={ws} />}</div>
+        <div className="empty:hidden lg:order-2 lg:col-span-2">
+          <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
+        </div>
+        <div className="lg:order-3 lg:col-span-2">
+          <HomeLinks
+            ws={ws}
+            guest={!canInstall}
+            onStartNew={
+              canInstall
+                ? () => {
+                    setGallerySlug(undefined);
+                    setGalleryOpen(true);
+                  }
+                : undefined
+            }
+          />
+        </div>
       </div>
       {canInstall && galleryOpen && (
         <TemplateGalleryDialog
