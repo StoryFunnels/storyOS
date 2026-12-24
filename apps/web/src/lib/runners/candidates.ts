@@ -75,3 +75,16 @@ export function fallbackColour(seed: string): string {
   for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return CARD_COLOURS[h % CARD_COLOURS.length]!;
 }
+
+/**
+ * What the candidate page says about a pack that is not installed. The API's own sentences are written for a caller ("Send
+ * confirm_pack_install: true to go ahead") and its warning repeats the pack's list; the page already has the checkbox that says it once,
+ * in the person's words. So the person never reads an API instruction, and never the same list twice. (Vera, PR #1847.)
+ */
+export function personLines(lines: readonly string[], opts: { packSection: boolean }): string[] {
+  return lines.filter((l) => {
+    if (/confirm_pack_install/.test(l)) return false;
+    if (opts.packSection && /^Hiring .+ installs the .+ pack first\./.test(l)) return false;
+    return true;
+  });
+}

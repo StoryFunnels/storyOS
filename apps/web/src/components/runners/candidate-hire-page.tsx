@@ -11,7 +11,7 @@ import { Dial } from '@/components/ui/dial';
 import { Input } from '@/components/ui/input';
 import { apiErrorMessage } from '@/lib/api';
 import { canHireAgents } from '@/lib/runners/access';
-import { addsSummary, chosenDatabaseIds } from '@/lib/runners/candidates';
+import { addsSummary, chosenDatabaseIds, personLines } from '@/lib/runners/candidates';
 import { useCandidates, useHireCandidate, usePrepareHire } from '@/lib/runners/candidates-queries';
 import { DIALS, dialWord } from '@/lib/runners/personality';
 import { useWorkspace } from '@/lib/queries';
@@ -73,13 +73,14 @@ export function CandidateHirePage({ ws, candidateKey }: { ws: string; candidateK
   const colour = candidateColour(c);
   const p = prep.data;
   const needsPack = c.status === 'needs_pack' && c.pack !== null;
-  const blocking = p?.blocking ?? [];
+  const blocking = personLines(p?.blocking ?? [], { packSection: needsPack });
+  const warnings = personLines(p?.warnings ?? [], { packSection: needsPack });
   const canHire = Boolean(p?.can_hire) && !hire.isPending;
   const adds = c.pack ? addsSummary(c.pack.adds) : null;
   async function doHire() {
     try {
       const r = await hire.mutateAsync(body);
-      for (const w of r.warnings) toast(w);
+      for (const w of personLines(r.warnings, { packSection: needsPack })) toast(w);
       toast.success(`${r.agent.name} is hired.`);
       router.push(`/w/${ws}/agents/${r.agent.id}`);
     } catch (e) {
@@ -87,7 +88,7 @@ export function CandidateHirePage({ ws, candidateKey }: { ws: string; candidateK
     }
   }
   return (
-    <div className="mx-auto flex max-w-[780px] flex-col gap-[18px] p-4 sm:px-7 sm:py-8" data-testid="candidate-hire-page" data-key={c.key}>
+    <div className="mx-auto flex max-w-[780px] flex-col gap-[18px] p-4 pb-28 sm:px-7 sm:py-8" data-testid="candidate-hire-page" data-key={c.key}>
       {back}
       <div className="flex items-start gap-3.5">
         <span className="rounded-[22%] p-0.5" style={{ background: `linear-gradient(150deg, color-mix(in srgb, var(--${colour}) 72%, #000), var(--${colour}))` }}>
@@ -171,7 +172,7 @@ export function CandidateHirePage({ ws, candidateKey }: { ws: string; candidateK
           <Lines items={blocking} />
         </div>
       )}
-      {(p?.warnings ?? []).length > 0 && <p className="m-0 text-label text-muted">{p?.warnings.join(' ')}</p>}
+      {warnings.length > 0 && <p className="m-0 text-label text-muted">{warnings.join(' ')}</p>}
       <div className="flex justify-end gap-2 border-t border-border-default pt-3">
         <Button type="button" variant="secondary" size="sm" onClick={() => router.push(`/w/${ws}/agents/hire`)}>
           Back

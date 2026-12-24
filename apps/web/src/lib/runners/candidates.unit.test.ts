@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentCandidate } from '@storyos/schemas';
-import { addsSummary, candidateTag, chosenDatabaseIds, fallbackColour, filterCandidates, pickOrder, readinessLine } from './candidates';
+import { addsSummary, candidateTag, chosenDatabaseIds, fallbackColour, filterCandidates, personLines, pickOrder, readinessLine } from './candidates';
 
 const adds = { databases: [], views: [], automations: [], agents: [], triggers: [] };
 function cand(over: Partial<AgentCandidate>): AgentCandidate {
