@@ -32,6 +32,7 @@ import { MyWorkDigestModule } from './my-work-digest/my-work-digest.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ImportModule } from './import/import.module';
 import { ImportsModule } from './imports/imports.module';
+import { AirtableImportModule } from './airtable-import/airtable-import.module';
 import { CopyRecordModule } from './copy-record/copy-record.module';
 import { AutomationsModule } from './automations/automations.module';
 import { ConnectionsModule } from './connections/connections.module';
@@ -112,6 +113,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     NotificationsModule,
     ImportModule,
     ImportsModule,
+    AirtableImportModule,
     CopyRecordModule,
     AutomationsModule,
     ConnectionsModule,

@@ -13,6 +13,7 @@ const REPLACEABLE: Record<string, { field: string; label: string; help: string }
     help: 'A restricted key (it starts with rk_) from the same Stripe account and mode as this connection. A key from another account is refused.',
   },
   apify: { field: 'api_key', label: 'New API key', help: 'The new key is checked with Apify before it is saved.' },
+  airtable: { field: 'api_key', label: 'New personal access token', help: 'The new token is checked with Airtable before it is saved. It needs the scopes schema.bases:read and data.records:read.' },
   openai: { field: 'api_key', label: 'New API key', help: 'The new key is checked with OpenAI before it is saved.' },
   resend: { field: 'api_key', label: 'New API key', help: 'The new key is checked with Resend before it is saved. The from address stays as it is.' },
   shopify: { field: 'access_token', label: 'New Admin API access token', help: 'The new token is checked with Shopify before it is saved. The store stays as it is.' },

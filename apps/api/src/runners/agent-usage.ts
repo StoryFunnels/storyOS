@@ -54,6 +54,24 @@ export function weeksOf(period: UsagePeriod): string[] {
   return out;
 }
 
+/** How many weeks the trend bars show (ticket #1522): the design's eight bars. */
+export const TREND_WEEKS = 8;
+
+/**
+ * ticket #1522 — the weeks the trend bars cover. Always TREND_WEEKS consecutive ISO weeks ending with the last week the period has
+ * reached (the current part-week for a period that is still running, the week its last day falls in for one that is over), so "This
+ * month" shows its eight weeks even where they start in the month before. The window ends where the period ends: a run from the
+ * next month is never in a bar. It starts BEFORE the period on purpose; `totals` and every other number stay the period's own.
+ */
+export function trendWindow(period: UsagePeriod, now: Date): { startsAt: Date; endsAt: Date; weeks: string[] } {
+  const lastWeek = weekStart(new Date(Math.min(now.getTime(), period.endsAt.getTime() - 1)));
+  const startsAt = new Date(lastWeek.getTime() - (TREND_WEEKS - 1) * WEEK_MS);
+  const endsAt = new Date(Math.min(period.endsAt.getTime(), lastWeek.getTime() + WEEK_MS));
+  const weeks: string[] = [];
+  for (let t = startsAt.getTime(); t <= lastWeek.getTime(); t += WEEK_MS) weeks.push(isoDay(new Date(t)));
+  return { startsAt, endsAt, weeks };
+}
+
 /** One bucket of the answer: the runs it counts and what they reported. Tokens and cost are null (never 0) when no run in the bucket reported them. */
 export interface UsageBucket {
   runs: number;
