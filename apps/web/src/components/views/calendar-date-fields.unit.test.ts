@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   calendarDateDisabledReason,
@@ -5,6 +7,8 @@ import {
   editableCalendarDateFields,
   isCalendarDateField,
   isShowingToday,
+  phoneRangeLabel,
+  phoneWeekDays,
 } from './calendar-date-fields';
 
 const f = (type: string) => ({ type });
@@ -56,5 +60,24 @@ describe('isShowingToday (#808)', () => {
   it('day: only that day', () => {
     expect(isShowingToday('day', new Date(2026, 9, 1), today, week)).toBe(true);
     expect(isShowingToday('day', new Date(2026, 9, 2), today, week)).toBe(false);
+  });
+});
+
+describe('the phone week (ticket #1553)', () => {
+  it('is three days starting with the anchor, across a month end too', () => {
+    expect(phoneWeekDays(new Date(2026, 11, 24)).map((d) => d.getDate())).toEqual([24, 25, 26]);
+    expect(phoneWeekDays(new Date(2026, 11, 30)).map((d) => `${d.getMonth()}-${d.getDate()}`)).toEqual(['11-30', '11-31', '0-1']);
+  });
+  it('the range is one short line: "Dec 24 – 26", or both months across a month end', () => {
+    const lab = (d: Date) => `${['Jan', 'Dec'][d.getMonth() === 0 ? 0 : 1]} ${d.getDate()}`;
+    expect(phoneRangeLabel(phoneWeekDays(new Date(2026, 11, 24)), lab)).toBe('Dec 24 – 26');
+    expect(phoneRangeLabel(phoneWeekDays(new Date(2026, 11, 30)), lab)).toBe('Dec 30 – Jan 1');
+    expect(phoneRangeLabel([new Date(2026, 11, 24)], lab)).toBe('Dec 24');
+  });
+  it('the grid keeps every item inside its day: min-w-0 columns, lanes capped, "+N" opens the day', () => {
+    const src = readFileSync(join(__dirname, 'calendar-time-grid.tsx'), 'utf8');
+    expect(src).toMatch(/min-w-0 flex-1 overflow-hidden border-l/);
+    expect(src).toMatch(/Math\.min\(pos\.cols, maxLanes\)/);
+    expect(src).toMatch(/data-testid="calendar-more"/);
   });
 });

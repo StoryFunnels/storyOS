@@ -157,6 +157,7 @@ const CARRIER: Record<string, string> = {
   'w/[ws]/skills/[id]': 'app/w/[ws]/skills/[id]/page.tsx',
   'w/[ws]/agents/[agent]': 'components/runners/agent-page.tsx',
   'w/[ws]/agents/[agent]/contract': 'components/runners/contract-page.tsx', // ticket #1519
+  'w/[ws]/agents/hire/[key]': 'components/runners/candidate-hire-page.tsx', // ticket #1519, Pick: a candidate that is not on the list
   'w/[ws]/agents/[agent]/contract/versions': 'components/runners/contract-versions.tsx',
   'w/[ws]/agents/[agent]/contract/versions/[n]': 'components/runners/contract-versions.tsx',
   'w/[ws]/reviews/[owner]/[repo]/[number]': 'app/w/[ws]/reviews/[owner]/[repo]/[number]/page.tsx',

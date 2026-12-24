@@ -20,7 +20,8 @@ import type { MouseEvent } from 'react';
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -367,7 +368,12 @@ export function BoardView({
   const [dragging, setDragging] = useState<RecordRow | null>(null);
   // A click that lands right after a drag is the drag's pointer-up, not intent to open.
   const lastDragEnd = useRef(0);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  // Ticket #1554: a mouse drags after 6px; a finger after a short press (250ms, steady within 8px), so a normal vertical scroll or a
+  // sideways swipe never picks a card up. A pointer sensor loses a touch to the browser's own scrolling.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
 
   // #199 — the shared split/navigate decision. Named `openInSplitOrNavigate` so the
   // board's own drag guard below stays the only board-specific rule in the path.
@@ -593,7 +599,7 @@ export function BoardView({
   // hook so the early return cannot change hook order.
   if (records.isError) return <ViewQueryError error={records.error} onRetry={() => void records.refetch()} />;
   return (
-    <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+    <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
       <div className="flex h-full flex-col">
       {/* Artifact's own flagged defect: "some groupings cannot be dragged, and
           nothing says so" — #499's read-only grouping (text/lookup) disabled the
@@ -609,7 +615,7 @@ export function BoardView({
           </span>
         </div>
       )}
-      <div className="flex flex-1 gap-[11px] overflow-x-auto px-4 py-3.5">
+      <div className={cn('flex flex-1 gap-[11px] overflow-x-auto px-4 py-3.5', 'max-md:snap-x max-md:scroll-px-4', !dragging && 'max-md:snap-mandatory')} data-testid="board-scroller">
         {shownColumns.map((column) => (
           /*
            * #424 — per COLUMN, not per board. A board groups by a user-chosen
@@ -764,7 +770,7 @@ function BoardColumn({
         // the cards. The drop target is still this element, so while a card is over it the column gets the ring.
         // h-full: the bare column is the drop target, so it spans the board's height — a card can be dropped anywhere in
         // its lane, not only on the strip its cards happen to cover.
-        'flex h-full w-[85vw] shrink-0 flex-col gap-[7px] md:w-[258px]',
+        'flex h-full w-[85vw] shrink-0 flex-col gap-[7px] max-md:snap-start md:w-[258px]',
         isOver && 'rounded-[var(--radius-card)] outline outline-2 outline-offset-4 outline-[var(--primary-text)]',
       )}
     >

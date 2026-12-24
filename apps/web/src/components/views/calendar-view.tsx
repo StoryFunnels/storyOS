@@ -14,7 +14,8 @@ import {
 import type { DragEndEvent } from '@dnd-kit/core';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { CellDisplay, fieldValue, isSystemDate, optionColor } from '../table-view/cells';
-import { calendarNoEditableDateMessage, isShowingToday } from './calendar-date-fields';
+import { useMediaQuery } from '@/lib/use-media-query';
+import { calendarNoEditableDateMessage, isShowingToday, phoneRangeLabel, phoneWeekDays } from './calendar-date-fields';
 import { useDatabase, useMembers, useRecordCount, useRecordMutations, useRecordsInfinite } from '../table-view/use-table-data';
 import type { Field, RecordRow } from '../table-view/use-table-data';
 import { addDays, fmtDate, monthMatrix, weekDays } from '@/lib/dates';
@@ -94,7 +95,12 @@ export function CalendarView({
 
   const grid = useMemo(() => monthMatrix(view.year, view.month), [view.year, view.month]);
   const week = useMemo(() => weekDays(anchorDate), [anchorDate]);
-  const days = mode === 'day' ? [anchorDate] : mode === 'week' ? week : grid;
+  // Ticket #1553: a phone's week is three days from the anchor; "+N" on a crowded day opens just that day (this screen only, the saved mode is untouched).
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const [soloDay, setSoloDay] = useState<Date | null>(null);
+  const phoneWeek = isPhone && mode === 'week';
+  const shownWeek = useMemo(() => (phoneWeek ? (soloDay ? [soloDay] : phoneWeekDays(anchorDate)) : week), [phoneWeek, soloDay, anchorDate, week]);
+  const days = mode === 'day' ? [anchorDate] : mode === 'week' ? shownWeek : grid;
 
   const windowFilter = useMemo(() => {
     if (!dateField) return undefined;
@@ -108,7 +114,7 @@ export function CalendarView({
         { field: dateField.apiName, op: 'before', value: fmtDate(dayAfter) },
       ];
     } else {
-      range = dayRangeFilter(mode === 'day' ? [anchorDate] : week, dateField.apiName).and;
+      range = dayRangeFilter(mode === 'day' ? [anchorDate] : shownWeek, dateField.apiName).and;
     }
     // Skip disabled clauses (MN-253 UI) here too — this builds its own query filter
     // rather than going through queryBodyFromConfig, so it has to prune the same way.
@@ -118,7 +124,7 @@ export function CalendarView({
     const active = andFilterNodes(activeFilterNode(config.filters), personalFilter);
     const existing: unknown[] = active ? [active] : [];
     return { and: [...existing, ...range] };
-  }, [dateField, grid, week, anchorDate, mode, config.filters, personalFilter]);
+  }, [dateField, grid, shownWeek, anchorDate, mode, config.filters, personalFilter]);
 
   // MN-252: apply the same persisted sort spec here too (e.g. chips within a day
   // ordered by priority) — this view builds its own filter, so it borrows just the
@@ -280,24 +286,28 @@ export function CalendarView({
   // the existing "always land on the 1st" behaviour (AC6), unaffected by
   // anchorDate's day-of-month component the rest of the time.
   const shiftAnchor = (delta: number) => {
+    // On a phone, with one day opened from a "+N", a step is one day of that day (the 3-day window stays where it was).
+    if (phoneWeek && soloDay) return setSoloDay((d) => addDays(d!, delta));
     setAnchorDate((d) => {
       if (mode === 'month') return new Date(d.getFullYear(), d.getMonth() + delta, 1);
-      if (mode === 'week') return addDays(d, delta * 7);
+      if (mode === 'week') return addDays(d, delta * (phoneWeek ? (soloDay ? 1 : 3) : 7));
       return addDays(d, delta);
     });
   };
-  const showingToday = isShowingToday(mode, anchorDate, today, week);
+  const showingToday = isShowingToday(mode, anchorDate, today, shownWeek);
   const headerLabel =
     mode === 'month'
       ? formatDayLabel(new Date(view.year, view.month, 1), 'monthYearLong')
       : mode === 'week'
-        ? `${formatDayLabel(week[0]!, 'monthDay')} – ${formatDayLabel(week[6]!, 'monthDayYear')}`
+        ? phoneWeek
+          ? phoneRangeLabel(shownWeek, (d) => formatDayLabel(d, 'monthDay'))
+          : `${formatDayLabel(week[0]!, 'monthDay')} – ${formatDayLabel(week[6]!, 'monthDayYear')}`
         : formatDayLabel(anchorDate, 'full');
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-border-default px-4 py-2">
-        <span className="text-sm font-semibold text-ink">{headerLabel}</span>
+        <span className="whitespace-nowrap text-sm font-semibold text-ink">{headerLabel}</span>
         {/* #1275 item 8 — the calendar's navigation is drawn at the toolbar's 26px, from the toolbar's own chip class
             (toolbar-chip.ts), so the two rows share a height and a border. Prev / next are the square form of it. */}
         <button className={cn(chipClass(), CAL_NAV_ICON)} onClick={() => shiftAnchor(-1)} aria-label="Previous">
@@ -311,12 +321,20 @@ export function CalendarView({
             exactly that state, and says why. */}
         <button
           className={cn(chipClass(), 'disabled:cursor-default disabled:opacity-40 disabled:hover:border-border-default disabled:hover:text-ink-secondary')}
-          onClick={() => setAnchorDate(today)}
+          onClick={() => {
+            setSoloDay(null);
+            setAnchorDate(today);
+          }}
           disabled={showingToday}
           title={showingToday ? 'Already showing today' : undefined}
         >
           Today
         </button>
+        {soloDay && (
+          <button className={chipClass()} onClick={() => setSoloDay(null)}>
+            3 days
+          </button>
+        )}
         {/* #470 AC2 — persists with the VIEW (onPatch → config.calendar_mode),
             not per session, so reopening this view later shows the same mode. */}
         <Segmented
@@ -471,6 +489,9 @@ export function CalendarView({
           onOpen={(id) => router.push(`/w/${ws}/d/${db}/r/${id}`)}
           onCreate={handleCreate}
           onReschedule={(rec, values) => updateRecord.mutate({ rec, values })}
+          maxLanes={phoneWeek && !soloDay ? 2 : undefined}
+          onMoreDay={phoneWeek && !soloDay ? (d) => setSoloDay(d) : undefined}
+          onSwipe={phoneWeek ? (delta) => shiftAnchor(delta) : undefined}
         />
       )}
     </div>

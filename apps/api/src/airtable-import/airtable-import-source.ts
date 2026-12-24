@@ -4,8 +4,10 @@ import { ImportSourceRegistry } from '../imports/import-source';
 import { airtableImportOptionsSchema, DEFAULT_MAX_API_CALLS } from './airtable-options';
 import type { AirtableImportOptions } from './airtable-options';
 import { AirtableImportService } from './airtable-import.service';
+import { SpacesService } from '../workspaces/spaces.service';
 import { sourceSide } from './airtable-plan';
 import type { BasePlan } from './airtable-plan';
+import type { RunState } from './airtable-run-store';
 
 /**
  * Ticket #548 - Airtable as an `ImportSource` on the shared shell (ticket #1503): the generic routes and the ONE MCP tool (`import_from_tool`)
@@ -25,6 +27,7 @@ export class AirtableImportSource implements ImportSource, OnModuleInit {
 
   constructor(
     private readonly airtable: AirtableImportService,
+    private readonly spaces: SpacesService,
     private readonly registry: ImportSourceRegistry,
   ) {}
 
@@ -155,6 +158,21 @@ export class AirtableImportSource implements ImportSource, OnModuleInit {
     };
   }
 
+  /**
+   * Ticket #1533 — the spaces this run's bases became, so the screen can link to each. One `{ id, name }` per base that has made its space
+   * so far (a partial run lists what exists), in the order the run took the bases.
+   *
+   * WHO MAY SEE A SPACE is the sidebar's own door, `SpacesService.list` (`visibleSpaceIds` plus another member's personal space, never
+   * `assertSpace`): a space the caller's sidebar would not show is not named here. A space deleted since the import is not in that list
+   * either, so it is left out, not an error. The name is the space's own, as it reads in the sidebar the link lands on.
+   */
+  private async spacesOf(ctx: ImportContext, run: RunState): Promise<Array<{ id: string; name: string }>> {
+    const ids = await this.airtable.spaceIdsOf(ctx.workspaceId, run);
+    if (ids.length === 0) return [];
+    const open = new Map((await this.spaces.list(ctx.membership)).map((s) => [s.id, s.name] as const));
+    return ids.filter((id) => open.has(id)).map((id) => ({ id, name: open.get(id)! }));
+  }
+
   async report(ctx: ImportContext, runId: string): Promise<ImportReport> {
     const run = await this.airtable.runOf(ctx.workspaceId, runId);
     if (!run) return { state: 'unknown', counts: {}, did_not_come_across: [], problems: ['StoryOS has no Airtable import with that id.'] };
@@ -175,6 +193,7 @@ export class AirtableImportSource implements ImportSource, OnModuleInit {
         attachments: { stored: r.attachments.stored, already_there: r.attachments.skipped_existing, failed: r.attachments.failed },
         people: { seen: r.people.seen, matched_to_members: r.people.matched, not_members: r.people.unmatched.length },
         api_calls: { used: run.api_calls, rate_limited_waits: run.rate_limited },
+        spaces: await this.spacesOf(ctx, run),
       },
     };
   }
