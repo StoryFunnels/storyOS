@@ -346,7 +346,7 @@ page, whose address ends `/contract`, shows who signed the version in force and 
 - **Already in force**: changes that give the agent less. They took effect when they were saved; signing only writes them
   into the next version.
 
-Each row shows the signed value crossed out and the value now, and who changed it and when. **Read version N in full**
+Each row shows the signed value crossed out and the value now. **Read version N in full**
 opens the five things as the agent works to them now. The bar at the bottom has **Change these settings**, which opens
 the agent's page (there is no way to discard a draft: to go back, change the settings back), and **Sign version N**.
 
