@@ -51,7 +51,7 @@ import { atLeast } from '@/lib/access';
 import { gutterShowsPosition } from './number-column';
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '@/lib/use-media-query';
-import { clampWidth, columnWidthPhoneKey, gutterWidth, isStickyColumn, numberSlot, phoneIdWidth, phoneNameWidth, readPhoneWidths, stickyLeftFor } from './phone-table';
+import { clampWidth, columnWidthPhoneKey, gutterWidth, idFreezesOnPhone, isStickyColumn, numberSlot, phoneIdWidth, phoneNameWidth, readPhoneWidths, stickyLeftFor } from './phone-table';
 import { DragPreview, useDragPresentation } from '@/components/ui/drag-presentation';
 import { ViewQueryError } from '../views/query-error';
 import { useSortableSensors } from '@/components/ui/drag-presentation';
@@ -465,6 +465,8 @@ export function TableView({
   const idShown = !gutterShowsPosition(fields);
   const gutterW = gutterWidth({ isPhone, total: totalRows, idShown });
   const slotW = numberSlot(totalRows, idShown);
+  // Phone: the ID stays frozen only while Name keeps about 140px after it; otherwise it scrolls with the rest (the saved pinning is untouched).
+  const idFrozen = !isPhone || idFreezesOnPhone({ viewportWidth: viewportW, gutterW, idW: phoneIdWidth(totalRows) });
   const defaultWidthOf = (field: Field) =>
     field.type === 'id' ? ID_COLUMN_WIDTH : field.type === 'title' ? TITLE_WIDTH : DEFAULT_WIDTH;
   const widthOf = useCallback(
@@ -474,13 +476,13 @@ export function TableView({
         const set = phoneWidths[field.id];
         if (set !== undefined) return set;
         if (field.type === 'id') return phoneIdWidth(totalRows);
-        if (field.type === 'title' && pinned) return phoneNameWidth({ viewportWidth: viewportW, gutterW, idW: phoneIdWidth(totalRows) });
+        if (field.type === 'title' && pinned) return phoneNameWidth({ viewportWidth: viewportW, gutterW, idW: idFrozen ? phoneIdWidth(totalRows) : 0 });
         return defaultWidthOf(field);
       }
       return widths[field.id] ?? columnWidths?.[field.id] ?? defaultWidthOf(field);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [widths, columnWidths, phoneWidths, isPhone, pinned, viewportW, gutterW, totalRows],
+    [widths, columnWidths, phoneWidths, isPhone, pinned, viewportW, gutterW, totalRows, idFrozen],
   );
   /** One resize path for every header: a phone keeps its width to itself, everything else saves to the view. */
   const resizeColumn = (fieldId: string, w: number) => {
@@ -532,9 +534,15 @@ export function TableView({
     return n;
   }, [fields]);
   // Cumulative left offset (after the 56px gutter) for each frozen column.
+  const isSticky = useCallback(
+    (colIndex: number) => isStickyColumn({ pinned, colIndex, frozenCount }) && !(fields[colIndex]?.type === 'id' && !idFrozen),
+    [pinned, frozenCount, fields, idFrozen],
+  );
+  // Only columns that stick take room before this one: an unfrozen ID scrolls away under the sticky Name.
   const frozenLeft = useCallback(
-    (colIndex: number) => stickyLeftFor({ gutterW, offset: fields.slice(0, colIndex).reduce((sum, f) => sum + widthOf(f), 0) }),
-    [fields, widthOf, gutterW],
+    (colIndex: number) =>
+      stickyLeftFor({ gutterW, offset: fields.slice(0, colIndex).reduce((sum, f, i) => sum + (isSticky(i) ? widthOf(f) : 0), 0) }),
+    [fields, widthOf, gutterW, isSticky],
   );
 
   // #251 Column virtualization — only render non-frozen columns visible in the
@@ -1018,7 +1026,7 @@ export function TableView({
         data-col={colIndex}
         style={{
           width: widthOf(field),
-          ...(isStickyColumn({ pinned, colIndex, frozenCount })
+          ...(isSticky(colIndex)
             ? { left: frozenLeft(colIndex) }
             : {}),
         }}
@@ -1028,7 +1036,7 @@ export function TableView({
           // so a long name ends in an ellipsis instead of being cut mid-letter.
           field.type === 'title' && '[@media(hover:none)]:pr-9',
           isCursor && 'z-20 ring-2 ring-inset ring-[var(--focus-ring-color)]',
-          isStickyColumn({ pinned, colIndex, frozenCount })
+          isSticky(colIndex)
             ? cn(
                 'sticky z-10',
                 colIndex === frozenCount - 1 &&
@@ -1292,7 +1300,7 @@ export function TableView({
                 fields={fields}
                 width={widthOf(field)}
                 readOnly={!schemaEditable}
-                sticky={isStickyColumn({ pinned, colIndex: i, frozenCount })}
+                sticky={isSticky(i)}
                 stickyLeft={frozenLeft(i)}
                 stickyZ={30 + (frozenCount - i)}
                 isFirst={i === 0}

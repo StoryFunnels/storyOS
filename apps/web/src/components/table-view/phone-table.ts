@@ -38,7 +38,15 @@ export function phoneIdWidth(total: number): number {
   return Math.max(PHONE_ID_MIN, 12 + 10 * String(Math.max(0, Math.floor(total))).length);
 }
 
-/** Name takes what the frozen budget leaves. */
+/** Below this, freezing the ID next to Name leaves Name too short to read (Otto's ruling, 24 Dec: about 140px). */
+export const PHONE_NAME_FLOOR = 140;
+
+/** Does the ID stay frozen on a phone? Only while Name still gets at least PHONE_NAME_FLOOR after it. The saved pinning never changes: ID just scrolls with the rest. */
+export function idFreezesOnPhone(o: { viewportWidth: number; gutterW: number; idW: number }): boolean {
+  return Math.floor(o.viewportWidth * PHONE_PINNED_SHARE) - o.gutterW - o.idW >= PHONE_NAME_FLOOR;
+}
+
+/** Name takes what the frozen budget leaves (idW is 0 when the ID is not frozen). */
 export function phoneNameWidth(o: { viewportWidth: number; gutterW: number; idW: number }): number {
   return Math.max(PHONE_NAME_MIN, Math.floor(o.viewportWidth * PHONE_PINNED_SHARE) - o.gutterW - o.idW);
 }
