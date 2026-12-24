@@ -13,6 +13,8 @@ const AFTER_CONNECT: Record<string, string> = {
   'custom-api': 'Choose this connection in an HTTP request button or automation action.',
   apify: 'Open the destination database, choose Sources, then add an Apify source.',
   monday: 'Open Import from another tool, choose monday.com, then pick the workspaces or boards to bring across. Preview first: nothing is written until you start the import.',
+  asana: 'Importing from Asana: ask a connected AI to preview an import from Asana, or use the import API. The screen for it is not built yet.',
+  notion: 'Importing from Notion: ask a connected AI to preview an import from Notion, or use the import API. The screen for it is not built yet. In Notion, share each database or page you want with the integration (its Connections menu) or the import cannot see it.',
   openai: 'Tyron uses this key for its answers once it is connected.',
 };
 

@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'airtable' | 'clickup' | 'monday' | 'openai'
+  | 'apify' | 'airtable' | 'clickup' | 'monday' | 'notion' | 'asana' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -267,6 +267,20 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'A personal API token, to import boards, items and updates',
     backing: { kind: 'connections', providers: ['monday'], connect: [{ providerId: 'monday', label: 'Connect monday.com' }] },
     disconnectEffect: 'The monday.com import stops being able to read your boards. Everything already imported stays.',
+  },
+  {
+    id: 'notion',
+    label: 'Notion',
+    blurb: 'An internal integration token, to import databases and pages',
+    backing: { kind: 'connections', providers: ['notion'], connect: [{ providerId: 'notion', label: 'Connect Notion' }] },
+    disconnectEffect: 'The Notion import stops being able to read your databases and pages. Everything already imported stays.',
+  },
+  {
+    id: 'asana',
+    label: 'Asana',
+    blurb: 'A personal access token, to import workspaces, teams and projects',
+    backing: { kind: 'connections', providers: ['asana'], connect: [{ providerId: 'asana', label: 'Connect Asana' }] },
+    disconnectEffect: 'The Asana import stops being able to read your projects. Everything already imported stays.',
   },
   {
     id: 'openai',

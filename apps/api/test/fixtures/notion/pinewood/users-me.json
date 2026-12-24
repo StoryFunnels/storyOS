@@ -1,0 +1,13 @@
+{
+  "object": "user",
+  "id": "u-bot",
+  "type": "bot",
+  "name": "StoryOS import",
+  "bot": {
+    "owner": {
+      "type": "workspace",
+      "workspace": true
+    },
+    "workspace_name": "Pinewood"
+  }
+}
