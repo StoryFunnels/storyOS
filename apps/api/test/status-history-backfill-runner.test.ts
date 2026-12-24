@@ -13,6 +13,7 @@ import { connectTestDb } from './helpers/db';
 import { authed, signUpUser } from './helpers/users';
 import { activityEvents, recordStatusChanges, recordVersions, billingSubscriptions } from '../src/db/schema';
 import { StatusHistoryBackfillService } from '../src/status-history/backfill-runner';
+import { backfillStatusHistory } from '../src/status-history/backfill';
 import { ActivityRetentionService, PURGE_NOT_BEFORE } from '../src/activity/activity-retention.service';
 import { VersionHistoryRetentionService } from '../src/activity/version-history-retention.service';
 
@@ -29,6 +30,7 @@ let owner: { token: string; id: string };
 let ws: string;
 let dbId: string;
 let statusApi: string;
+let statusId: string;
 let opt: Record<string, string>;
 let ids: string[] = [];
 let keySeq = 0;
@@ -57,6 +59,8 @@ const rowsOf = async () => {
 };
 const wipe = () => raw.delete(recordStatusChanges).where(inArray(recordStatusChanges.recordId, ids));
 const SMALL = { batchSize: 2, pauseMs: 0 };
+/** For the tests that walk the whole shared table more than once: the seam still falls inside a batch boundary, with far fewer round trips. */
+const MEDIUM = { batchSize: 25, pauseMs: 0 };
 
 beforeAll(async () => {
   app = await createTestApp();
@@ -68,6 +72,7 @@ beforeAll(async () => {
   dbId = (await as('POST', `/workspaces/${ws}/databases`, { space_id: space, name: 'Pinewood Runner Tasks' })).json().id;
   const f = (await as('POST', `/workspaces/${ws}/databases/${dbId}/fields`, { display_name: 'Stage', type: 'workflow', config: {} })).json();
   statusApi = f.apiName;
+  statusId = f.id;
   opt = Object.fromEntries((f.options as Array<{ id: string; label: string }>).map((o) => [o.label, o.id]));
   // Old activity the status table does not have yet: five records, each moved a few times.
   for (const name of ['Roof truss', 'Window frames', 'Door set', 'Floor boards', 'Gutters']) {
@@ -115,7 +120,7 @@ describe('it runs by itself and remembers', () => {
     // The saved cursor moves forward batch by batch (it is what a restart continues from).
     expect(new Set(seen.map((x) => JSON.stringify(x.cursor))).size).toBe(seen.length);
     const value = (await stateOf(key))!;
-    expect(Object.keys(value).sort()).toEqual(['counts', 'cursor', 'failedAttempts', 'finishedAt', 'lastFailureAt', 'lastFailureCode', 'startedAt']);
+    expect(Object.keys(value).sort()).toEqual(['counts', 'cursor', 'dropped', 'failedAttempts', 'finishedAt', 'lastFailureAt', 'lastFailureCode', 'startedAt']);
     expect(JSON.stringify(value)).not.toMatch(/Roof truss|Window frames|Pinewood/);
   });
 });
@@ -196,6 +201,96 @@ describe('stopped halfway and started again: the same result as one clean run', 
     }
     expect(await s.status()).toMatchObject({ state: 'in_progress', purgesHeld: true, failedAttempts: 1, lastFailureCode: '57014' });
     expect(await s.holdReason()).toMatch(/has not finished.*1 failed attempts, last error code 57014/);
+  });
+});
+
+describe('ticket #1537: the two dropped-event counters survive a stop and a restart without counting twice', () => {
+  const ORPHAN = '00000000-1537-4000-8000-0000000000a1';
+  const dropped = async (key: string) => (await stateOf(key))!.dropped as { deletedRecordEvents: number; movedRecordEvents: number; phases: Record<string, Record<string, number>> } | null;
+  let movedTitle = '';
+  let movedId = '';
+  const cleanOrphan = () => raw.execute(sql`delete from activity_events where record_id = ${ORPHAN}`);
+
+  beforeAll(async () => {
+    // A record that lives in another database than the status field its event names, and an event of a record that is not there at all.
+    const space = (await as('GET', `/workspaces/${ws}/spaces`)).json()[0].id;
+    const elsewhere = (await as('POST', `/workspaces/${ws}/databases`, { space_id: space, name: 'Pinewood Runner Elsewhere' })).json().id as string;
+    movedTitle = 'Gate posts runner counters';
+    movedId = await mkRecord(movedTitle, 'To do');
+    await setStatus(movedId, 'Done');
+    await raw.execute(sql`update records set database_id = ${elsewhere}, number = 9501 where id = ${movedId}`);
+    await raw.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.insert(activityEvents).values({ workspaceId: ws, recordId: ORPHAN, actorId: owner.id, type: 'record.updated', payload: { diff: { [statusId]: { from: null, to: opt['Done'] } } } });
+    });
+  }, 60_000);
+  afterAll(async () => {
+    await cleanOrphan();
+  });
+
+  it('a clean run, and a run stopped and continued (before or after the position is saved), report the same numbers, equal to one plain walk', { timeout: 180_000 }, async () => {
+    const plain = await backfillStatusHistory(raw, { pauseMs: 0 });
+    expect(plain.deletedRecordEvents).toBeGreaterThanOrEqual(1);
+    expect(plain.movedRecordEvents).toBeGreaterThanOrEqual(1);
+
+    // Find the first batch after which the saved tally already holds BOTH fixture counts: stopping there puts the seam inside the counting.
+    const probeKey = freshKey();
+    let seamBatch = 0;
+    await server(probeKey).runOnce({
+      ...MEDIUM,
+      afterSave: async (n: number) => {
+        const d = await dropped(probeKey);
+        if (!seamBatch && d && d.deletedRecordEvents >= 1 && d.movedRecordEvents >= 1) seamBatch = n;
+      },
+    });
+    expect(seamBatch, 'premise: the fixture is reached by a batch of its own').toBeGreaterThan(1);
+    const clean = (await dropped(probeKey))!;
+    expect(clean.deletedRecordEvents).toBe(plain.deletedRecordEvents);
+    expect(clean.movedRecordEvents).toBe(plain.movedRecordEvents);
+    expect(clean.phases).toEqual(plain.phases);
+
+    for (const when of ['beforeSave', 'afterSave'] as const) {
+      const key = freshKey();
+      const boom = new Error('injected crash');
+      await expect(server(key).runOnce({ ...MEDIUM, [when]: (n: number) => { if (n === seamBatch) throw boom; } })).rejects.toBe(boom);
+      const halfway = (await dropped(key))!;
+      // beforeSave: this batch's rows are written but its tally is not saved yet (so it is repeated, and must be added once).
+      // afterSave: the tally already includes it (so the continuation starts after it).
+      const atSeam = halfway.deletedRecordEvents >= 1 && halfway.movedRecordEvents >= 1;
+      expect(atSeam, `${when}: the stop is on the seam`).toBe(when === 'afterSave');
+      await server(key).runOnce(MEDIUM);
+      expect(await dropped(key), `${when}: identical to the clean run, nothing counted twice at the seam`).toEqual(clean);
+    }
+  });
+
+  it('is numbers only in the saved state, the status and the overview, with no title, record id or workspace name', async () => {
+    const key = freshKey();
+    const s = server(key);
+    await s.runOnce(MEDIUM);
+    const text = JSON.stringify({ state: await stateOf(key), status: await s.status() });
+    for (const forbidden of [movedTitle, movedId, ORPHAN, ws, 'Pinewood']) expect(text).not.toContain(forbidden);
+    const leaves = (v: unknown): unknown[] => (v !== null && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [v]);
+    expect(leaves((await dropped(key))!).every((x) => typeof x === 'number')).toBe(true);
+    const status = await s.status();
+    expect(status.deletedRecordEvents).toBe((await dropped(key))!.deletedRecordEvents);
+    expect(status.movedRecordEvents).toBe((await dropped(key))!.movedRecordEvents);
+    expect(Object.keys(status.phases!).sort()).toEqual(['activity', 'field_changes']);
+  });
+
+  it('a run that began before these numbers existed reports them as NOT COUNTED (null), never as 0; one that has not started is null too', async () => {
+    const fresh = server(freshKey());
+    expect(await fresh.status()).toMatchObject({ state: 'not_started', deletedRecordEvents: null, movedRecordEvents: null, phases: null });
+
+    // A saved position from before this change: batches walked, no `dropped` in the row.
+    const key = freshKey();
+    const crashing = server(key);
+    await expect(crashing.runOnce({ ...MEDIUM, afterSave: (n: number) => { if (n === 1) throw new Error('stop'); } })).rejects.toThrow('stop');
+    await raw.execute(sql`UPDATE installation_state SET value = value - 'dropped' WHERE key = ${key}`);
+    expect((await stateOf(key))!.dropped).toBeUndefined();
+    const s = server(key);
+    await s.runOnce(MEDIUM);
+    expect(await s.status()).toMatchObject({ state: 'finished', deletedRecordEvents: null, movedRecordEvents: null, phases: null });
+    expect((await stateOf(key))!.dropped, 'it stays "not counted" after the finish').toBeNull();
   });
 });
 
