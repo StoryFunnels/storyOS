@@ -586,7 +586,10 @@ A table view's **⋯ menu** carries **Share…**, opening a dialog with:
   only include a relation whose target database you can read yourself; for one you can't, publishing
   is refused with the same `422` as for a field that isn't a relation, so it doesn't confirm the
   target exists.
-- **Allow search engines to index this page** — off by default.
+- **Allow search engines to index this page** — off by default. Left off, the page asks search engines not to
+  list it; ticked, it does not. **Before this version the choice had no effect on a shared view**: the page said
+  nothing either way, so it did not ask engines to stay away even when you had left the box off. A page an engine had
+  already listed can take a while to drop. A link that is expired, unshared or unknown always asks not to be listed.
 
 **Publish** mints the link and flips the dialog to a **Live** badge with a copyable **Link**
 (`/v/{token}`) and an **Embed** snippet (an `<iframe>` pointed at the same link with `?embed=1`,
@@ -758,6 +761,21 @@ above the records — a quick count or sum, or a small chart, without leaving th
 - **No dedicated MCP tool yet.** `create_view`/`update_view` don't expose a `summary_widgets`
   parameter — set it through a raw `PATCH .../views/{view}` with `config.summary_widgets`, the same
   general config field the web app itself writes to.
+
+## Views on a phone
+
+On a phone the views keep the same data and the same settings; what changes is how they are drawn and touched. A width or
+a choice you make with a finger is that phone's own and does not change the view for anyone else.
+
+- **Tables.** The left edge (checkbox, row number, delete) stays in view while you scroll sideways, on a computer too, and
+  the number lines up whatever its length. The frozen columns take at most about half the screen: the ID stays frozen only while **Name** keeps
+  room to read, otherwise it scrolls with the rest (the saved freezing is not changed). A column's menu has **Width on this
+  phone**, **Fit to content** and a way back to the default, and its edge has a handle you drag with a finger. The button that opens a record in a row works.
+- **Timeline.** The bars are on screen without scrolling sideways: only **Name** (and the ID, when it fits) is frozen.
+- **Calendar.** The **Week** shows three days from today, and a sideways swipe moves it on. A crowded day shows as many records as fit
+  side by side and counts the rest as **+N**; pressing it opens that day alone, without changing the mode saved on the view.
+- **Board.** A card is picked up with a short press and then moved; a normal scroll or a swipe across the board never picks one up.
+- **Buttons.** The buttons in every view react over a finger-sized area, though they look the same.
 
 ## An empty view versus a broken one
 
