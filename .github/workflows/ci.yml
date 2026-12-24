@@ -316,6 +316,51 @@ jobs:
       - name: Test (scripts)
         run: pnpm test:scripts
 
+  # ticket #1541 — the docs-only diff skips the two jobs above, but some tests READ docs (PR #1831, docs only, broke
+  # main through apps/api/src/config/selfhost-files.test.ts; ticket #1540). On a docs-only diff this runs exactly those
+  # tests and nothing else: the list is scripts/docs-reading-tests.mjs, kept honest by a scan of every tracked test file
+  # (scripts/docs-reading-tests.test.mjs). On a code diff the full suites already cover them, so it skips.
+  test-docs-readers:
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16-alpine
+        env:
+          POSTGRES_USER: storyos
+          POSTGRES_PASSWORD: storyos
+          POSTGRES_DB: storyos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U storyos"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://storyos:storyos@localhost:5432/storyos_test
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the workspace dependencies of the packages whose tests run here
+        run: pnpm turbo run build --filter='@storyos/api^...' --filter='@storyos/mcp^...' --filter='@storyos/runner^...'
+
+      - name: Test (only the tests that read docs)
+        run: node scripts/docs-reading-tests.mjs run
+
   # #865 — THE required check. The `main` ruleset and the merge queue wait on a
   # status check named `ci`; this job is it. It runs whenever the run was not
   # cancelled (so a red dependency still produces a red `ci`, never a missing
@@ -333,7 +378,7 @@ jobs:
   ci:
     name: ci
     if: ${{ !cancelled() }}
-    needs: [changes, checks, test-api, test-other, images]
+    needs: [changes, checks, test-api, test-other, test-docs-readers, images]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
