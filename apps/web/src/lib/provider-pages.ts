@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'airtable' | 'clickup' | 'openai'
+  | 'apify' | 'airtable' | 'clickup' | 'asana' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -260,6 +260,13 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'A personal API token, to import spaces, folders and lists',
     backing: { kind: 'connections', providers: ['clickup'], connect: [{ providerId: 'clickup', label: 'Connect ClickUp' }] },
     disconnectEffect: 'The ClickUp import stops being able to read your spaces. Everything already imported stays.',
+  },
+  {
+    id: 'asana',
+    label: 'Asana',
+    blurb: 'A personal access token, to import workspaces, teams and projects',
+    backing: { kind: 'connections', providers: ['asana'], connect: [{ providerId: 'asana', label: 'Connect Asana' }] },
+    disconnectEffect: 'The Asana import stops being able to read your projects. Everything already imported stays.',
   },
   {
     id: 'openai',

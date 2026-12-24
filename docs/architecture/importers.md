@@ -13,7 +13,7 @@ What exists, so a new source builds on it rather than around it:
 | Shell | `imports/` | `ImportSource`: the contract that makes an importer drivable from a person's AI: is it connected, what can be imported, a preview, a start, progress, a report. Plus the routes and the rules below. |
 | Linear | `integrations/linear-import-source.ts` | The first `ImportSource`, a thin wrapper over `LinearService` (`dryRun`, `startSync`, `getConfig`): admin only, imports the teams its settings choose (`selection: 'all_configured'`). |
 
-Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below) and **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below).
+Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below) **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below) and **Asana** (ticket #1505, `asana-import/`, designed in the Asana section below).
 
 Not yet on the shell (follow-ups): **CSV** (it is a file upload, which an AI cannot attach; it keeps its own route), **Trello** (ticket #1490),
 Notion, Asana, monday.com.
@@ -255,6 +255,103 @@ Places where a real answer most likely differs and the importer should be re-che
 (dropdown as position or id, labels, location, progress), whether the list of tasks nests subtasks as separate entries when asked for them, the
 `task_count` ClickUp gives for a list (it may omit it), how date-only versus date-and-time is flagged, and the hosts attachments are served from.
 The fixtures README says how to record real answers once, read-only, with the token from an environment variable only.
+
+## Asana
+
+### What ticket #1505 built (the Asana importer)
+
+`apps/api/src/asana-import/`. An `ImportSource` (`asana`, admin only, `selection: 'items'`, nobody invitable) on the shared routes and the one MCP
+tool: **no new route, no new MCP tool, no migration**. Run state lives in `workspaces.settings.asana_imports`, like the ClickUp importer's. It is a
+fork of the ClickUp importer's shape (client, run store, plan, mapping, service, source); the contract the screen is built against is the generic
+one (`/imports/sources`, `/imports/sources/asana/items`, `/imports/previews`, `/imports`, `/imports/runs/asana/{run}`, `.../report`).
+
+**Checked against Asana's current documentation on 24 Dec 2026** (developers.asana.com: rate limits, pagination, attachments, custom fields,
+personal access tokens). What the documentation settles, what it does not, and what the importer therefore assumes is listed in
+`apps/api/test/fixtures/asana/README.md`. **Nothing here has been run against a real Asana workspace**: the ticket's "tested against a real sample
+workspace" line is open (the recorder is ticket #1557).
+
+**Sign-in.** A personal access token, entered ONLY on the StoryOS connection page (provider `asana`, tier `api_key`, Tier A: it works on every
+deployment and there is nothing for an operator to configure), sent as `Authorization: Bearer`. It is read from the sealed connection by
+`asana-token.ts` and held only by `asana-client.ts`, which builds every URL on `app.asana.com/api/1.0` (ids are shape-checked, a redirect is never
+followed) and puts nothing Asana answered into an error. The file host gets NO credential: `asana-files.ts`' `headersFor` has no authorization branch,
+and `allowFirst` admits only https, no user or password in the address, and Asana's file hosts. **No token-shape pattern was added to the shared
+credential guard**: Asana documents the token as opaque and tells clients not to validate it, and a made-up pattern would either miss real tokens or
+refuse ordinary text. A token is still refused by its field NAME (`api_key`, `token`, `authorization`...) and as a `Bearer ...` value.
+
+**What can be chosen.** `items` are `workspace:<gid>`, `team:<gid>` or `project:<gid>` (from the list action). A workspace or team stands for every
+active (not archived) project under it. At most 100 projects in one import. Options: `comments` (default true), `files` (default true; each costs
+one call per task, so switch them off to import fast) and `max_api_calls` (default 5,000).
+
+**The hierarchy, and a task in several projects.** An Asana workspace or organization becomes a StoryOS space, a team a sidebar folder in it, and a
+**project a database**. Each space also gets one database "Asana projects" with one record per project (notes, owner, team, dates). A task is a
+record; a subtask is a record in the same database linked to its parent. **A task that is in several of the projects you chose is ONE record**: it is
+written into the project with the lowest id of those (so it does not move between runs), and a many-to-many "Projects" relation links it to the record
+of EVERY project it is in. Its section in the other projects is kept as text in "Sections in other projects". This is a decision, not the only
+possible mapping (the alternative is one copy per project, which would duplicate the task); it is stated in every preview.
+
+**The run, and what it costs.** Per project: three calls to plan it (the project with its custom field settings, its sections, its task count), one call
+per 100 top-level tasks, one call per task with subtasks, and, per task or subtask, one call for its comments and one for its files (each switched
+off by its option). The preview costs the three calls per project and **reads no task**; its estimate counts a task in several projects once per
+project and cannot know how many tasks have subtasks. The shell's start-time check spends one call a project. The fake workspace (3 projects, 6 tasks and
+3 subtasks) costs 9 calls to preview, 3 for the start check and 32 to import. Asana allows 150 calls a minute on a free domain and 1,500 on a paid one,
+per token, and counts a refused call: requests are at least 450 ms apart, a 429 waits exactly the `Retry-After` seconds Asana names (1 to 120; 60 when
+none) and asks again, up to six times, every call is counted, and `max_api_calls` stops the run BEFORE the call that would pass it. Lists are read
+`limit=100` at a time by the `next_page.offset` Asana returns, to the page that says there is none; every request names its `opt_fields`, because Asana
+returns only `gid` and `name` otherwise. A run is checkpointed after every page of tasks, with that page's offset; if Asana no longer accepts the offset
+of a stopped run (they expire) that project's tasks are read again from the top (the writes are updates), once.
+
+**The count check.** After a project is read to its last page, the number of top-level tasks listed is compared with the `num_tasks` Asana gave. Asana
+does not say whether that number includes subtasks, so either reading is accepted; a number that fits neither is a line in the report's problems.
+
+**Files.** An attachment's `download_url` "may only be valid for two minutes", so the importer asks for a task's attachments and fetches each Asana-hosted
+file in the same breath, with no credential, and never keeps an address (not in the run state, the report or a log). A file kept at another service
+(Drive, Dropbox, OneDrive, Box, Vimeo, a link) is listed in the report, not fetched. Stored files are opened from StoryOS after access to Asana is gone.
+
+**Safe to run again.** Every project database gets a hidden unique text field "Asana ID" holding the task gid; a task is an upsert on it, so a second run
+updates and never duplicates (and a value removed in Asana is cleared here). What was made is remembered by Asana id in the run state; a made thing a
+person deleted is put back, with a line in the report. The description is written only into a record that has none. A run whose process died is taken over
+by the next start for the same items and finished (compared record for record and link for link in the tests). A subtask that Asana also lists directly in
+a project is written once, through its parent.
+
+**How each type maps** (the tables are data in `asana-mapping.ts`, so a recorded real answer needs no code change):
+
+| Asana | StoryOS | Note |
+|---|---|---|
+| Workspace / organization | space | |
+| Team | folder in that space | |
+| Project | database, and a record in "Asana projects" | |
+| Section | option of the workflow field "Status" | in Asana's order, each "in progress": Asana gives a section no meaning, so nothing is guessed from its name. A task in no section has no status |
+| Task, subtask | record | the name is the title; an empty name becomes "Untitled" |
+| Completed, completed at | checkbox "Completed", date with time "Completed at" | |
+| Assignee | user | matched to an EXISTING member by email; anyone else (or anyone whose email Asana did not share) is reported and left empty. **Nobody is ever invited** |
+| Tags | multi-select | options made as they are met; the colour hue is kept |
+| Start date, due date | date | the DAY only |
+| Notes | the record's description | markdown to blocks; written only when the record has none |
+| Comments | comments on the record | only real comments (activity stories are skipped); the original author when they are a member (else named in a header), the original date, no notification, a closing link that is also the idempotency key |
+| Attachments | attachment | FETCHED while the address is fresh, never linked; reported when too large, not accepted, expired or kept elsewhere |
+| Subtasks | one-to-many relation "Parent task" / "Subtasks" | |
+| Dependencies | many-to-many relation "Blocked by" / "Blocking" | only the task's own "depends on" side is read; across two databases when the projects differ |
+| Project membership | many-to-many relation "Projects" to "Asana projects" | every task is linked to every chosen project it is in |
+| text, custom ID | text | a custom ID is copied as the text Asana shows; new tasks do not get one |
+| number | number (precision and currency kept) | |
+| number with a formula | number, **static copy** | does not recalculate; reported per field |
+| enum, multi_enum | select, multi-select | options made with their own ids, resolved by NAME; a disabled option is not offered; colours keep their hue |
+| date | date | the day only |
+| people | user (several) | as Assignee |
+| reference, any type nobody listed | not imported | reported per field |
+
+A custom field is made in each project that uses it. A value on a task for a custom field its home project does not use is counted in the report.
+
+Not imported, and said in every preview and report: portfolios, goals and OKRs, forms, rules and automations, timeline, Gantt, calendar and board
+views, saved filters, milestone and approval task types, time tracking and estimates, followers, likes and the activity history, templates, project
+status updates, briefs and messages, archived projects and tasks, files kept at another service, comment attachments and reactions, project colour and
+icon, sharing and permissions.
+
+**What the tests prove, and what they cannot.** The suite drives the real routes and the real MCP tool against a FAKE Asana
+(`apps/api/test/helpers/asana-fake.ts`, generated in code from Asana's published API documentation; there are no fixture files). They are not recordings:
+no real token was ever used, so **nothing proves the live API answers with those shapes**. The fake honours `opt_fields` (a field the importer did not ask
+for is absent), offset paging, `Retry-After`, and makes a download address expire. The places where a real answer most likely differs, and the exact
+endpoints and fields the importer reads, are in `apps/api/test/fixtures/asana/README.md`.
 
 ## Notion
 

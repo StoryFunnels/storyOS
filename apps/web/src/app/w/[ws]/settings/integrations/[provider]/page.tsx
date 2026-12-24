@@ -12,6 +12,7 @@ const AFTER_CONNECT: Record<string, string> = {
   email: 'Choose this connection in a Send email button or automation action.',
   'custom-api': 'Choose this connection in an HTTP request button or automation action.',
   apify: 'Open the destination database, choose Sources, then add an Apify source.',
+  asana: 'Importing from Asana: ask a connected AI to preview an import from Asana, or use the import API. The screen for it is not built yet.',
   clickup: 'Importing from ClickUp: ask a connected AI to preview an import from ClickUp, or use the import API. The screen for it is not built yet.',
   openai: 'Tyron uses this key for its answers once it is connected.',
 };
