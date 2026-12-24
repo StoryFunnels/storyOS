@@ -25,4 +25,21 @@ describe('contract rows name what they point at', () => {
     expect(waits[0]!.added).toEqual(['Quotes']);
     expect(force[0]!.removed).toEqual(['Invoices']);
   });
+
+  it('a removal that itself waits for a signature is struck in the waiting row too (Dara, ticket #1519)', () => {
+    const change = { section: 'approvals', setting: 'ask_first', label: 'Asks you first', kind: 'widens', signed: ['delete', 'email'], live: ['email'], added: [], removed: ['delete'] };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { waits, force } = groupChanges([change as any], nameOf);
+    expect(force).toHaveLength(0);
+    expect(waits[0]!.removed).toHaveLength(1);
+    expect(waits[0]!.kept).toHaveLength(1);
+  });
+
+  it('a MIXED change keeps its removal in the in-force row only, not twice', () => {
+    const change = { section: 'access', setting: 'databases', label: 'Works in', kind: 'mixed', signed: ['db-1', 'db-2'], live: ['db-1', 'db-3'], added: ['db-3'], removed: ['db-2'] };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { waits, force } = groupChanges([change as any], nameOf);
+    expect(waits[0]!.removed).toEqual([]);
+    expect(force[0]!.removed).toHaveLength(1);
+  });
 });

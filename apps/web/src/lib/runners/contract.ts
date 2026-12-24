@@ -142,7 +142,9 @@ function rowFor(c: RawChange, part: ChangePart, nameOf?: NameOf): ChangeRow {
     const whole = part === 'waits' || c.kind === 'tightens';
     kept = whole ? live.filter((x) => !add.includes(x)) : [];
     added = whole ? add : [];
-    removed = part === 'force' ? rem : [];
+    // A removal is struck wherever it sits: in force for a tightening, and ALSO in a waiting row when the change as a whole waits
+    // (a change that gives more while taking something away). Only a MIXED change splits it: its removal is the in-force row's.
+    removed = part === 'force' || c.kind !== 'mixed' ? rem : [];
   } else if (c.setting === 'traits') {
     scalar = dialLines(c.signed, c.live);
   } else {
