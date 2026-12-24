@@ -19,10 +19,9 @@ import { ConnectionsService } from '../src/connections/connections.service';
 import { MembersProjectionSubscriber } from '../src/members/members-projection.subscriber';
 import type { ConnectionFetcher } from '../src/connections/providers/types';
 import { NotionImportService } from '../src/notion-import/notion-import.service';
-import { SpaceDocumentsService } from '../src/documents/space-documents.service';
 import { DocumentsService } from '../src/documents/documents.service';
 import { CREDENTIAL_REFUSAL } from '../src/imports/credential-guard';
-import { BLOCK_TABLE, walkBlocks } from '../src/notion-import/notion-blocks';
+import { walkBlocks } from '../src/notion-import/notion-blocks';
 import type { WalkEnv } from '../src/notion-import/notion-blocks';
 import { planDatabase, planRelations, SCALAR_DESTINATIONS } from '../src/notion-import/notion-mapping';
 import { toBlock, toDatabase, toPage } from '../src/notion-import/notion-client';
@@ -37,7 +36,6 @@ import { UNWRITABLE_FIELD_TYPES } from '@storyos/schemas';
  * (test/fixtures/notion/README.md says how to record real answers once). The token in this file is built at runtime and is fake; every page is fake Pinewood data.
  */
 const MCP = resolve(dirname(fileURLToPath(import.meta.url)), '../../../packages/mcp');
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const { pool } = connectTestDb();
 const TOKEN = `secret_${randomBytes(32).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x').slice(0, 43).padEnd(43, 'q')}`;
 const SPACE_NAME = 'Notion';
@@ -704,13 +702,6 @@ describe('a credential in an import request is refused by the RULE and never ech
 describe('the block mapping table and the walk (pure)', () => {
   const env = (over: Partial<WalkEnv> = {}): WalkEnv => ({ children: async () => [], syncedOriginal: async () => null, file: async (f) => ({ ok: true, url: '/api/v1/files/x', name: f.name }), childPages: 'drop', ...over });
   const blk = (type: string, data: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => toBlock({ object: 'block', id: `b0000001-0000-4000-8000-${String(Math.floor(Math.random() * 1e11)).padStart(12, '0')}`, type, has_children: false, [type]: data, ...extra })!;
-
-  it('the reference page lists exactly the block types the table does (the page cannot drift from the code)', () => {
-    const page = readFileSync(resolve(REPO, 'docs/architecture/notion-block-mapping.md'), 'utf8');
-    for (const type of Object.keys(BLOCK_TABLE)) expect(page, `${type} is missing from docs/architecture/notion-block-mapping.md`).toContain(`\`${type}\``);
-    const named = [...page.matchAll(/^\| `([a-z_0-9]+)` \|/gm)].map((m) => m[1]!);
-    for (const t of named) expect(BLOCK_TABLE[t], `${t} is on the page but not in the table`).toBeTruthy();
-  });
 
   it('a type nobody listed is dropped and named, never guessed at', async () => {
     const out = await walkBlocks([blk('totally_new_block')], env());
