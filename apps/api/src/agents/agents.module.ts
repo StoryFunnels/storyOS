@@ -6,6 +6,7 @@ import { CollaborationModule } from '../comments/collaboration.module';
 import { ConnectionsModule } from '../connections/connections.module';
 import { DatabasesModule } from '../databases/databases.module';
 import { FieldsModule } from '../fields/fields.module';
+import { MembersDbModule } from '../members/members-db.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RecordsModule } from '../records/records.module';
 import { RelationsModule } from '../relations/relations.module';
@@ -77,6 +78,7 @@ import { TyronChatClientResolver } from './tyron/tyron-chat-client-resolver';
     ConnectionsModule,
     DatabasesModule,
     FieldsModule,
+    MembersDbModule,
     NotificationsModule,
     RecordsModule,
     RelationsModule,

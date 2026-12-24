@@ -115,11 +115,12 @@ describe('#1268 the card, per state', () => {
 });
 
 describe('#1268 who sees the controls', () => {
-  it('a reader (no write access) sees the numbers read-only with the one line saying who manages the agent, and no button', () => {
+  it('a reader (no write access) sees the numbers read-only with the one line saying who manages the agent, and the button DISABLED (never hidden)', () => {
     for (const b of [base(), warning, paused, none]) {
       const html = card(b, { canEdit: false, ownerName: 'Maya Chen' });
       expect(html).toContain(readOnlyLine('Maya Chen').replace(/'/g, '&#x27;'));
-      expect(html).not.toMatch(/Change budget|Raise budget|Set a budget/);
+      expect(html).toMatch(/<button[^>]*disabled[^>]*data-testid="budget-change-disabled"|<button[^>]*data-testid="budget-change-disabled"[^>]*disabled/);
+      expect(html).toMatch(/Change budget|Raise budget|Set a budget/);
     }
     expect(card(base(), { canEdit: false, ownerName: 'Maya Chen' })).toContain('21 of 40');
   });

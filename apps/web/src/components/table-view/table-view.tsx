@@ -1225,7 +1225,8 @@ export function TableView({
             title={row.title}
             active={isCursor}
             selected={selected.has(row.id)}
-            onOpen={(e) => openRecord({ db, rec: recordSegment(row), title: row.title, number: row.number }, e)}
+            // Below md there is no split panel, so `openRecord` only navigates when it is handed where to go (every other view does).
+            onOpen={(e) => openRecord({ db, rec: recordSegment(row), title: row.title, number: row.number }, e, () => router.push(recordHref(ws, db, row)))}
           />
         )}
       </div>

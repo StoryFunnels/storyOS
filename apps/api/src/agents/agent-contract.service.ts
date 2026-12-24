@@ -5,6 +5,8 @@ import {
   type AgentContractSnapshot,
   type AgentContractVersion,
   type AgentContractVersionsResponse,
+  type ContractChange,
+  type ContractChangeResponse,
   type SignAgentContract,
 } from '@storyos/schemas';
 import type { AuthContext } from '../auth/auth.guard';
@@ -14,7 +16,10 @@ import { DB } from '../db/db.module';
 import { user } from '../db/auth-schema';
 import { databases } from '../db/schema';
 import { AccessService } from '../access/access.service';
+import { presentAuditRecords } from '../activity/audit-record-presenter';
+import { MembersDbService } from '../members/members-db.service';
 import type { Membership } from '../workspaces/workspace-access.guard';
+import { attributeChange } from './agent-contract.attribution';
 import { buildSnapshot, canonicalJson, diffSnapshots, effectiveSnapshot, needsSignature } from './agent-contract.logic';
 import { AgentContractStore, type StoredContractVersion } from './agent-contract.store';
 import { AgentsService } from './agents.service';
@@ -44,6 +49,7 @@ export class AgentContractService {
     private readonly store: AgentContractStore,
     private readonly agents: AgentsService,
     private readonly access: AccessService,
+    private readonly members: MembersDbService,
   ) {}
 
   /** Anyone who can read the agent reads its contract: the 404 an unknown agent gets for anyone without access to the Agents database. */
@@ -112,13 +118,43 @@ export class AgentContractService {
       current: current ? this.presentVersion(current, agent.id, previous, names) : null,
       live,
       in_force: effectiveSnapshot(live, signed),
-      changes,
+      changes: await this.attributed(membership, agent.id, changes, current?.signedAt ?? null),
       needs_signature: needsSignature(changes),
       signable: !signed || changes.length > 0,
       review_hash: this.reviewHash(live, current?.version ?? 0),
       can_sign: this.isPerson(auth) && this.mayManage(membership, agent.createdBy),
       versions_count: versions.length,
     };
+  }
+
+  /**
+   * Ticket #1543 - each change with who made it and when (agent-contract.attribution.ts has what that can honestly mean, and when it is
+   * null). The one thing decided here is who the CALLER may be told about:
+   *   - an agent or an automation is named as that, to everyone who can read the contract (it is not a person);
+   *   - a person is named only when the caller may read that person's row in the Members database, by the SAME gate the audit log uses
+   *     for a person in a user field (`presentAuditRecords`); a caller who may not is told a person did it, with no name and no id
+   *     (the id is how the person could be looked up, so it stays only where the name does);
+   *   - a person who has left (tombstoned) or whose Members row is gone is unknown, like a change older than the history: both null.
+   */
+  private async attributed(membership: Membership, agentId: string, changes: ContractChange[], signedAt: Date | null): Promise<ContractChangeResponse[]> {
+    const unknown = (c: ContractChange): ContractChangeResponse => ({ ...c, changed_by: null, changed_at: null });
+    if (changes.length === 0 || !signedAt) return changes.map(unknown);
+    const evidence = await this.store.settingEvidence(membership.workspaceId, agentId);
+    const found = changes.map((c) => attributeChange(c, evidence, signedAt));
+    const userIds = [...new Set(found.flatMap((a) => (a?.kind === 'member' ? [a.userId] : [])))];
+    const people = userIds.length > 0 ? await this.members.resolveMembersForUsers(membership.workspaceId, userIds) : new Map<string, never>();
+    const rows = await presentAuditRecords(this.db, this.access, membership, [...people.values()].map((m) => m.recordId));
+    return changes.map((c, i) => {
+      const a = found[i];
+      if (!a) return unknown(c);
+      const changed_at = a.at.toISOString();
+      if (a.kind !== 'member') return { ...c, changed_by: { kind: a.kind, id: a.id, name: a.name, source: a.source }, changed_at };
+      const person = people.get(a.userId);
+      const row = person ? rows.get(person.recordId) : undefined;
+      if (!person || !person.active || !row || row.deleted) return unknown(c);
+      if (row.withheld) return { ...c, changed_by: { kind: 'member', id: null, name: null, source: a.source }, changed_at };
+      return { ...c, changed_by: { kind: 'member', id: a.userId, name: person.name, source: a.source }, changed_at };
+    });
   }
 
   async versions(membership: Membership, agentRef: string): Promise<AgentContractVersionsResponse> {
