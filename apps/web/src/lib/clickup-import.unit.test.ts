@@ -69,15 +69,22 @@ describe('the call limit (ticket #1504)', () => {
     expect(clickupPreviewBlocker({ ...ok, busy: true })).toMatch(/Reading/);
     expect(clickupPreviewBlocker(ok)).toBeNull();
   });
-  it('says in plain words what reaching the limit does, whether or not this import would reach it', () => {
-    const within = callLimitWords({ import_estimate: 300, limit_for_the_run: 5000 }, false).join(' ');
-    expect(within).toMatch(/about 300 ClickUp calls and is limited to 5,000/);
-    expect(within).toMatch(/If the limit is reached, the import stops before the call that would pass it/);
-    expect(within).toMatch(/carries on from there without copying anything twice/);
-    const over = callLimitWords({ import_estimate: 9000, limit_for_the_run: 5000 }, true).join(' ');
-    expect(over).toMatch(/more than the limit/);
-    expect(over).toMatch(/Comments cost one call per task/);
-    expect(callLimitWords({ import_estimate: 90, limit_for_the_run: 5000 }, false)[0]).toMatch(/about 1 minute\./);
+  it('the preview carries one line of numbers; the rule for reaching the limit is said once, under the field', () => {
+    expect(callLimitWords({ import_estimate: 120, limit_for_the_run: 5000 }, true, 40)).toEqual(['About 120 calls of your 5,000 limit (40 for comments), about 2 minutes.']);
+    expect(callLimitWords({ import_estimate: 90, limit_for_the_run: 5000 }, false)).toEqual(['About 90 calls of your 5,000 limit, about 1 minute.']);
+    const over = callLimitWords({ import_estimate: 9000, limit_for_the_run: 5000 }, true, null);
+    expect(over[0]).not.toMatch(/for comments/);
+    expect(over.join(' ')).toMatch(/more than the limit.*stop before the call that would pass it.*Start it again to carry on/);
+    const src = readFileSync(new URL('../components/settings/clickup-import.tsx', import.meta.url), 'utf8');
+    expect(src).toMatch(/stops before the call that would pass it, keeps what it copied, and carries on from there when you start it again/);
+    expect(src).toMatch(/is the default\./);
+    expect(src).not.toMatch(/is the usual/);
+  });
+  it('a row with an uncounted row inside says "at least", never a whole it does not know', () => {
+    const space = { id: 'space:1', name: 'Product', kind: 'space' as const, counts: { lists: 3, tasks: 40 } };
+    expect(itemSize(space, true)).toBe('3 lists · at least 40 tasks');
+    expect(itemSize(space, false)).toBe('3 lists · 40 tasks');
+    expect(itemSize({ id: 'list:9', name: 'Bugs', kind: 'list', counts: { tasks: null } }, true)).toBe('tasks: not counted');
   });
 });
 

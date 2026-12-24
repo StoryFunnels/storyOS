@@ -118,8 +118,11 @@ export function coveredByChoice(row: ChooserRow, chosen: readonly string[]): boo
   return row.coveredBy.some((id) => chosen.includes(id));
 }
 
-/** What a row says about its size: ClickUp's own task count, or that it did not give one. */
-export function itemSize(item: ClickUpItem): string {
+/**
+ * What a row says about its size: ClickUp's own task count, or that it did not give one. `partial` is true when something inside the row
+ * has no count, so the row's own number is a floor ("at least 40 tasks"), not the whole.
+ */
+export function itemSize(item: ClickUpItem, partial = false): string {
   const c = item.counts ?? {};
   const parts: string[] = [];
   if (item.kind === 'space') {
@@ -128,6 +131,7 @@ export function itemSize(item: ClickUpItem): string {
     if (typeof c.lists === 'number') parts.push(`${c.lists.toLocaleString('en-US')} ${c.lists === 1 ? 'list' : 'lists'}`);
   }
   if (c.tasks === null || c.tasks === undefined) parts.push('tasks: not counted');
+  else if (partial) parts.push(`at least ${c.tasks.toLocaleString('en-US')} ${c.tasks === 1 ? 'task' : 'tasks'}`);
   else parts.push(`${c.tasks.toLocaleString('en-US')} ${c.tasks === 1 ? 'task' : 'tasks'}`);
   return parts.join(' · ');
 }
@@ -164,21 +168,15 @@ export function clickupPreviewMatches(
 }
 
 /**
- * The call limit in plain words, before the person starts. ClickUp itself allows 100 calls a minute per token, so a big import is
- * paced; the person's own limit is the most calls this import may spend, and the line says what reaching it does.
+ * The call limit in the preview: one line of numbers, plus one more only when the import needs more than the limit. The full rule (what
+ * reaching the limit does) is said once, under the field that sets it.
  */
-export function callLimitWords(calls: { import_estimate: number; limit_for_the_run: number }, withComments: boolean): string[] {
+export function callLimitWords(calls: { import_estimate: number; limit_for_the_run: number }, withComments: boolean, tasks: number | null = null): string[] {
   const { import_estimate: need, limit_for_the_run: limit } = calls;
   const minutes = Math.max(1, Math.ceil(need / 90));
-  const lines = [
-    `This import needs about ${need.toLocaleString('en-US')} ClickUp calls and is limited to ${limit.toLocaleString('en-US')}. ClickUp allows 100 calls a minute, so it takes about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`,
-  ];
-  if (need > limit) {
-    lines.push('That is more than the limit, so the import will stop before the call that would pass it. What was copied stays, and starting the import again carries on from there without copying anything twice. The calls add up across the runs.');
-  } else {
-    lines.push('If the limit is reached, the import stops before the call that would pass it. What was copied stays, and starting it again carries on from there without copying anything twice.');
-  }
-  if (withComments) lines.push('Comments cost one call per task. Turn them off above to make the import much shorter.');
+  const forComments = withComments && tasks !== null && tasks > 0 ? ` (${tasks.toLocaleString('en-US')} for comments)` : '';
+  const lines = [`About ${need.toLocaleString('en-US')} calls of your ${limit.toLocaleString('en-US')} limit${forComments}, about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`];
+  if (need > limit) lines.push('That is more than the limit, so the import will stop before the call that would pass it. Start it again to carry on.');
   return lines;
 }
 

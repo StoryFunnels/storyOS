@@ -194,14 +194,18 @@ export function ClickUpImport({ ws }: { ws: string }) {
             <ul className="flex flex-col gap-1" data-testid="clickup-items">
               {rows.map((r) => {
                 const covered = coveredByChoice(r, chosen);
+                const partial = rows.some((x) => x.coveredBy.includes(r.item.id) && (x.item.counts?.tasks ?? null) === null);
+                const bringsBelow = !covered && chosen.includes(r.item.id) && rows.some((x) => x.coveredBy.includes(r.item.id));
                 return (
                   <li key={r.item.id} style={{ paddingLeft: `${r.depth * 20}px` }}>
                     <label className="flex cursor-pointer items-center gap-2 text-body text-ink [@media(hover:none)_and_(pointer:coarse)]:min-h-11">
                       <input type="checkbox" checked={covered || chosen.includes(r.item.id)} onChange={() => toggle(r.item.id)} disabled={liveRun || covered} />
-                      <span className={r.depth === 0 ? 'font-semibold' : undefined}>{r.label}</span>
-                      <span className="text-label text-muted">
-                        {r.item.kind === 'space' ? 'Space' : r.item.kind === 'folder' ? 'Folder' : 'List'} · {itemSize(r.item)}
-                        {covered ? ' · included in what you chose above it' : ''}
+                      <span className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
+                        <span className={r.depth === 0 ? 'font-semibold' : undefined}>{r.label}</span>
+                        <span className="text-label text-muted">
+                          {r.item.kind === 'space' ? 'Space' : r.item.kind === 'folder' ? 'Folder' : 'List'} · {itemSize(r.item, partial)}
+                          {bringsBelow ? ' · everything below it comes too' : ''}
+                        </span>
                       </span>
                     </label>
                   </li>
@@ -231,7 +235,7 @@ export function ClickUpImport({ ws }: { ws: string }) {
             data-testid="clickup-max-calls"
           />
           <p className="text-label text-muted">
-            ClickUp allows 100 calls a minute for a key, so the import is paced. If it reaches this number it stops before the call that would pass it, keeps what it copied, and carries on from there when you start it again. From {MIN_MAX_CALLS} to {MAX_MAX_CALLS.toLocaleString('en-US')}; {DEFAULT_MAX_CALLS.toLocaleString('en-US')} is the usual.
+            ClickUp allows 100 calls a minute for a key, so the import is paced. If it reaches this number it stops before the call that would pass it, keeps what it copied, and carries on from there when you start it again. From {MIN_MAX_CALLS} to {MAX_MAX_CALLS.toLocaleString('en-US')}; {DEFAULT_MAX_CALLS.toLocaleString('en-US')} is the default.
           </p>
         </div>
       </Section>
@@ -281,7 +285,7 @@ function PreviewView({ preview, stale, now, comments }: { preview: ClickUpPrevie
       </p>
       {calls && (
         <div className="flex flex-col gap-1" data-testid="clickup-call-limit">
-          {callLimitWords(calls, comments).map((line, i) => (
+          {callLimitWords(calls, comments, preview.total).map((line, i) => (
             <p key={i} className="text-body text-ink-secondary">
               {line}
             </p>
@@ -309,7 +313,7 @@ function PreviewView({ preview, stale, now, comments }: { preview: ClickUpPrevie
         </details>
       )}
       <details>
-        <summary className="cursor-pointer text-body font-medium text-ink">How each list and field maps ({preview.mapping.length} lines)</summary>
+        <summary className="cursor-pointer text-body font-medium text-ink">How each list and field maps ({preview.mapping.length} {preview.mapping.length === 1 ? 'line' : 'lines'})</summary>
         <ul className="mt-2 flex flex-col gap-1 text-body text-ink-secondary">
           {preview.mapping.map((m, i) => (
             <li key={i}>
