@@ -22,7 +22,7 @@ import { takePendingShare } from '@/lib/pending-share';
 import { useSession } from '@/lib/auth-client';
 import { greeting, homeSubLine } from '@/lib/greeting';
 import { ShareWorkspaceCard } from '@/components/onboarding/share-workspace-card';
-import { BLOCK_CARD, BLOCK_TITLE, WorkspaceHomeBlocks } from '@/components/workspace-home-blocks';
+import { AllPlaces, BLOCK_CARD, BLOCK_TITLE, FavouritesRow, HomeLinks, NeedsYou } from '@/components/home/home-sections';
 
 export default function WorkspaceHome() {
   const { ws } = useParams<{ ws: string }>();
@@ -136,7 +136,7 @@ export default function WorkspaceHome() {
       {showShare && <ShareWorkspaceCard ws={ws} onDone={() => setShowShare(false)} />}
 
       {showChecklist && (
-        <div className={BLOCK_CARD}>
+        <div className={`${BLOCK_CARD} mb-4`}>
           <div className="mb-3 flex items-center justify-between">
             <h2 className={BLOCK_TITLE}>
               Getting started · {completedCount(steps)}/{steps.length}
@@ -172,22 +172,25 @@ export default function WorkspaceHome() {
         </div>
       )}
 
-      {/* Ticket #1274 — the work blocks are no longer behind an "established workspace" gate (that rule hid pending approvals
-          from every workspace still on its checklist). Review always shows; Automation runs once an agent exists. The
-          checklist above sits over them and never replaces them. "Start something new" is the last row of Where to go. */}
-      <WorkspaceHomeBlocks
-        ws={ws}
-        databases={databases.data ?? []}
-        spaces={spaces.data ?? []}
-        onStartNew={
-          canInstall
-            ? () => {
-                setGallerySlug(undefined);
-                setGalleryOpen(true);
-              }
-            : undefined
-        }
-      />
+      {/* Ticket #1551, the final Home design (ticket #1547): favourites row, then what needs you, then every place. On a phone that is
+          the order on screen; from lg up "Needs you" sits on the left and the rest follows. Due and Recently used join when their API
+          (ticket #1550) is on main. */}
+      <div className="flex flex-col gap-4" data-testid="home-blocks">
+        <FavouritesRow ws={ws} newWorkspace={showChecklist} />
+        <NeedsYou ws={ws} />
+        <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
+        <HomeLinks
+          ws={ws}
+          onStartNew={
+            canInstall
+              ? () => {
+                  setGallerySlug(undefined);
+                  setGalleryOpen(true);
+                }
+              : undefined
+          }
+        />
+      </div>
       {canInstall && galleryOpen && (
         <TemplateGalleryDialog
           key={gallerySlug ?? 'all'}
