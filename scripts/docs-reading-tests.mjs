@@ -61,6 +61,7 @@ export const DOCS_READERS = [
 
 /** Matches the scan but is not a docs reader. Each needs a reason; a stale entry fails the guard. */
 export const NOT_DOCS_READERS = {
+  'scripts/docs-reading-tests.test.mjs': 'this guard: docs paths appear only in its scan fixtures, and it reads ci.yml and the test files, not docs',
   'apps/api/test/linear-text-file-copy.test.ts': 'fixture bytes named `README.md` and files it stores itself; reads no repo docs',
   'apps/api/src/mail/quill-header.test.ts': 'walks apps/api/src and names `docs/docs.controller.ts` (the Nest docs controller, code) in an allowlist',
   'apps/web/src/lib/self-hosted-fonts.unit.test.ts': 'reads the README inside the web fonts folder (under apps/, so not docs to the filter)',
