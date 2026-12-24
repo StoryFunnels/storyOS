@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { EmailKind } from './email.types';
 import { renderEmail, renderBrandedEmail } from './templates';
 import { parseMailFrom } from './mail-from';
-import { QUILL_LINE, quillAvatarPath } from './quill-header';
+import { QUILL_LINE, quillAvatarPath, quillHeaderHtml } from './quill-header';
 import { renderDigest } from '../my-work-digest/digest-render';
 
 const SRC = join(__dirname, '..');
@@ -113,5 +113,26 @@ describe('parseMailFrom (ticket #1266)', () => {
     expect(parseMailFrom('')).toBeNull();
     expect(parseMailFrom('Quill <not-an-address>')).toBeNull();
     expect(parseMailFrom('quill＠storyos.dev')).toBeNull(); // full-width at-sign
+  });
+});
+
+describe('header alignment and digest rows (ticket #1534)', () => {
+  it('the digest header, workspace line and rows share the left edge', () => {
+    const html = digest().html;
+    expect(html).toContain('<td align="left" style="padding:20px 24px 0"><table');
+    expect(html).not.toMatch(/class="d-quill-card" style="margin:0 auto/);
+  });
+  it('the branded shell stays centred, consistent within itself', () => {
+    expect(quillHeaderHtml('https://app.test')).toContain('margin:0 auto');
+    expect(quillHeaderHtml('https://app.test', 'left')).toContain('style="margin:0;max-width');
+  });
+  it('badge and workspace name are two middle-aligned cells, not an inline span', () => {
+    const html = digest().html;
+    expect(html).not.toContain('vertical-align:-4px');
+    expect(html).toMatch(/class="d-mono" width="18" height="18"[^>]*vertical-align:middle/);
+    expect(html).toMatch(/class="d-ink" style="padding:0 0 0 6px;vertical-align:middle/);
+  });
+  it('the line above a record is continuous across the spacer cell', () => {
+    expect(digest().html).toContain('<td width="8" class="d-rule" style="width:8px;border-top:1px solid #e8e5df"></td>');
   });
 });

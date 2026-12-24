@@ -33,12 +33,17 @@ export function quillAvatarPath(theme: 'light' | 'dark', px: 96 | 192): string {
   return `/brand/email/quill-avatar-${theme}-${px}.png`;
 }
 
-export function quillHeaderHtml(webUrl: string): string {
+/**
+ * `align` is per email, because each email is consistent within itself: the
+ * branded shell is a centred card, so its header is centred; the My work digest
+ * is left-aligned throughout, so its header sits on the same left edge (ticket #1534).
+ */
+export function quillHeaderHtml(webUrl: string, align: 'center' | 'left' = 'center'): string {
   const base = webUrl.replace(/\/$/, '');
   const img = (theme: 'light' | 'dark', hidden: boolean) =>
     `<img src="${base}${quillAvatarPath(theme, 96)}" srcset="${base}${quillAvatarPath(theme, 96)} 1x, ${base}${quillAvatarPath(theme, 192)} 2x" width="48" height="48" alt="${QUILL_ALT}" class="d-quill-${theme}" style="display:${hidden ? 'none' : 'inline-block'};width:48px;max-width:100%;height:48px;border:0;border-radius:10px;vertical-align:middle;font-family:${FONT};font-size:14px;color:${theme === 'dark' ? INK_DARK : INK}">`;
   return (
-    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" class="d-quill-card" style="margin:0 auto;max-width:100%"><tr>` +
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" class="d-quill-card" style="margin:${align === 'left' ? '0' : '0 auto'};max-width:100%"><tr>` +
     `<td style="padding:0 12px 0 0;vertical-align:middle">${img('light', false)}${img('dark', true)}</td>` +
     `<td class="d-quill-line" style="vertical-align:middle;font-family:${FONT};font-size:15px;line-height:20px;font-weight:700;color:${INK}">${QUILL_LINE}</td>` +
     `</tr></table>`

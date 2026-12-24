@@ -136,7 +136,7 @@ function rowHtml(row: DigestRow): string {
   return (
     `<tr><td class="d-rule" style="padding:12px 0;border-top:1px solid #e8e5df;vertical-align:top"><a class="d-ink" href="${escapeHtml(row.url)}" style="color:#0f1729;text-decoration:none;font-size:15px;line-height:21px;font-weight:600">${escapeHtml(row.title)}</a><br>` +
     `<span class="d-mute" style="color:#6b6658;font-size:12px;line-height:18px">${escapeHtml(row.meta)}</span></td>` +
-    `<td width="8" style="width:8px"></td>` +
+    `<td width="8" class="d-rule" style="width:8px;border-top:1px solid #e8e5df"></td>` +
     `<td align="right" class="d-rule" style="padding:13px 0 0;border-top:1px solid #e8e5df;vertical-align:top;white-space:nowrap">${chip}</td></tr>`
   );
 }
@@ -179,10 +179,11 @@ export function renderDigest(input: DigestInput): { subject: string; html: strin
     `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(preheader)}.</div>\n` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4efe5" class="d-page"><tr><td align="center" style="padding:24px 12px">\n` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="d-card" style="max-width:600px;background:#ffffff;border:1px solid #e8e5df;border-radius:8px">\n` +
-    `<tr><td align="center" style="padding:20px 24px 0">${quillHeaderHtml(input.webUrl)}</td></tr>\n` +
+    `<tr><td align="left" style="padding:20px 24px 0">${quillHeaderHtml(input.webUrl, 'left')}</td></tr>\n` +
     `<tr><td style="padding:22px 24px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
-    `<td class="d-ink" style="font-size:13px;line-height:18px;font-weight:700;color:#0f1729"><span class="d-mono" style="display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;border-radius:4px;background:#2f3b63;color:#fff;font-size:10px;font-weight:700;vertical-align:-4px;margin-right:6px">${escapeHtml(initials(input.workspaceName))}</span>${escapeHtml(input.workspaceName)}</td>` +
-    `<td align="right" class="d-mute" style="font-size:12px;line-height:18px;color:#6b6658;white-space:nowrap">${escapeHtml(input.dateLabel)}</td></tr></table></td></tr>\n` +
+    `<td width="18" valign="middle" style="width:18px;vertical-align:middle"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td class="d-mono" width="18" height="18" align="center" valign="middle" style="width:18px;height:18px;line-height:18px;text-align:center;vertical-align:middle;border-radius:4px;background:#2f3b63;color:#fff;font-size:10px;font-weight:700">${escapeHtml(initials(input.workspaceName))}</td></tr></table></td>` +
+    `<td class="d-ink" style="padding:0 0 0 6px;vertical-align:middle;font-size:13px;line-height:18px;font-weight:700;color:#0f1729">${escapeHtml(input.workspaceName)}</td>` +
+    `<td align="right" class="d-mute" style="padding:0 0 0 8px;vertical-align:middle;font-size:12px;line-height:18px;color:#6b6658;white-space:nowrap">${escapeHtml(input.dateLabel)}</td></tr></table></td></tr>\n` +
     `<tr><td style="padding:18px 24px 0"><h1 class="d-ink" style="margin:0;font-size:22px;line-height:28px;font-weight:700;color:#0f1729">Your work today</h1>` +
     `<p class="d-mute" style="margin:6px 0 0;font-size:14px;line-height:21px;color:#6b6658">${escapeHtml(lead)}</p>` +
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px"><tr><td class="d-btn" style="border-radius:6px;background:#2f3b63"><a class="d-btn" href="${escapeHtml(input.myWorkUrl)}" style="display:inline-block;padding:9px 16px;font-size:14px;line-height:18px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:6px">Open My Work</a></td></tr></table></td></tr>\n` +
