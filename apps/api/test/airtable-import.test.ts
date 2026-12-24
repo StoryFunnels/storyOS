@@ -17,6 +17,7 @@ import { connectTestDb } from './helpers/db';
 import { AIRTABLE_BASE_ID, AT, FID, makeAirtableFake } from './helpers/airtable-fake';
 import type { AirtableFake } from './helpers/airtable-fake';
 import { ConnectionsService } from '../src/connections/connections.service';
+import { MembersProjectionSubscriber } from '../src/members/members-projection.subscriber';
 import type { ConnectionFetcher } from '../src/connections/providers/types';
 import { AirtableImportService } from '../src/airtable-import/airtable-import.service';
 import { CREDENTIAL_REFUSAL } from '../src/imports/credential-guard';
@@ -58,6 +59,10 @@ async function freshWorkspace(label: string, opts: { connect?: boolean; member?:
     const res = await api(owner.token, ws, 'POST', '/connections', { provider: 'airtable', name: 'Airtable', auth: { api_key: TOKEN } });
     expect(res.statusCode, res.body).toBe(201);
   }
+  // Ticket #1542: creating the workspace (and each person joining it) starts the Members projection in the BACKGROUND, and that creates the
+  // workspace's system Members database a few milliseconds later. A test that took its "before" footprint inside that window saw one database
+  // appear during a request that wrote nothing. Waiting here means no test starts while the workspace is still being set up behind its back.
+  await app.get(MembersProjectionSubscriber).settle(ws);
   return { ws, member };
 }
 
@@ -116,7 +121,9 @@ async function snapshot(ws: string) {
 async function footprint(ws: string) {
   return {
     spaces: await count('select count(*) n from spaces where workspace_id = $1', [ws]),
-    databases: await count('select count(*) n from databases where workspace_id = $1', [ws]),
+    // the system databases (Members) are the workspace's own, created by the background projection, never by an import: counting them made this
+    // footprint move on its own (ticket #1542). fields and records below already leave them out the same way.
+    databases: await count('select count(*) n from databases where workspace_id = $1 and system_key is null', [ws]),
     fields: await count('select count(*) n from fields f join databases d on d.id = f.database_id where d.workspace_id = $1 and d.system_key is null', [ws]),
     records: await count('select count(*) n from records r join databases d on d.id = r.database_id where d.workspace_id = $1 and d.system_key is null', [ws]),
     relations: await count('select count(*) n from relations where workspace_id = $1', [ws]),
