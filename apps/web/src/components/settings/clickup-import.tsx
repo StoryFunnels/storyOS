@@ -306,7 +306,7 @@ function PreviewView({ preview, stale, now, comments }: { preview: ClickUpPrevie
           <ul className="mt-2 flex flex-col gap-1 text-body text-ink-secondary">
             {lists.map((l) => (
               <li key={l.id}>
-                <span className="text-ink">{[l.space, l.folder, l.name].filter(Boolean).join(' / ')}</span>: {l.tasks === null ? 'tasks not counted' : `${l.tasks.toLocaleString('en-US')} tasks`}
+                <span className="text-ink">{[l.space, l.folder, l.name].filter(Boolean).join(' / ')}</span>: {l.tasks === null ? 'task count not known yet' : `${l.tasks.toLocaleString('en-US')} tasks`}
               </li>
             ))}
           </ul>

@@ -48,7 +48,7 @@ describe('the ClickUp chooser (ticket #1504)', () => {
     expect(coveredByChoice(q1, ['space:2'])).toBe(false);
   });
   it('says a task count ClickUp did not give is not counted, never 0', () => {
-    expect(itemSize(items[4]!)).toBe('tasks: not counted');
+    expect(itemSize(items[4]!)).toBe('task count not known yet');
     expect(itemSize(items[0]!)).toBe('3 lists · 40 tasks');
     expect(itemSize({ id: 'x', name: 'x', kind: 'list', counts: { tasks: 0 } })).toBe('0 tasks');
   });
@@ -84,7 +84,7 @@ describe('the call limit (ticket #1504)', () => {
     const space = { id: 'space:1', name: 'Product', kind: 'space' as const, counts: { lists: 3, tasks: 40 } };
     expect(itemSize(space, true)).toBe('3 lists · at least 40 tasks');
     expect(itemSize(space, false)).toBe('3 lists · 40 tasks');
-    expect(itemSize({ id: 'list:9', name: 'Bugs', kind: 'list', counts: { tasks: null } }, true)).toBe('tasks: not counted');
+    expect(itemSize({ id: 'list:9', name: 'Bugs', kind: 'list', counts: { tasks: null } }, true)).toBe('task count not known yet');
   });
 });
 
@@ -102,9 +102,9 @@ describe('a preview describes exactly one choice (ticket #1504)', () => {
 
 describe('words for a preview, a run and a report', () => {
   const preview = (over: Partial<ClickUpPreview> = {}): ClickUpPreview => ({ preview_id: 'p', expires_at: '2030-01-01T00:00:00Z', total: 40, counts: { spaces: 1, folders: 1, lists: 3 }, mapping: [], will_not_come_across: [], ...over });
-  it('the headline says tasks are not counted when ClickUp gave no total', () => {
+  it('the headline says the task count is not known when ClickUp gave no total', () => {
     expect(clickupHeadline(preview())).toEqual(['1 space', '1 folder', '3 lists', '40 tasks']);
-    expect(clickupHeadline(preview({ total: null }))).toContain('tasks: not counted');
+    expect(clickupHeadline(preview({ total: null }))).toContain('task count not known yet');
   });
   it('a running line uses only the numbers the run reports', () => {
     expect(clickupRunningLine({ run_id: 'r', state: 'running', progress: { stage: 'records', lists_done: 1, lists_total: 3, tasks_written: 120, api_calls: 15 } })).toBe('Copying tasks · list 2 of 3 · 120 tasks written · 15 ClickUp calls used');
@@ -146,5 +146,15 @@ describe('the screen', () => {
   it('keeps the workspace-home link when the report names no spaces, and links each space when it does', () => {
     expect(src).toContain('open the workspace');
     expect(src).toContain('/s/${s.id}');
+  });
+});
+
+describe('the headline matches the tree when a list is uncounted (ticket #1504)', () => {
+  const base = { preview_id: 'p', expires_at: '', total: 40, counts: { lists: 3 }, mapping: [], will_not_come_across: [] };
+  it('says "at least" when any list has no count, plain when all have one', () => {
+    const lists = (a: number | null) => [{ id: '1', name: 'Q1', space: 'P', folder: null, tasks: 20, statuses: [], fields: 1 }, { id: '2', name: 'Bugs', space: 'P', folder: null, tasks: a, statuses: [], fields: 1 }];
+    expect(clickupHeadline({ ...base, detail: { lists: lists(null) } })).toContain('at least 40 tasks');
+    expect(clickupHeadline({ ...base, detail: { lists: lists(20) } })).toContain('40 tasks');
+    expect(clickupHeadline({ ...base, detail: { lists: lists(20) } })).not.toContain('at least 40 tasks');
   });
 });

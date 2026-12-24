@@ -130,7 +130,7 @@ export function itemSize(item: ClickUpItem, partial = false): string {
   } else if (item.kind === 'folder') {
     if (typeof c.lists === 'number') parts.push(`${c.lists.toLocaleString('en-US')} ${c.lists === 1 ? 'list' : 'lists'}`);
   }
-  if (c.tasks === null || c.tasks === undefined) parts.push('tasks: not counted');
+  if (c.tasks === null || c.tasks === undefined) parts.push('task count not known yet');
   else if (partial) parts.push(`at least ${c.tasks.toLocaleString('en-US')} ${c.tasks === 1 ? 'task' : 'tasks'}`);
   else parts.push(`${c.tasks.toLocaleString('en-US')} ${c.tasks === 1 ? 'task' : 'tasks'}`);
   return parts.join(' · ');
@@ -142,7 +142,8 @@ export function clickupHeadline(p: ClickUpPreview): string[] {
   const out: string[] = [];
   const n = (v: number | null | undefined, one: string, many: string) => (typeof v === 'number' ? `${v.toLocaleString('en-US')} ${v === 1 ? one : many}` : null);
   for (const s of [n(c.spaces, 'space', 'spaces'), n(c.folders, 'folder', 'folders'), n(c.lists, 'list', 'lists')]) if (s) out.push(s);
-  out.push(p.total === null ? 'tasks: not counted' : (n(p.total, 'task', 'tasks') as string));
+  const someUncounted = (p.detail?.lists ?? []).some((l) => l.tasks === null);
+  out.push(p.total === null ? 'task count not known yet' : someUncounted ? `at least ${n(p.total, 'task', 'tasks')}` : (n(p.total, 'task', 'tasks') as string));
   return out;
 }
 
