@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'airtable' | 'clickup' | 'asana' | 'openai'
+  | 'apify' | 'airtable' | 'clickup' | 'notion' | 'asana' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -260,6 +260,13 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'A personal API token, to import spaces, folders and lists',
     backing: { kind: 'connections', providers: ['clickup'], connect: [{ providerId: 'clickup', label: 'Connect ClickUp' }] },
     disconnectEffect: 'The ClickUp import stops being able to read your spaces. Everything already imported stays.',
+  },
+  {
+    id: 'notion',
+    label: 'Notion',
+    blurb: 'An internal integration token, to import databases and pages',
+    backing: { kind: 'connections', providers: ['notion'], connect: [{ providerId: 'notion', label: 'Connect Notion' }] },
+    disconnectEffect: 'The Notion import stops being able to read your databases and pages. Everything already imported stays.',
   },
   {
     id: 'asana',

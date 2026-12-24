@@ -49,6 +49,7 @@ export function looksLikeDocsReader(source) {
  */
 export const DOCS_READERS = [
   { file: 'apps/api/src/config/selfhost-files.test.ts', reads: 'apps/docs/…/self-hosting/{overview,configuration}.md, docs/self-hosting.md (the exact commands the quickstart tells people to run; the #1831 breakage)' },
+  { file: 'apps/api/src/notion-import/notion-blocks.test.ts', reads: 'docs/architecture/notion-block-mapping.md (the page lists exactly the block types the importer\'s table does; no database needed)' },
   { file: 'apps/api/test/ai-field-pending.test.ts', reads: 'docs/api/openapi.json (the committed spec documents the record response)' },
   { file: 'apps/web/src/lib/personal-space-copy.unit.test.ts', reads: 'docs/architecture/personal-space.md (the privacy sentence, word for word)' },
   { file: 'packages/mcp/src/coverage.test.ts', reads: 'docs/api/openapi.json (every endpoint has a tool or an exclusion)' },

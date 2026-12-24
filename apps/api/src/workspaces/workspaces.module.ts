@@ -54,7 +54,6 @@ import { WorkspacesService } from './workspaces.service';
   ],
   // ActivationService (#980): the ONE definition of "an AI client is connected", read by the checklist, the activation event and
   // the agent-run on-ramp step.
-  // FoldersService (ticket #1504): the ClickUp importer makes a sidebar folder for each ClickUp folder.
   exports: [WorkspaceAccessGuard, SpacesService, WorkspacesService, ActivationService, FoldersService],
 })
 export class WorkspacesModule {}
