@@ -45,3 +45,17 @@ describe('Pick candidates', () => {
     for (const s of ['a', 'deal-desk', 'agency-os', 'zzz', 'shop-os', 'x1']) expect(['c2', 'c3', 'c4', 'c5', 'c6', 'c7']).toContain(fallbackColour(s));
   });
 });
+
+describe('personLines: what a person reads about a pack that is not installed (PR #1847 review)', () => {
+  const api409 = 'Fern comes with the Agency OS pack, which is not installed. Hiring installs it and adds: 3 databases. Send confirm_pack_install: true to go ahead.';
+  const warn = 'Hiring Fern installs the Agency OS pack first. It adds: 3 databases.';
+  it('never shows the API instruction, and never the pack list twice', () => {
+    expect(personLines([api409], { packSection: true })).toEqual([]);
+    expect(personLines([warn], { packSection: true })).toEqual([]);
+  });
+  it('keeps every other sentence, and the pack warning when there is no pack section to say it', () => {
+    const other = 'Agents are not set up in this workspace yet: hiring sets up the Agents space first.';
+    expect(personLines([api409, other, warn], { packSection: true })).toEqual([other]);
+    expect(personLines([warn], { packSection: false })).toEqual([warn]);
+  });
+});
