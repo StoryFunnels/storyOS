@@ -112,8 +112,12 @@ function byOf(c: RawChange): ChangeRow['by'] {
   return name || at ? { name, at } : null;
 }
 
+/** Settings whose value is a scalar or an object even when it is an array: rich text, never a list of entries. */
+const NOT_LISTS: ReadonlySet<string> = new Set(['goal', 'instructions', 'voice', 'traits', 'level', 'monthly_token_budget', 'monthly_run_cap']);
+
 function rowFor(c: RawChange, part: ChangePart): ChangeRow {
-  const isList = Array.isArray(c.live) && Array.isArray(c.signed);
+  // By the setting, never the value's shape: goal and instructions are rich text, which is an array too (it showed "[object Object]").
+  const isList = !NOT_LISTS.has(c.setting) && Array.isArray(c.live) && Array.isArray(c.signed);
   const key = `${c.section}.${c.setting}:${part}`;
   let scalar: ChangeRow['scalar'] = null;
   let kept: string[] = [];

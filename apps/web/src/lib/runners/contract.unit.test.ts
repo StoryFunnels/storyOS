@@ -86,3 +86,25 @@ describe('a refused signature', () => {
     expect(classifySignFailure(500, undefined)).toBe('other');
   });
 });
+
+describe('rich-text settings are shown as text, not as a list (Vera, ticket #1519)', () => {
+  const doc = (text: string) => [{ type: 'paragraph', content: [{ type: 'text', text }] }];
+  for (const setting of ['goal', 'instructions']) {
+    it(`${setting}: a change from a non-empty signed value to a non-empty live one reads as words`, () => {
+      const c = change({ setting, section: 'role', label: setting, kind: 'changes', signed: doc('Old words'), live: doc('New words') });
+      const row = groupChanges([c]).waits[0]!;
+      expect(row.scalar).toEqual({ signed: 'Old words', live: 'New words' });
+      expect(JSON.stringify(row)).not.toContain('[object Object]');
+      expect(row.kept).toEqual([]);
+    });
+  }
+  it('voice, Always and Never still read right next to them', () => {
+    const v = groupChanges([change({ setting: 'voice', section: 'personality', kind: 'changes', signed: 'Short', live: 'Long' })]).waits[0]!;
+    expect(v.scalar).toEqual({ signed: 'Short', live: 'Long' });
+    for (const setting of ['always', 'never']) {
+      const l = groupChanges([change({ setting, section: 'personality', kind: 'changes', signed: ['a'], live: ['a', 'b'], added: ['b'] })]).waits[0]!;
+      expect(l.scalar).toBeNull();
+      expect(l.added).toEqual(['b']);
+    }
+  });
+});
