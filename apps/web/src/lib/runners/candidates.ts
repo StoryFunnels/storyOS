@@ -1,0 +1,77 @@
+import type { AgentCandidate, CandidateAdds } from '@storyos/schemas';
+
+/**
+ * Ticket #1519, Pick: the agents a person can hire (`GET .../agents/candidates`, ticket #1526), as the design's cards. Everything the
+ * page says about a candidate comes from that response; nothing here is a copy of it. The kinds of work in the design (Sales, Clients,
+ * ...) are NOT in the response, so the filters below are the ones the response can answer.
+ */
+export type PickFilter = 'all' | 'templates' | 'packs';
+
+export const PICK_FILTERS: ReadonlyArray<{ key: PickFilter; label: string }> = [
+  { key: 'all', label: 'All' },
+  { key: 'templates', label: 'Templates' },
+  { key: 'packs', label: 'From packs' },
+];
+
+export function filterCandidates(list: readonly AgentCandidate[], filter: PickFilter): AgentCandidate[] {
+  if (filter === 'templates') return list.filter((c) => c.source === 'template');
+  if (filter === 'packs') return list.filter((c) => c.source === 'pack');
+  return [...list];
+}
+
+/** The small label in a card's header: the pack it comes with, or "Template". */
+export function candidateTag(c: AgentCandidate): string {
+  return c.source === 'pack' ? (c.pack?.name ?? 'Pack') : 'Template';
+}
+
+const ADD_WORDS: ReadonlyArray<[keyof CandidateAdds, string, string]> = [
+  ['databases', 'database', 'databases'],
+  ['views', 'view', 'views'],
+  ['automations', 'automation', 'automations'],
+  ['agents', 'agent', 'agents'],
+  ['triggers', 'trigger', 'triggers'],
+];
+
+/** "3 databases, 2 views and 1 automation": what installing a pack adds, only the kinds that are not empty. Null when it adds nothing. */
+export function addsSummary(adds: CandidateAdds): string | null {
+  const parts = ADD_WORDS.flatMap(([k, one, many]) => (adds[k].length === 0 ? [] : [`${adds[k].length} ${adds[k].length === 1 ? one : many}`]));
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/** The one line under a card that is not ready to hire as it stands. Null for a ready one: a ready card says nothing extra. */
+export function readinessLine(c: AgentCandidate): string | null {
+  if (c.status === 'ready') return null;
+  if (c.status === 'needs_pack') {
+    const adds = c.pack ? addsSummary(c.pack.adds) : null;
+    return `Comes with the ${c.pack?.name ?? 'pack'} pack${adds ? `, which adds ${adds}` : ''}.`;
+  }
+  const unmet = c.needs.find((n) => !n.met);
+  // The API's `say` already reads "needs a database with ...".
+  return unmet ? `${unmet.say.charAt(0).toUpperCase()}${unmet.say.slice(1)}` : 'Needs something set up first.';
+}
+
+/** The databases to send: only those the person ticked, and only ones the response offered for a need. Never a guess. */
+export function chosenDatabaseIds(c: AgentCandidate, ticked: ReadonlySet<string>): string[] {
+  const offered = new Set(c.needs.flatMap((n) => n.databases.map((d) => d.id)));
+  return [...ticked].filter((id) => offered.has(id));
+}
+
+/**
+ * The drawn ones first (a raven and sample work: the cards that look finished), then the rest in the order the API gave. A stable
+ * sort, so two candidates that are alike keep the API's order.
+ */
+export function pickOrder(list: readonly AgentCandidate[]): AgentCandidate[] {
+  const drawn = (c: AgentCandidate) => (c.raven ? 0 : 1);
+  return list.map((c, i) => ({ c, i })).sort((a, b) => drawn(a.c) - drawn(b.c) || a.i - b.i).map((x) => x.c);
+}
+
+/** The palette colours a card may wear (never gold, `--c1`, which only means an agent is acting or waiting). */
+const CARD_COLOURS = ['c2', 'c3', 'c4', 'c5', 'c6', 'c7'] as const;
+
+/** A drawn candidate wears its raven's colour (the caller passes it); anyone else gets a stable colour from the pack they come in. */
+export function fallbackColour(seed: string): string {
+  let h = 0;
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CARD_COLOURS[h % CARD_COLOURS.length]!;
+}

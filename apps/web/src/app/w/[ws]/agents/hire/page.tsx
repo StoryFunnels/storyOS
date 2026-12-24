@@ -1,10 +1,10 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { HirePage } from '@/components/runners/hire-page';
+import { PickPage } from '@/components/runners/pick-page';
 
-/** Ticket #1519 - Hire an agent, as a page (the design's Adjust), not a dialog. The component carries the screen; this route only names it. */
-export default function HireAgentRoute() {
+/** Ticket #1519 - Pick: the agents this workspace can hire. "Start from blank" is the sibling route `blank`. */
+export default function PickRoute() {
   const { ws } = useParams<{ ws: string }>();
-  return <HirePage ws={ws} />;
+  return <PickPage ws={ws} />;
 }
