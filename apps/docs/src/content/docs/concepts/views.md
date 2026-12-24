@@ -770,7 +770,7 @@ a choice you make with a finger is that phone's own and does not change the view
 - **Tables.** The left edge (checkbox, row number, delete) stays in view while you scroll sideways, on a computer too, and
   the number lines up whatever its length. The frozen columns take at most about half the screen: the ID stays frozen only while **Name** keeps
   room to read, otherwise it scrolls with the rest (the saved freezing is not changed). A column's menu has **Width on this
-  phone**, **Fit to content** and a way back to the default, and its edge has a handle you drag with a finger. The button that opens a record in a row works.
+  phone**, **Fit to content** and a way back to the default, and its edge has a handle you drag with a finger. The open button in a row opens the record again.
 - **Timeline.** The bars are on screen without scrolling sideways: only **Name** (and the ID, when it fits) is frozen.
 - **Calendar.** The **Week** shows three days from today, and a sideways swipe moves it on. A crowded day shows as many records as fit
   side by side and counts the rest as **+N**; pressing it opens that day alone, without changing the mode saved on the view.
