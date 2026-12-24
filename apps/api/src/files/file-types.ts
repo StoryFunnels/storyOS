@@ -19,6 +19,12 @@ import { sniffImageMime } from './image-sniff';
  *
  * NEVER ALLOWED (named in the report so the admin knows): HTML, SVG, XML/XHTML, JavaScript, MHTML and any other text a browser would run
  * as a page. They are not on the list, and the text sniffer below rejects markup outright even for a `.txt` or `.csv` name.
+ *
+ * TEXT, ticket #1536. Plain text (`.txt`), CSV (`.csv`) and Markdown (`.md`) have no signature, and Linear serves a Markdown file as
+ * `application/octet-stream`, so they are taken by NAME + CONTENT, in this one place (`TEXT_TYPES`, `sniffText`, `textGuard`), for every
+ * importer that goes through `FilesService.storeImportedFile`: the name must end in one of the three, and the whole content (not only the
+ * first bytes) must be valid UTF-8 with no NUL byte. The declared type is never consulted. A text file is stored with a text type and is
+ * ALWAYS served as an opaque download (`serveModeOf` gives `attachment`), so even a Markdown file that is really a web page cannot run.
  */
 export type FileKind = 'image' | 'video' | 'pdf' | 'archive' | 'office' | 'text';
 export type ServeMode = 'image' | 'media' | 'pdf' | 'attachment';
@@ -65,42 +71,97 @@ function sniffZip(head: Buffer, filename: string): ClassifiedFile | null {
   return office[ext] ? { mime: office[ext]!, kind: 'office' } : { mime: 'application/zip', kind: 'archive' };
 }
 
+/** The text types taken by name, and the type each is stored as. ONE table: the copy, the dry run and the stored name all read it (ticket #1536). */
+export const TEXT_TYPES: Record<string, { mime: string }> = {
+  txt: { mime: 'text/plain' },
+  csv: { mime: 'text/csv' },
+  md: { mime: 'text/markdown' },
+};
+export const isTextName = (filename: string): boolean => Object.hasOwn(TEXT_TYPES, extensionOf(filename));
+
 /**
- * Plain text and CSV have no signature, so they are accepted only when the NAME says `.txt` or `.csv`, the head has no NUL byte, is valid
- * UTF-8, and does not look like markup or script (it does not start with `<`, and holds no `<script` / `<html` / `<svg`). It is served as a
- * download in any case; this is a second wall, not the only one.
+ * Plain text, CSV and Markdown have no signature, so they are accepted only when the NAME says `.txt`, `.csv` or `.md`, the head has no NUL
+ * byte, is valid UTF-8 (and `textGuard` holds the rest of the file to the same), and, for `.txt` and `.csv`, does not look like markup or
+ * script (it does not start with `<`, and holds no `<script` / `<html` / `<svg`). It is served as a download in any case; this is a second
+ * wall, not the only one.
+ *
+ * MARKDOWN IS ALLOWED TO CONTAIN HTML (a README starts with `<img>`, a note folds with `<details>`): an HTML-looking `.md` is still text,
+ * so it is taken, and it is safe because of how it is SERVED (a download of opaque bytes, `nosniff`, a sandbox CSP), which a test proves
+ * through the real route. A file that is not text at all (a picture, a PDF, a zip, a binary) is refused under a `.md` name rather than stored
+ * under its real type: a name that says Markdown promises text.
  */
 function sniffText(head: Buffer, filename: string): ClassifiedFile | null {
   const ext = extensionOf(filename);
-  if (ext !== 'txt' && ext !== 'csv') return null;
+  const type = Object.hasOwn(TEXT_TYPES, ext) ? TEXT_TYPES[ext]! : null;
+  if (!type) return null;
   if (head.includes(0)) return null;
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(head.subarray(0, head.length));
   } catch {
-    // The head may end in the middle of a multi-byte character; only a failure before the last 4 bytes means the text is not UTF-8.
+    // A head cut off at SNIFF_BYTES may end in the middle of a multi-byte character; only a failure before the last 4 bytes means the text is
+    // not UTF-8. A file that ENDS inside the head has no such excuse: a broken character at its end is a broken file.
+    if (head.length < SNIFF_BYTES) return null;
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(head.subarray(0, Math.max(0, head.length - 4)));
     } catch {
       return null;
     }
   }
-  const lead = text.replace(/^\uFEFF/, '').trimStart();
-  if (lead.startsWith('<')) return null;
-  if (/<\s*(script|html|svg|iframe|\?xml|!doctype)/i.test(text)) return null;
-  return ext === 'csv' ? { mime: 'text/csv', kind: 'text' } : { mime: 'text/plain', kind: 'text' };
+  if (ext !== 'md') {
+    const lead = text.replace(/^\uFEFF/, '').trimStart();
+    if (lead.startsWith('<')) return null;
+    if (/<\s*(script|html|svg|iframe|\?xml|!doctype)/i.test(text)) return null;
+  }
+  return { mime: type.mime, kind: 'text' };
+}
+
+/**
+ * The check on EVERYTHING after the head, for a file stored as text: no NUL byte and valid UTF-8 from the first byte to the last. The head
+ * check cannot see a binary tail, and a text file is held to the same rule over its whole length. Feed it every chunk in order; `finish()`
+ * answers for the end (a multi-byte character cut off by the end of the file). Each returns false when the content is not text.
+ */
+export function textGuard(): { chunk(bytes: Uint8Array): boolean; finish(): boolean } {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return {
+    chunk(bytes) {
+      if (bytes.includes(0)) return false;
+      try {
+        decoder.decode(bytes, { stream: true });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    finish() {
+      try {
+        decoder.decode();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 export const extensionOf = (filename: string): string => /\.([A-Za-z0-9]{1,8})$/.exec(filename.trim())?.[1]?.toLowerCase() ?? '';
+
+/** The types that have a signature (pictures, video, PDF, zip). */
+function sniffBinary(head: Buffer, filename: string): ClassifiedFile | null {
+  const image = sniffImageMime(head);
+  if (image) return { mime: image, kind: 'image' };
+  return sniffIsoVideo(head) ?? sniffWebm(head) ?? sniffPdf(head) ?? sniffZip(head, filename);
+}
 
 /**
  * What the file is, from its first `SNIFF_BYTES` bytes, or null when it is not on the allow-list. `filename` is used for the two things
  * bytes cannot say (a plain-text file, and which Office label a zip gets) and for nothing that makes a file more servable.
  */
 export function classifyFile(head: Buffer, filename = ''): ClassifiedFile | null {
-  const image = sniffImageMime(head);
-  if (image) return { mime: image, kind: 'image' };
-  return sniffIsoVideo(head) ?? sniffWebm(head) ?? sniffPdf(head) ?? sniffZip(head, filename) ?? sniffText(head, filename);
+  // A name that says Markdown promises text: a picture, video, PDF or zip under it is refused (ticket #1536), not stored under its real type.
+  const binary = sniffBinary(head, filename);
+  if (extensionOf(filename) === 'md') return binary ? null : sniffText(head, filename);
+  return binary ?? sniffText(head, filename);
 }
 
 /**
@@ -121,6 +182,7 @@ export function describeRefused(head: Buffer): string {
   if (head.length >= 4 && ascii(head, 0, 4) === 'RIFF') return 'riff';
   if (head.length >= 3 && ascii(head, 0, 3) === 'ID3') return 'mp3';
   if (text.startsWith('mime-version') || text.startsWith('from:')) return 'mhtml';
+  if (head.includes(0)) return 'binary'; // none of the named kinds above, and a NUL byte: not text (ticket #1536)
   return 'unknown';
 }
 
@@ -147,7 +209,7 @@ const EXTENSION_OF_MIME: Record<string, string> = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
-  'text/plain': 'txt', 'text/csv': 'csv',
+  'text/plain': 'txt', 'text/csv': 'csv', 'text/markdown': 'md',
 };
 
 /** The name as it was, with the extension of what its bytes are added ONLY when the name has none ("Demo clip" -> "Demo clip.webm"): a copy opens in the right program. */
@@ -162,8 +224,12 @@ export function withExtensionOf(filename: string, mime: string): string {
  */
 export function declaredTypeAllowed(declared: string | null, filename: string): boolean {
   const mime = (declared ?? '').split(';')[0]!.trim().toLowerCase();
+  const ext = extensionOf(filename);
+  const nameIsOnTheList = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'webm', 'mov', 'pdf', 'zip', 'docx', 'xlsx', 'pptx', ...Object.keys(TEXT_TYPES)].includes(ext);
+  // A text type is taken by NAME (`sniffText`), whatever the host declares (Linear says `application/octet-stream` for a Markdown file),
+  // so the prediction goes by the name for a text type and for a generic one alike (ticket #1536).
+  if (mime && Object.values(TEXT_TYPES).some((t) => t.mime === mime)) return nameIsOnTheList;
   if (mime && EXTENSION_OF_MIME[mime]) return true;
   if (mime && mime !== 'application/octet-stream' && mime !== 'binary/octet-stream') return false;
-  const ext = extensionOf(filename);
-  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'webm', 'mov', 'pdf', 'zip', 'docx', 'xlsx', 'pptx', 'txt', 'csv'].includes(ext);
+  return nameIsOnTheList;
 }

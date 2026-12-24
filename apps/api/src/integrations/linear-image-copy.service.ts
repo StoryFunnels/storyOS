@@ -8,7 +8,7 @@ import { FilesService, importedFileMaxBytes } from '../files/files.service';
 import { dispositionFilename } from '../files/remote-file-fetch';
 import { recordLinearImageCopyEvent } from '../activity/structural-events';
 import { findLinearUploadNames, findLinearUploadUrls, linearUploadKey, redactLinearUrl, rewriteLinearUploadUrls } from './linear-image-urls';
-import { declaredTypeAllowed } from '../files/file-types';
+import { declaredTypeAllowed, isTextName } from '../files/file-types';
 import { fetchLinearUploadStream, probeLinearUpload, type LinearUploadFetchOptions } from './linear-upload-fetch';
 
 /**
@@ -98,6 +98,12 @@ export interface DryRunFile {
   verdict: 'would_copy' | 'over_limit' | 'type_not_allowed' | 'unknown' | 'not_checked';
   probe_error?: ImageFailureReason;
   http_status?: number;
+  /**
+   * `must_be_text` (ticket #1536): the file is taken by its NAME as text (`.txt`, `.csv`, `.md`), whatever type the host declares, and only if
+   * its content turns out to be text. Headers cannot say that, so a `would_copy` with this is "will copy IF the content is text"; the
+   * copy decides after the download and lists the file as `type_not_allowed` (`not_text`, `binary`) when it is not.
+   */
+  content_check?: 'must_be_text';
 }
 
 export interface DryRunSummary {
@@ -398,7 +404,7 @@ export class LinearImageCopyService {
         else verdict = 'would_copy';
         if (verdict === 'type_not_allowed') tally.type_not_allowed++;
         if (verdict === 'over_limit') tally.over_limit++;
-        files.push({ ...base, name, declared_type: got.contentType, size_bytes: size, verdict });
+        files.push({ ...base, name, declared_type: got.contentType, size_bytes: size, verdict, ...(isTextName(name) && verdict !== 'type_not_allowed' ? { content_check: 'must_be_text' as const } : {}) });
       }
       if (i < addresses.length - 1) await (this.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(150); // serial and unhurried: the host is shared
     }
