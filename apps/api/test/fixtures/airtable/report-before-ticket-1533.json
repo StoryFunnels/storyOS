@@ -1,0 +1,98 @@
+{
+ "source": "airtable",
+ "run_id": "<run>",
+ "state": "done",
+ "counts": {
+  "links": 226,
+  "tables": 3,
+  "created": 207,
+  "records": 207,
+  "updated": 0,
+  "attachments": 3,
+  "records_failed": 0,
+  "static_copy_fields": 8,
+  "fields_not_imported": 2,
+  "api_calls": 6,
+  "rate_limited_waits": 0
+ },
+ "did_not_come_across": [
+  {
+   "why": "A button is an action in Airtable, not data. StoryOS has no equivalent that could run it, so it is not imported.",
+   "what": "Pinewood Import Test / Projects.Open (button)"
+  },
+  {
+   "why": "The star icon and colour of the rating are not carried over; the value is a plain number.",
+   "what": "Pinewood Import Test / Clients.Rating (rating)"
+  },
+  {
+   "what": "Pinewood Import Test / Projects.Label (formula)",
+   "why": "copied once as plain values; a formula is not recalculated in StoryOS: its values are copied once as plain data."
+  },
+  {
+   "what": "Pinewood Import Test / Projects.Client email (multipleLookupValues)",
+   "why": "copied once as plain values; a lookup is not recalculated in StoryOS: its values are copied once as plain data."
+  },
+  {
+   "what": "Pinewood Import Test / Projects.Task hours (rollup)",
+   "why": "copied once as plain values; a rollup is not recalculated in StoryOS: its values are copied once as plain data."
+  },
+  {
+   "what": "Pinewood Import Test / Projects.Task count (count)",
+   "why": "copied once as plain values; a count is not recalculated in StoryOS: its values are copied once as plain data."
+  },
+  {
+   "what": "Pinewood Import Test / Projects.Number (autoNumber)",
+   "why": "copied once as plain values; an auto number is not recalculated in StoryOS: its values are copied once as plain data."
+  },
+  {
+   "what": "Pinewood Import Test / Projects.Created (createdTime)",
+   "why": "copied once as plain values; a created time is not recalculated in StoryOS: its values are copied once as plain data."
+  },
+  {
+   "what": "Pinewood Import Test / Projects.Code (barcode)",
+   "why": "copied once as plain values; The barcode type is not carried over: the code text comes across as plain text."
+  },
+  {
+   "what": "Pinewood Import Test / Projects.Summary (aiText)",
+   "why": "copied once as plain values; The AI prompt is not carried over: the generated text comes across as plain text (nothing for a cell that is still generating or failed)."
+  },
+  {
+   "what": "Person Sam Example <sam.example@example.com> (71 cells)",
+   "why": "not a member of this workspace, so the cell was left empty (nobody is invited)"
+  }
+ ],
+ "problems": [],
+ "detail": {
+  "tables": [
+   {
+    "base": "Pinewood Import Test",
+    "table": "Clients",
+    "records": 12
+   },
+   {
+    "base": "Pinewood Import Test",
+    "table": "Projects",
+    "records": 155
+   },
+   {
+    "base": "Pinewood Import Test",
+    "table": "Tasks",
+    "records": 40
+   }
+  ],
+  "attachments": {
+   "stored": 3,
+   "already_there": 0,
+   "failed": 0
+  },
+  "people": {
+   "seen": 2,
+   "matched_to_members": 1,
+   "not_members": 1
+  },
+  "api_calls": {
+   "used": 6,
+   "rate_limited_waits": 0
+  }
+ }
+}

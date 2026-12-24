@@ -11,7 +11,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Logger } from '@nestjs/common';
 import { createTestApp } from './helpers/app';
 import { signUpUser } from './helpers/users';
-import { call, joinAs } from './helpers/members';
+import { call, grant, joinAs, setRestricted } from './helpers/members';
 import type { Person } from './helpers/members';
 import { connectTestDb } from './helpers/db';
 import { AIRTABLE_BASE_ID, AT, FID, makeAirtableFake } from './helpers/airtable-fake';
@@ -20,6 +20,11 @@ import { ConnectionsService } from '../src/connections/connections.service';
 import { MembersProjectionSubscriber } from '../src/members/members-projection.subscriber';
 import type { ConnectionFetcher } from '../src/connections/providers/types';
 import { AirtableImportService } from '../src/airtable-import/airtable-import.service';
+import { AirtableImportSource } from '../src/airtable-import/airtable-import-source';
+import { DB } from '../src/db/db.module';
+import { memberships } from '../src/db/schema';
+import { and, eq } from 'drizzle-orm';
+import type { ImportContext } from '../src/imports/import-source';
 import { CREDENTIAL_REFUSAL } from '../src/imports/credential-guard';
 import { planBase } from '../src/airtable-import/airtable-plan';
 import { SCALAR_DESTINATIONS } from '../src/airtable-import/airtable-mapping';
@@ -717,6 +722,114 @@ describe('a credential in an import request is refused by the RULE and never ech
   });
 });
 
+// ───────────────────────── ticket #1533: the report names the spaces it made ─────────────────────────
+describe('the report names the spaces the import made (ticket #1533)', () => {
+  let ws: string;
+  let member: Person;
+  let runId: string;
+  let report: Awaited<ReturnType<typeof runImport>>['report'];
+  let spaceId: string;
+
+  const source = () => app.get(AirtableImportSource);
+  /** The report as a person with this membership would get it. The route refuses a non-admin (the importer is admin-only), so the filter is
+   *  reached the way the route reaches it: through the source, with the caller's REAL membership row. */
+  async function reportAs(person: Person): Promise<{ detail: { spaces: Array<{ id: string; name: string }> } }> {
+    const row = await app.get(DB).query.memberships.findFirst({ where: and(eq(memberships.workspaceId, ws), eq(memberships.userId, person.id)) });
+    const ctx: ImportContext = { membership: row!, workspaceId: ws, userId: person.id };
+    return (await source().report(ctx, runId)) as never;
+  }
+  const restore = (id: string) => pool.query('update spaces set deleted_at = null where id = $1', [id]);
+
+  beforeAll(async () => {
+    const made = await freshWorkspace('spaces report');
+    ws = made.ws;
+    member = made.member!;
+    svc.seams = { transport: makeFake(member).transport, sleep: async () => undefined };
+    const result = await runImport(ws);
+    runId = result.runId;
+    report = result.report;
+    spaceId = (await q<{ id: string }>('select id from spaces where workspace_id = $1 and name = $2', [ws, SPACE_NAME]))[0]!.id;
+  }, 120_000);
+  beforeEach(() => { svc.seams = { transport: fake.transport, sleep: async () => undefined }; });
+
+  it('lists one {id, name} for the one base the test base is, matching a hand count', async () => {
+    // Hand count: the Pinewood fake is ONE Airtable base, so the import made ONE space, and the space in the database is that one.
+    expect(await count('select count(*) n from spaces where workspace_id = $1 and name = $2', [ws, SPACE_NAME])).toBe(1);
+    expect(report.detail.spaces).toEqual([{ id: spaceId, name: SPACE_NAME }]);
+  });
+
+  it('changes nothing the report returned before: byte for byte the same once spaces is taken out, and spaces is the last key', () => {
+    const before = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/airtable/report-before-ticket-1533.json'), 'utf8');
+    const { spaces, ...detail } = report.detail;
+    expect(spaces).toHaveLength(1);
+    expect(JSON.stringify({ ...report, run_id: '<run>', detail })).toBe(JSON.stringify(JSON.parse(before)));
+    expect(Object.keys(report.detail)).toEqual(['tables', 'attachments', 'people', 'api_calls', 'spaces']);
+  });
+
+  it('leaves out a space that was deleted since the import: not an error, the rest of the report still answers', async () => {
+    await pool.query('update spaces set deleted_at = now() where id = $1', [spaceId]);
+    try {
+      const gone = (await api(owner.token, ws, 'GET', `/imports/runs/airtable/${runId}/report`));
+      expect(gone.statusCode, gone.body).toBe(200);
+      expect(gone.json().detail.spaces).toEqual([]);
+      expect(gone.json().detail.tables).toHaveLength(3);
+    } finally {
+      await restore(spaceId);
+    }
+    expect((await api(owner.token, ws, 'GET', `/imports/runs/airtable/${runId}/report`)).json().detail.spaces).toEqual([{ id: spaceId, name: SPACE_NAME }]);
+  });
+
+  it('names only the spaces the caller can open: a restricted space is not named to a member without a grant, and is again once granted', async () => {
+    expect((await reportAs(member)).detail.spaces).toEqual([{ id: spaceId, name: SPACE_NAME }]); // open workspace: the member sees it (what the filter must KEEP)
+    await setRestricted(app, owner.token, ws, 'space', spaceId, true);
+    try {
+      expect((await reportAs(member)).detail.spaces).toEqual([]);
+      expect((await api(owner.token, ws, 'GET', `/imports/runs/airtable/${runId}/report`)).json().detail.spaces).toEqual([{ id: spaceId, name: SPACE_NAME }]); // the admin still does
+      await grant(app, owner.token, ws, member.id, { space_id: spaceId }, 'viewer');
+      expect((await reportAs(member)).detail.spaces).toEqual([{ id: spaceId, name: SPACE_NAME }]);
+    } finally {
+      await setRestricted(app, owner.token, ws, 'space', spaceId, false);
+    }
+  });
+
+  it('a guest holding a grant on ONE DATABASE in the space is shown the space (the sidebar door, not assertSpace); a guest whose grant is on another space is not', async () => {
+    const dbId = (await databasesOf(ws))[0]!.id;
+    const withGrant = await joinAs(app, owner.token, ws, 'Spaces Report Guest A', 'guest', [{ database_id: dbId, role: 'viewer' }]);
+    const elsewhere = (await api(owner.token, ws, 'POST', '/spaces', { name: 'Pinewood Elsewhere' })).json().id as string;
+    const without = await joinAs(app, owner.token, ws, 'Spaces Report Guest B', 'guest', [{ space_id: elsewhere, role: 'viewer' }]); // a guest needs SOME grant: this one is on another space
+    expect((await reportAs(withGrant)).detail.spaces).toEqual([{ id: spaceId, name: SPACE_NAME }]);
+    expect((await reportAs(without)).detail.spaces).toEqual([]);
+  });
+
+  it('a partial run lists the spaces made so far, in the run\'s base order, once each, under the space\'s own name', async () => {
+    const second = (await api(owner.token, ws, 'POST', '/spaces', { name: 'Pinewood Second Base' })).json().id as string;
+    const state = (await q<{ s: { runs: Record<string, { base_ids: string[]; state: string }>; bases: Record<string, unknown> } }>("select settings -> 'airtable_imports' s from workspaces where id = $1", [ws]))[0]!.s;
+    const partial = 'partial-run-1533';
+    const merge = (runs: unknown, bases: unknown) => pool.query(
+      "update workspaces set settings = jsonb_set(settings, '{airtable_imports}', (settings -> 'airtable_imports') || $2::jsonb) where id = $1", [ws, JSON.stringify({ runs, bases })]);
+    try {
+      // base two has not made its space yet (space_id ''): the partial run names only the first
+      await merge({ ...state.runs, [partial]: { ...state.runs[runId], run_id: partial, state: 'running', base_ids: ['appSecondBase0001', AIRTABLE_BASE_ID, AIRTABLE_BASE_ID] } },
+        { ...state.bases, appSecondBase0001: { name: 'Second', space_id: '', tables: {}, relations: {} } });
+      const one = await api(owner.token, ws, 'GET', `/imports/runs/airtable/${partial}/report`);
+      expect(one.statusCode, one.body).toBe(200);
+      expect(one.json().detail.spaces).toEqual([{ id: spaceId, name: SPACE_NAME }]);
+      await merge({ ...state.runs, [partial]: { ...state.runs[runId], run_id: partial, state: 'running', base_ids: ['appSecondBase0001', AIRTABLE_BASE_ID] } },
+        { ...state.bases, appSecondBase0001: { name: 'Second', space_id: second, tables: {}, relations: {} } });
+      expect((await api(owner.token, ws, 'GET', `/imports/runs/airtable/${partial}/report`)).json().detail.spaces).toEqual([{ id: second, name: 'Pinewood Second Base' }, { id: spaceId, name: SPACE_NAME }]);
+    } finally {
+      await merge(state.runs, state.bases);
+    }
+  });
+
+  it('an unknown run id answers as before and carries no spaces', async () => {
+    const res = await api(owner.token, ws, 'GET', '/imports/runs/airtable/no-such-run/report');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().state).toBe('unknown');
+    expect(res.json().detail).toBeUndefined();
+  });
+});
+
 // ───────────────────────── the same thing through the MCP tool ─────────────────────────
 describe('through the one MCP tool', () => {
   type Mcp = { callTool(a: { name: string; arguments: Record<string, unknown> }): Promise<{ isError?: boolean; content: Array<{ type: string; text?: string }> }>; close(): Promise<void> };
@@ -764,6 +877,10 @@ describe('through the one MCP tool', () => {
     const report = await tool(ws, { action: 'report', source: 'airtable', run_id: run });
     expect(status.json().state).toBe('done');
     expect(report.json().counts).toMatchObject({ records: 207, api_calls: 6 });
+    // ticket #1533: the shared tool's report action carries the spaces the import made, with nothing else added to what it returned
+    const madeSpaces = await q<{ id: string; name: string }>('select id, name from spaces where workspace_id = $1 and name = $2', [ws, SPACE_NAME]);
+    expect(madeSpaces).toHaveLength(1);
+    expect(report.json().detail.spaces).toEqual(madeSpaces);
     for (const t of [sources.text, listed.text, p.text, started.text, status.text, report.text]) {
       expect(t).not.toContain(TOKEN);
       expect(t).not.toContain(TOKEN.split('.')[1]!);

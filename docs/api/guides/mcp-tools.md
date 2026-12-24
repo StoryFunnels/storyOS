@@ -196,6 +196,19 @@ changes and approval requests, newest first, for your token's identity. Also `ge
 these are the tool that pays for itself after an import: `create_records` writes 100 rows in one
 call, and `run_auto_link` links them in one more instead of a hundred `link_records` calls.
 
+### Where an import landed (ticket #1533)
+
+The report of an Airtable import (`GET /workspaces/{ws}/imports/runs/airtable/{run}/report`, and the `report` action of `import_from_tool`)
+now ends its `detail` with `spaces`: one `{ id, name }` for each Airtable base that has made its space, in the order the run took the bases,
+so a screen or an agent can link straight to each. It is additive: every other field is exactly what it was.
+
+- A run that is still going, or stopped part-way, lists the spaces made so far; a base not reached yet has no entry.
+- It names only spaces the caller's own sidebar shows (the space is the door: `visibleSpaceIds`, plus another member's personal space never).
+  A space the caller cannot open is left out, not named.
+- A space deleted since the import is left out too. The answer is still 200 with the rest of the report.
+- `name` is the space's current name, which is the base's name unless someone renamed the space since.
+- A run id StoryOS does not know still answers `state: "unknown"` with no `detail`.
+
 ### Documents and folders
 
 `list_documents` / `get_document` / `create_document` / `update_document` / `delete_document`, and

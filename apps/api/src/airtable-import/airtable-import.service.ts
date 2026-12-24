@@ -693,6 +693,12 @@ export class AirtableImportService implements OnModuleInit, OnModuleDestroy {
 
   // ───── status and report ─────
 
+  /** Ticket #1533 — the ids of the spaces this run's bases have made so far, in the run's base order, once each. A base not reached yet has none. */
+  async spaceIdsOf(workspaceId: string, run: RunState): Promise<string[]> {
+    const { bases } = await this.store.read(workspaceId);
+    return [...new Set(run.base_ids.map((id) => bases[id]?.space_id).filter((id): id is string => Boolean(id)))];
+  }
+
   async runOf(workspaceId: string, runId: string): Promise<RunState | null> {
     const state: AirtableState = await this.store.read(workspaceId);
     const run = state.runs[runId];
