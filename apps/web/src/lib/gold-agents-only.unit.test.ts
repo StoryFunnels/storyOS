@@ -86,6 +86,8 @@ export const AGENT_GOLD: Record<string, number> = {
   'components/runners/status-mark.tsx': 5,
   // The live run block (ticket #1499): gold only while the agent is acting or waiting on a yes: the card's border, the in-progress step dot, the record line's dot
   'components/runners/run-watch.tsx': 3,
+  // The contract page (ticket #1519, Dara): gold ONLY on the card and pills of changes that wait for a person's signature (edge, dot, pill tint + label)
+  'components/runners/contract-page.tsx': 3,
   // Agent rules > Recent agent actions (ticket #1284): the rocket mark that leads a row an agent (or an MCP client acting for a member) made: tint + glyph
   'components/governance/agent-actions.tsx': 2,
   // The change-log badge for source != human (agent / automation / mcp)

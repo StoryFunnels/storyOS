@@ -156,6 +156,9 @@ const CARRIER: Record<string, string> = {
   'w/[ws]/s/[space]': 'app/w/[ws]/s/[space]/page.tsx',
   'w/[ws]/skills/[id]': 'app/w/[ws]/skills/[id]/page.tsx',
   'w/[ws]/agents/[agent]': 'components/runners/agent-page.tsx',
+  'w/[ws]/agents/[agent]/contract': 'components/runners/contract-page.tsx', // ticket #1519
+  'w/[ws]/agents/[agent]/contract/versions': 'components/runners/contract-versions.tsx',
+  'w/[ws]/agents/[agent]/contract/versions/[n]': 'components/runners/contract-versions.tsx',
   'w/[ws]/reviews/[owner]/[repo]/[number]': 'app/w/[ws]/reviews/[owner]/[repo]/[number]/page.tsx',
   'w/[ws]/settings/integrations/[provider]': 'app/w/[ws]/settings/integrations/[provider]/page.tsx',
   'w/[ws]/settings/members/[userId]': 'app/w/[ws]/settings/members/[userId]/page.tsx', // ticket #1427

@@ -31,6 +31,12 @@ export const buttonVariants = cva(
       size: {
         default: 'h-7',
         auth: 'h-11',
+        /**
+         * ticket #1519, Otto's second SCOPED exception (ruling on that ticket, 24 Dec): `sign` is 40px with 15px text, 44px on a phone, for
+         * "Sign version N" on an agent's contract page ONLY - the one large button on that page. The 15px is `!` because `cn()` does not
+         * know our custom `text-body`, so both would otherwise sit on the element. The guard test fails if `size="sign"` appears anywhere else.
+         */
+        sign: 'h-10 text-[15px]! max-[700px]:h-11',
       },
       variant: {
         primary: 'bg-primary text-[var(--text-on-dark)] hover:bg-primary-hover',
@@ -54,14 +60,14 @@ export interface ButtonProps
    * There is one size now, 28px. `'sm'` is accepted (and ignored) so the call sites that already say it, and branches that add one,
    * still compile. `'auth'` is the 44px phone-tap-target exception for the auth card and the Join screens only (#1302, see above).
    */
-  size?: 'sm' | 'auth';
+  size?: 'sm' | 'auth' | 'sign';
 }
 
 export function Button({ className, variant, size, ...props }: ButtonProps) {
   return (
     <button
       className={cn(
-        buttonVariants({ variant, size: size === 'auth' ? 'auth' : 'default' }),
+        buttonVariants({ variant, size: size === 'auth' ? 'auth' : size === 'sign' ? 'sign' : 'default' }),
         className,
       )}
       {...props}
