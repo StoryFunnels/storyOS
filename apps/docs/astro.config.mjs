@@ -69,6 +69,11 @@ ${analyticsBehaviour}`,
 // https://astro.build/config
 export default defineConfig({
   site: 'https://docs.storyos.dev',
+  // /self-hosting has no page of its own; the guide starts at the overview.
+  redirects: {
+    '/self-hosting': '/self-hosting/overview/',
+    '/self-hosting/': '/self-hosting/overview/',
+  },
   integrations: [
     starlight({
       head: analyticsHead,
