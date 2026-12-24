@@ -9,6 +9,7 @@ import { useContract, useContractVersion, useContractVersions } from '@/lib/runn
 import { usePersonality } from '@/lib/runners/personality-queries';
 import { useAgents } from '@/lib/runners/queries';
 import { AgentMark } from './agent-mark';
+import { useTargetNames } from '@/lib/runners/use-target-names';
 import { ContractSnapshot } from './contract-snapshot';
 
 /**
@@ -68,6 +69,7 @@ export function ContractVersionPage({ ws, agentId, version }: { ws: string; agen
   const { agents, loading } = useAgents(ws);
   const agent = agents.find((a) => a.id === agentId);
   const v = useContractVersion(ws, agent?.id, version);
+  const nameOf = useTargetNames(ws);
   const personality = usePersonality(ws, agent?.id);
   const { dateTime } = useDateFormat();
   if (loading || v.isPending) return <p className="p-6 text-body text-muted">Loading…</p>;
@@ -90,7 +92,7 @@ export function ContractVersionPage({ ws, agentId, version }: { ws: string; agen
         </div>
       </div>
       <div className="rounded-[var(--radius-card)] border border-border-default bg-card px-3.5 py-3">
-        <ContractSnapshot snapshot={v.data.snapshot} name={agent.name} />
+        <ContractSnapshot snapshot={v.data.snapshot} name={agent.name} nameOf={nameOf} />
       </div>
     </div>
   );

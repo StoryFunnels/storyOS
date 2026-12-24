@@ -24,7 +24,7 @@ export interface ChangeRow {
   added: string[];
   removed: string[];
   /** Who changed it and when. The API does not say yet (ticket #1519 asked for it): shown only when it does. */
-  by: { name: string | null; at: string | null } | null;
+  by: { name: string | null; at: string | null; kind: 'member' | 'agent' | 'automation' | null } | null;
   fingerprint: string;
 }
 
@@ -96,26 +96,36 @@ function dialLines(signed: unknown, live: unknown): { signed: string; live: stri
   return { signed: from.join(' · '), live: to.join(' · ') };
 }
 
-function entryWord(setting: string, entry: string): string {
-  return setting === 'ask_first' ? (ASK_FIRST_WORDS[entry] ?? entry) : entry;
+/** Names a database or space id; null when it cannot be named (deleted, or one the reader may not open). */
+export type NameOf = (setting: 'databases' | 'spaces', id: string) => string | null;
+
+export const UNNAMED_TARGET: Record<'databases' | 'spaces', string> = { databases: 'a database you cannot open', spaces: 'a space you cannot open' };
+
+/** The words for one list entry. A database or space is its name, never its id (ids are what the API stores, not what a person reads). */
+export function entryWord(setting: string, entry: string, nameOf?: NameOf): string {
+  if (setting === 'ask_first') return ASK_FIRST_WORDS[entry] ?? entry;
+  if ((setting === 'databases' || setting === 'spaces') && nameOf) return nameOf(setting, entry) ?? UNNAMED_TARGET[setting];
+  return entry;
 }
 
 function asList(v: unknown): string[] {
   return Array.isArray(v) ? v.map((x) => String(x)) : [];
 }
 
-type RawChange = ContractChange & { changed_by?: { id?: string; name?: string | null } | null; changed_at?: string | null };
+type RawChange = ContractChange & { changed_by?: { id?: string; kind?: 'member' | 'agent' | 'automation'; name?: string | null } | null; changed_at?: string | null };
 
 function byOf(c: RawChange): ChangeRow['by'] {
   const name = c.changed_by?.name ?? null;
   const at = c.changed_at ?? null;
-  return name || at ? { name, at } : null;
+  const kind = c.changed_by?.kind ?? null;
+  // An agent or an automation made the change when the API says so; never worded as a person.
+  return name || at || kind ? { name, at, kind } : null;
 }
 
 /** Settings whose value is a scalar or an object even when it is an array: rich text, never a list of entries. */
 const NOT_LISTS: ReadonlySet<string> = new Set(['goal', 'instructions', 'voice', 'traits', 'level', 'monthly_token_budget', 'monthly_run_cap']);
 
-function rowFor(c: RawChange, part: ChangePart): ChangeRow {
+function rowFor(c: RawChange, part: ChangePart, nameOf?: NameOf): ChangeRow {
   // By the setting, never the value's shape: goal and instructions are rich text, which is an array too (it showed "[object Object]").
   const isList = !NOT_LISTS.has(c.setting) && Array.isArray(c.live) && Array.isArray(c.signed);
   const key = `${c.section}.${c.setting}:${part}`;
@@ -124,9 +134,9 @@ function rowFor(c: RawChange, part: ChangePart): ChangeRow {
   let added: string[] = [];
   let removed: string[] = [];
   if (isList) {
-    const add = (c.added ?? []).map((x) => entryWord(c.setting, x));
-    const rem = (c.removed ?? []).map((x) => entryWord(c.setting, x));
-    const live = asList(c.live).map((x) => entryWord(c.setting, x));
+    const add = (c.added ?? []).map((x) => entryWord(c.setting, x, nameOf));
+    const rem = (c.removed ?? []).map((x) => entryWord(c.setting, x, nameOf));
+    const live = asList(c.live).map((x) => entryWord(c.setting, x, nameOf));
     // Waiting rows show the list as the live settings have it. A tightening is in force whole (what stays, what it added, what it
     // removed); the in-force half of a MIXED change is only what was removed, since its added half is the waiting row.
     const whole = part === 'waits' || c.kind === 'tightens';
@@ -143,15 +153,15 @@ function rowFor(c: RawChange, part: ChangePart): ChangeRow {
 }
 
 /** Group every change by what it does. A mixed change becomes a row in each group. */
-export function groupChanges(changes: readonly ContractChange[]): { waits: ChangeRow[]; force: ChangeRow[] } {
+export function groupChanges(changes: readonly ContractChange[], nameOf?: NameOf): { waits: ChangeRow[]; force: ChangeRow[] } {
   const waits: ChangeRow[] = [];
   const force: ChangeRow[] = [];
   for (const c of changes) {
-    if (c.kind === 'tightens') force.push(rowFor(c, 'force'));
+    if (c.kind === 'tightens') force.push(rowFor(c, 'force', nameOf));
     else if (c.kind === 'mixed') {
-      waits.push(rowFor(c, 'waits'));
-      force.push(rowFor(c, 'force'));
-    } else waits.push(rowFor(c, 'waits'));
+      waits.push(rowFor(c, 'waits', nameOf));
+      force.push(rowFor(c, 'force', nameOf));
+    } else waits.push(rowFor(c, 'waits', nameOf));
   }
   return { waits, force };
 }
@@ -193,7 +203,7 @@ export const SIGN_FAILURE_WORDS: Record<SignFailure, string> = {
 /** The line under the title: which version is in force and who signed it, or that nobody has. */
 export function contractSubtitle(c: Pick<ContractRead, 'state' | 'current'>, signedBy: string | null, signedOn: string | null): string {
   if (!c.current) return 'No contract signed yet.';
-  const who = signedBy ? ` Signed by ${signedBy}${signedOn ? ` on ${signedOn}` : ''}.` : '';
+  const who = signedBy ? ` Signed by ${signedBy}${signedOn ? ` · ${signedOn}` : ''}.` : '';
   return `Version ${c.current.version} is in force.${who}`;
 }
 

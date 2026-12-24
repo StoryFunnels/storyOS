@@ -44,7 +44,9 @@ describe('grouping the changes by what they do (ticket #1519)', () => {
   it('shows who changed it only when the API says', () => {
     expect(groupChanges([widens]).waits[0]!.by).toBeNull();
     const withBy = { ...widens, changed_by: { id: 'u', name: 'Ana Ruiz' }, changed_at: '2026-12-24T11:02:00Z' } as ContractChange;
-    expect(groupChanges([withBy]).waits[0]!.by).toEqual({ name: 'Ana Ruiz', at: '2026-12-24T11:02:00Z' });
+    expect(groupChanges([withBy]).waits[0]!.by).toEqual({ name: 'Ana Ruiz', at: '2026-12-24T11:02:00Z', kind: null });
+    const byAgent = { ...widens, changed_by: { id: 'a', kind: 'agent', name: 'Fern' }, changed_at: null } as unknown as ContractChange;
+    expect(groupChanges([byAgent]).waits[0]!.by).toEqual({ name: 'Fern', at: null, kind: 'agent' });
   });
 
   it('reads rich text as words', () => {
