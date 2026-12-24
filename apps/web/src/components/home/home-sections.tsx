@@ -252,8 +252,7 @@ function DueRow({ item: i, ws, fmt, pending, onTick }: { item: DueItem; ws: stri
       <Link href={recordHref(ws, i.database.id, i)} className="min-w-0 flex-1">
         <span className="block truncate text-body text-ink">{i.title || 'Untitled'}</span>
         <span className="block truncate text-label text-muted">
-          {i.database.name}
-          {i.bucket === 'overdue' ? ` · ${overdueWords(i.days_from_today)} · ${fmt.date(i.due.day)}` : ''}
+          {i.database.name} · {i.bucket === 'overdue' ? `${overdueWords(i.days_from_today)} · ${fmt.date(i.due.day)}` : 'due today'}
         </span>
       </Link>
     </div>
@@ -347,7 +346,7 @@ export function DueToday({ ws }: { ws: string }) {
           {[overdue, today].map((sec) =>
             sec.count === 0 ? null : (
               <div key={sec.bucket} data-testid={`home-due-${sec.bucket}`}>
-                <h3 className="m-0 mb-0.5 text-label font-semibold text-muted">
+                <h3 className={cn('m-0 mb-0.5 text-label font-semibold', sec.bucket === 'overdue' ? 'text-error' : 'text-muted')}>
                   {sec.bucket === 'overdue' ? 'Overdue' : 'Today'} · {sec.count}
                 </h3>
                 <div className="divide-y divide-border-default">
