@@ -57,6 +57,20 @@ workflow's order, instead of in Triage where the view would hide it.
   you cannot see is ignored.
 - The same works over the [API and MCP](/api/conventions/#creating-a-record-from-a-view).
 
+## Putting views in order
+
+The view switcher ("a view's name · N views") opens a searchable list in two groups, **Pinned** and **All views**.
+Each row has a grip on the left; drag it to put the views in order.
+
+- **In All views** the drag sets the order **everyone** sees, in the tab strip and in the sidebar. A line under the
+  list says so: "Drag to reorder for everyone." Only someone who can edit the database can do it; others get no grip
+  there. The default view is ordered like any other (the sidebar leaves it out, so the switcher is the only place
+  it can be moved). A drag made while a search is showing only some views keeps the hidden ones where they were.
+- **In Pinned** the drag orders only your own tabs, as dragging the tabs does. The star on a row adds a view to
+  your tabs.
+
+On a touch screen the grip is a finger-sized target.
+
 ## Filters & sorts
 
 Each view stores a **filter tree** and a list of **sorts**. The filter model is shared verbatim
@@ -367,6 +381,10 @@ from the toolbar can never disagree about which columns are actually hidden.
 
 A record's properties panel starts out following the **database order** — drag a column in the
 grid and the panel follows.
+
+**Dragging on a record.** On a record, a field in the Details, Links or Computed groups has a grip; drag it to move the
+field within its group. Only someone who can edit the database's fields sees the grip, and System fields have none. It
+writes the same database order the **Display** menu changes, so everyone sees the new order, in the grid too.
 
 You can also arrange the panel on its own, for when the order that reads well on a record is not
 the order that reads well as a table. Once you do, the panel stops following the grid, and it

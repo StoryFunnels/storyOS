@@ -186,7 +186,8 @@ or mcp), and by date range (default: the last 30 days).
 - **One entry per editing sitting.** While one person keeps editing a description, their autosaves are one
   audit entry, not one per save: the same person, from the same source, saving within 5 minutes of their last
   save while it is still the record's latest event extends that entry. It keeps the time of the first save and
-  names the span, for example "12 saves, 15:35 to 15:47 UTC". A status change, a comment, a restore or someone else's edit ends the
+  names the span, for example "12 saves, 15:35 to 15:47 UTC". On the record's own **Activity** the span is shown in your own
+  time zone and your 12 or 24 hour setting, for example "12 saves, 16:35 to 16:47". A status change, a comment, a restore or someone else's edit ends the
   sitting. Earlier text can still be restored, and entries written before this change are not rewritten.
 - **A removed member still appears by name** on their historical rows, the same no-FK design this
   whole page is built on.
