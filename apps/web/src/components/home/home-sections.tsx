@@ -50,16 +50,20 @@ const favoriteHref = (ws: string, f: FavoriteRow): string => (f.target_type === 
 export function FavouritesRow({ ws, newWorkspace }: { ws: string; newWorkspace: boolean }) {
   const favorites = useFavorites(ws);
   const favs = (favorites.data ?? []) as FavoriteRow[];
+  const reserve = useBlockReserve('favs', favorites.isPending);
+  const hint = favs.length === 0 && newWorkspace;
+  useEffect(() => reserve.settle(favs.length > 0 || hint || favorites.isPending), [reserve.settle, favs.length, hint, favorites.isPending]);
+  if (favorites.isPending) return reserve.placeholder;
   if (favs.length === 0) {
-    if (!newWorkspace || favorites.isPending) return null;
+    if (!newWorkspace) return null;
     return (
-      <p className="m-0 text-body text-muted" data-testid="home-favourites-hint">
+      <p ref={reserve.ref} className="m-0 text-body text-muted" data-testid="home-favourites-hint">
         Star a database or a record, and it shows here.
       </p>
     );
   }
   return (
-    <nav aria-label="Favourites" data-testid="home-favourites" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+    <nav ref={reserve.ref} aria-label="Favourites" data-testid="home-favourites" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
       {favs.map((f) => (
         <Link
           key={`${f.target_type}:${f.target_id}`}

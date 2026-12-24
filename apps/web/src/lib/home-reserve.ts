@@ -59,11 +59,13 @@ export function rememberHeight(key: string, px: number, store: HeightStore | nul
 }
 
 /** What to hold on the very first visit, before anything is remembered. */
-export const TYPICAL_HEIGHT: Record<'needs' | 'due' | 'recent' | 'out' | 'checklist', number> = {
+export const TYPICAL_HEIGHT: Record<'needs' | 'due' | 'recent' | 'out' | 'checklist' | 'favs' | 'places', number> = {
   // Needs you, Who is out and Getting started are usually absent, so the first visit holds nothing for them rather than a gap.
   needs: 0,
   due: 330,
   recent: 240,
   out: 0,
   checklist: 0,
+  favs: 0,
+  places: 0,
 };

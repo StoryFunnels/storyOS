@@ -111,6 +111,9 @@ export default function WorkspaceHome() {
   // checklist is coming, so the blocks stay invisible (still laid out, not drawn) until those reads land: nothing visible moves.
   const checklistLoading = workspace.isPending || onboarding.isPending || preferences.isPending;
   const checklistReserve = useBlockReserve('checklist', checklistLoading);
+  // All places is drawn from the database and space lists, which arrive after the rest: its place is held the same way.
+  const placesLoading = databases.isPending || spaces.isPending;
+  const placesReserve = useBlockReserve('places', placesLoading);
   useEffect(() => checklistReserve.settle(showChecklist || checklistLoading), [checklistReserve.settle, showChecklist, checklistLoading]);
 
   return (
@@ -184,7 +187,7 @@ export default function WorkspaceHome() {
 
       {/* Ticket #1551, the final Home design (ticket #1547): favourites row, then what needs you, then every place. On a phone that is
           the order on screen; from lg up the middle is two stacks side by side. */}
-      <div className={cn('flex flex-col gap-4', checklistLoading && !checklistReserve.known && 'invisible')} data-testid="home-blocks">
+      <div className={cn('flex flex-col gap-4', ((checklistLoading && !checklistReserve.known) || (placesLoading && !placesReserve.known)) && 'invisible')} data-testid="home-blocks">
         {/* Phone order is the DOM order: favourites, Needs you, Due, Recently used, Who is out, All places. From lg up the two middle
             groups are two stacks side by side, each card directly under the one above (the design), so a tall Due list never pushes a
             card on the other side down. `contents` dissolves the stacks on a phone, and a wrapper with nothing in it is hidden. */}
@@ -203,7 +206,9 @@ export default function WorkspaceHome() {
             <div className="empty:hidden lg:order-1">{canInstall && <WhoIsOut ws={ws} />}</div>
           </div>
         </div>
-        <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
+        <div ref={placesReserve.ref} className="empty:hidden">
+          {placesLoading ? placesReserve.placeholder : <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />}
+        </div>
         <div>
           <HomeLinks
             ws={ws}
