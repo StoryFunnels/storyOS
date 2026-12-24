@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
  * Notion answers with those shapes. To replace them with a recording, see test/fixtures/notion/README.md (a read-only script, the token from an
  * environment variable only): the fake serves whatever files are in the folders, so a recording drops in without a code change.
  *
- *   databases/<id>.json   GET /v1/databases/{id}
- *   rows/<dbid>.json      POST /v1/databases/{id}/query, an array of page objects
- *   pages/<id>.json       GET /v1/pages/{id}   (a database row is found in rows/ too)
- *   blocks/<id>.json      GET /v1/blocks/{id}/children, an array of block objects (a page is a block)
+ *   databases.json        id -> database object            GET /v1/databases/{id}
+ *   rows.json             database id -> array of pages    POST /v1/databases/{id}/query
+ *   pages.json            id -> page object                GET /v1/pages/{id}   (a database row is found in rows too)
+ *   blocks.json           parent id -> array of blocks     GET /v1/blocks/{id}/children (a page is a block)
  *   relation-items.json   GET /v1/pages/{id}/properties/{prop}: "<pageId>.<propId>" -> the full list of related page ids
  *   files/<name>          what the file host serves
  *
@@ -55,7 +55,7 @@ export const NOTION_FILE_HOST = 'prod-files-secure.s3.us-west-2.amazonaws.com';
 
 export function makeNotionFake(opts: { set?: string; token: string }): NotionFake {
   const dir = join(ROOT, opts.set ?? 'pinewood');
-  const load = (sub: string) => Object.fromEntries(readdirSync(join(dir, sub)).map((f) => [f.replace(/\.json$/, ''), readJson(join(dir, sub, f))]));
+  const load = (kind: string) => readJson(join(dir, `${kind}.json`));
   const databases: Record<string, J> = load('databases');
   const rows: Record<string, J[]> = load('rows');
   const pages: Record<string, J> = load('pages');

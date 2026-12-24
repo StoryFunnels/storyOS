@@ -7,8 +7,13 @@ import { fileURLToPath } from 'node:url';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), 'pinewood');
 rmSync(OUT, { recursive: true, force: true });
-for (const d of ['databases', 'rows', 'pages', 'blocks', 'files']) mkdirSync(join(OUT, d), { recursive: true });
-const write = (p, v) => writeFileSync(join(OUT, p), typeof v === 'string' || Buffer.isBuffer(v) ? v : JSON.stringify(v, null, 2) + '\n');
+mkdirSync(join(OUT, 'files'), { recursive: true });
+const COMBINED = { databases: {}, rows: {}, pages: {}, blocks: {} };
+const write = (p, v) => {
+  const m = /^(databases|rows|pages|blocks)\/(.+)\.json$/.exec(p);
+  if (m) { COMBINED[m[1]][m[2]] = v; return; }
+  writeFileSync(join(OUT, p), typeof v === 'string' || Buffer.isBuffer(v) ? v : JSON.stringify(v, null, 2) + '\n');
+};
 
 const uid = (kind, n) => `${kind}${String(n).padStart(7, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`.replace(/^[^0-9a-f]/, 'a');
 const DB_CLIENTS = 'db000001-0000-4000-8000-000000000001'.replace('db', 'dc');
@@ -211,4 +216,5 @@ children[HOL] = [para(rt('25 days a year, plus bank holidays.'))];
 children['a0000000-0000-4000-8000-0000000000aa'] = [];
 for (const [pid, kids] of Object.entries(children)) write(`blocks/${pid}.json`, kids);
 write('users-me.json', { object: 'user', id: 'u-bot', type: 'bot', name: 'StoryOS import', bot: { owner: { type: 'workspace', workspace: true }, workspace_name: 'Pinewood' } });
+for (const [kind, all] of Object.entries(COMBINED)) writeFileSync(join(OUT, `${kind}.json`), JSON.stringify(all, null, 1) + '\n');
 console.log('wrote', OUT);
