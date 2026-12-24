@@ -10,9 +10,19 @@ import type { RemoteFileFailure, RemoteFilePolicy } from '../files/remote-file-f
  * credentials in the address, and Asana's own file hosts. THE HOST NAMES ARE NOT DOCUMENTED by Asana; the two families below (asana.com and
  * the object storage Asana serves attachments from) are what the importer allows until a recording says otherwise (test/fixtures/asana/README.md).
  */
+/**
+ * DELIBERATE, and pinned by asana-files.test.ts: Asana's documentation names NO bucket for attachments, so the object-storage family cannot be
+ * narrowed to "Asana's bucket" without guessing (a wrong guess would refuse every real file, loudly but uselessly). What IS narrowed: only a
+ * virtual-hosted bucket address (`<bucket>.s3[.region].amazonaws.com`) is admitted, never the shared path-style `s3.<region>.amazonaws.com`
+ * host that serves anyone's bucket by path. This is safe to leave this wide because the address is only ever one Asana's own API handed back for an
+ * attachment whose `resource_subtype` is `asana` (an author-chosen external link is never fetched), and it carries no credential. A recording
+ * (ticket #1557) should replace this family with the exact bucket.
+ */
+const S3_BUCKET_HOST = /^[a-z0-9][a-z0-9.-]{1,61}\.s3([.-][a-z0-9-]+)?\.amazonaws\.com$/;
+
 export function isAsanaFileHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
-  return h === 'asana.com' || h.endsWith('.asana.com') || h.endsWith('.amazonaws.com') || h.endsWith('.asanausercontent.com');
+  return h === 'asana.com' || h.endsWith('.asana.com') || h.endsWith('.asanausercontent.com') || S3_BUCKET_HOST.test(h);
 }
 
 export const asanaFilePolicy: RemoteFilePolicy = {
