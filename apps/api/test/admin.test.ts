@@ -67,7 +67,11 @@ describe('GET /admin/overview — MN-104', () => {
     expect(b.purgesHeld).toBe(false);
     expect(typeof b.finishedAt).toBe('string');
     // Counts and timestamps only: nothing here can carry a title, a workspace name or a person.
-    expect(Object.keys(b).sort()).toEqual(['batches', 'failedAttempts', 'finishedAt', 'lastFailureAt', 'lastFailureCode', 'matched', 'purgesHeld', 'startedAt', 'state', 'unusable', 'written']);
+    expect(Object.keys(b).sort()).toEqual([
+      'alreadyPresent', 'batches', 'extraFields', 'failedAttempts', 'finishedAt', 'lastFailureAt', 'lastFailureCode', 'matched', 'notPlaced', 'phases', 'purgesHeld', 'startedAt', 'state', 'unusable', 'written',
+    ]);
+    // Ticket #1537: the test installation's state was seeded as finished with no tally of these, so they read "not counted", never 0.
+    expect([b.alreadyPresent, b.notPlaced, b.extraFields, b.phases]).toEqual([null, null, null, null]);
   });
 });
 

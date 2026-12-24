@@ -23,7 +23,10 @@ import type { Db } from '../db/client';
  *     reader reports as unknown, never as zero or as "now"). `record.created` events carry no status, so a record's initial status is
  *     NOT reconstructed here; the live writer records it from the first deploy on.
  *   - write a row from an unusable value: a from/to that is not an option id (nor null) skips that one change and is counted.
- *   - touch a record that no longer exists, or a field that is not a state field TODAY.
+ *   - touch a record that no longer exists, a record that now lives in another database than the field the change names, or a field
+ *     that is not a state field TODAY (such a matched event produces no change: counted as `notPlaced`).
+ *   Ticket #1537: every matched change ends up counted in exactly one place (see {@link PhaseCounts}), so `matched` against `written` has no
+ *     silent remainder. All of it comes from the same statements as `matched`; numbers only.
  *   - lock anything the product writes to: every batch is ONE statement that reads the source tables and inserts into the new one.
  *
  * IDEMPOTENT: the insert is `ON CONFLICT DO NOTHING` on the table's natural key (the same record, field, instant, from and to), so a
@@ -62,13 +65,56 @@ export type BackfillOptions = {
   /** Called after every batch, awaited: the automatic runner saves its position here (ticket #1521), so a throw here stops the walk cleanly. */
   onBatch?: (progress: BackfillProgress) => void | Promise<void>;
 };
-export type BackfillProgress = { phase: BackfillPhase; batch: number; matched: number; inserted: number; skippedUnusable: number; cursor: BackfillCursor };
+/**
+ * Ticket #1537 — where every matched change of a phase went, so `matched` against `written` has no silent remainder. Numbers only.
+ * `matched` counts events in the activity phase and rows in the field-change phase; the changes behind them are counted like this:
+ *   - `written`: new rows in `record_status_changes`.
+ *   - `alreadyPresent`: usable, but the row already existed (same record, field, instant, from, to: the live writer, the other phase or an
+ *     earlier run wrote it; `ON CONFLICT DO NOTHING`). This is the usual reason `written` is smaller than `matched`.
+ *   - `unusable`: from / to is not an option id (or, in the field-change phase, the row's field is not one of its record's database's: it
+ *     always counted that here).
+ *   - `notPlaced`: a matched event / row that produced no change at all because its record row is gone or the record lives in another
+ *     database than any state field it names.
+ *   - `extraFields`: an event can name several state fields; each is its own change, so every field after the first is counted here.
+ * Invariant: `matched + extraFields = written + alreadyPresent + unusable + notPlaced`, for each phase and for the total.
+ */
+export type PhaseCounts = { matched: number; written: number; alreadyPresent: number; unusable: number; notPlaced: number; extraFields: number };
+export type PhaseBreakdown = Record<'activity' | 'field_changes', PhaseCounts>;
+export const emptyPhaseCounts = (): PhaseCounts => ({ matched: 0, written: 0, alreadyPresent: 0, unusable: 0, notPlaced: 0, extraFields: 0 });
+export const emptyPhaseBreakdown = (): PhaseBreakdown => ({ activity: emptyPhaseCounts(), field_changes: emptyPhaseCounts() });
+export const addPhaseCounts = (a: PhaseCounts, b: PhaseCounts): PhaseCounts => ({
+  matched: a.matched + b.matched,
+  written: a.written + b.written,
+  alreadyPresent: a.alreadyPresent + b.alreadyPresent,
+  unusable: a.unusable + b.unusable,
+  notPlaced: a.notPlaced + b.notPlaced,
+  extraFields: a.extraFields + b.extraFields,
+});
+export type BackfillProgress = {
+  phase: BackfillPhase;
+  batch: number;
+  matched: number;
+  inserted: number;
+  skippedUnusable: number;
+  /** Ticket #1537: running totals of THIS walk (like the numbers above): the extra counts of {@link PhaseCounts}, whole and per phase. */
+  alreadyPresent: number;
+  notPlaced: number;
+  extraFields: number;
+  phases: PhaseBreakdown;
+  cursor: BackfillCursor;
+};
 export type BackfillResult = {
   /** Events / field changes that named a state field. */
   matched: number;
   inserted: number;
   /** Changes whose from or to was neither null nor an option id: not written. */
   skippedUnusable: number;
+  /** Ticket #1537: the rest of the accounting (see {@link PhaseCounts}), both phases together. */
+  alreadyPresent: number;
+  notPlaced: number;
+  extraFields: number;
+  /** Ticket #1537: every count above, for each phase on its own. */
+  phases: PhaseBreakdown;
   batches: number;
   /** Where to continue; `phase: 'done'` when both sources are exhausted. */
   cursor: BackfillCursor;
@@ -79,7 +125,8 @@ const EPOCH = '-infinity';
 const NIL = '00000000-0000-0000-0000-000000000000';
 const OPTION_ID = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 
-type BatchRow = { matched: number; inserted: number; skipped: number; last_at: string | null; last_id: string | null };
+/** `candidates`: changes found for the batch (activity: event x state-field pairs; field changes: rows whose record exists). `placed`: matched items that yielded at least one. `usable`: candidates with a usable value. */
+type BatchRow = { matched: number; inserted: number; skipped: number; usable: number; candidates: number; placed: number; last_at: string | null; last_id: string | null };
 
 class RolledBack extends Error {
   constructor(readonly result: BackfillResult) {
@@ -128,6 +175,9 @@ function activityBatch(n: number, at: string, id: string) {
     SELECT (SELECT count(*) FROM batch)::int AS matched,
            (SELECT count(*) FROM ins)::int AS inserted,
            ((SELECT count(*) FROM pairs) - (SELECT count(*) FROM usable))::int AS skipped,
+           (SELECT count(*) FROM usable)::int AS usable,
+           (SELECT count(*) FROM pairs)::int AS candidates,
+           (SELECT count(DISTINCT event_id) FROM pairs)::int AS placed,
            (SELECT created_at::text FROM batch ORDER BY created_at DESC, id DESC LIMIT 1) AS last_at,
            (SELECT id::text FROM batch ORDER BY created_at DESC, id DESC LIMIT 1) AS last_id
   `;
@@ -169,6 +219,9 @@ function fieldChangesBatch(n: number, at: string, id: string) {
     SELECT (SELECT count(*) FROM batch)::int AS matched,
            (SELECT count(*) FROM ins)::int AS inserted,
            ((SELECT count(*) FROM batch b JOIN records r ON r.id = b.record_id) - (SELECT count(*) FROM usable))::int AS skipped,
+           (SELECT count(*) FROM usable)::int AS usable,
+           (SELECT count(*) FROM batch b JOIN records r ON r.id = b.record_id)::int AS candidates,
+           (SELECT count(*) FROM batch b JOIN records r ON r.id = b.record_id)::int AS placed,
            (SELECT created_at::text FROM batch ORDER BY created_at DESC, id DESC LIMIT 1) AS last_at,
            (SELECT id::text FROM batch ORDER BY created_at DESC, id DESC LIMIT 1) AS last_id
   `;
@@ -202,7 +255,8 @@ async function walk(_db: Db, executor: Executor, opts: BackfillOptions): Promise
   const pauseMs = opts.pauseMs ?? 0;
   const dryRun = opts.dryRun === true;
   let cursor: BackfillCursor = opts.from ?? { phase: 'activity', at: EPOCH, id: NIL };
-  const total = { matched: 0, inserted: 0, skippedUnusable: 0, batches: 0 };
+  const total = { matched: 0, inserted: 0, skippedUnusable: 0, alreadyPresent: 0, notPlaced: 0, extraFields: 0, batches: 0 };
+  const phases = emptyPhaseBreakdown();
 
   while (cursor.phase !== 'done' && total.batches < maxBatches) {
     const row = await runBatch(executor, cursor.phase === 'activity' ? activityBatch(batchSize, cursor.at, cursor.id) : fieldChangesBatch(batchSize, cursor.at, cursor.id));
@@ -210,14 +264,38 @@ async function walk(_db: Db, executor: Executor, opts: BackfillOptions): Promise
     total.matched += row.matched;
     total.inserted += row.inserted;
     total.skippedUnusable += row.skipped;
+    const delta: PhaseCounts = {
+      matched: row.matched,
+      written: row.inserted,
+      alreadyPresent: row.usable - row.inserted,
+      unusable: row.skipped,
+      notPlaced: row.matched - row.placed,
+      extraFields: row.candidates - row.placed,
+    };
+    total.alreadyPresent += delta.alreadyPresent;
+    total.notPlaced += delta.notPlaced;
+    total.extraFields += delta.extraFields;
+    const seen = phases[cursor.phase as 'activity' | 'field_changes'];
+    Object.assign(seen, addPhaseCounts(seen, delta));
     // A short batch means the source is exhausted; the next phase starts from its own beginning.
     if (row.matched < batchSize || row.last_at === null || row.last_id === null) {
       cursor = cursor.phase === 'activity' ? { phase: 'field_changes', at: EPOCH, id: NIL } : { phase: 'done', at: cursor.at, id: cursor.id };
     } else {
       cursor = { phase: cursor.phase, at: row.last_at, id: row.last_id };
     }
-    await opts.onBatch?.({ phase: cursor.phase, batch: total.batches, matched: total.matched, inserted: total.inserted, skippedUnusable: total.skippedUnusable, cursor });
+    await opts.onBatch?.({
+      phase: cursor.phase,
+      batch: total.batches,
+      matched: total.matched,
+      inserted: total.inserted,
+      skippedUnusable: total.skippedUnusable,
+      alreadyPresent: total.alreadyPresent,
+      notPlaced: total.notPlaced,
+      extraFields: total.extraFields,
+      phases: structuredClone(phases),
+      cursor,
+    });
     if (pauseMs > 0 && cursor.phase !== 'done') await new Promise((resolve) => setTimeout(resolve, pauseMs));
   }
-  return { ...total, cursor, dryRun };
+  return { ...total, phases, cursor, dryRun };
 }
