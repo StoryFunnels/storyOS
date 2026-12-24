@@ -499,6 +499,7 @@ export class ClaimLoop {
           ? { skillInstructions: wake.agent.skill_instructions.map((s) => ({ name: s.name, whenToUse: s.when_to_use, instructions: s.instructions, truncated: s.truncated })) }
           : {}),
         ...(wake.agent.personality_block ? { personalityBlock: wake.agent.personality_block } : {}),
+        ...(wake.agent.content_rule ? { contentRule: wake.agent.content_rule } : {}),
         targetDatabases: wake.agent.target_databases,
       },
       ...(wake.record ? { record: { id: wake.record.id, databaseId: wake.record.database_id, ref: wake.record.number != null ? `#${wake.record.number}` : wake.record.id } } : {}),

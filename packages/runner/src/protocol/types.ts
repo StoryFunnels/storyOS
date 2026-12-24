@@ -109,6 +109,8 @@ export interface ClaimedWake {
      * agent has none; absent from an older server. It goes into the system prompt AS IS, between the rules and the goal.
      */
     personality_block?: string | null;
+    /** ticket #1526: the record content rule, one text the server also gives a server-run model. Absent from an older server (the Runner then uses its own wording). */
+    content_rule?: string | null;
     target_databases: string | null;
     /** #1180: absent from an older server. */
     model?: string | null;

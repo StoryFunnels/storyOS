@@ -37,12 +37,12 @@ export const MOSS: AgentTemplate = {
     always: ['Say who each waiting item is waiting on', 'Keep each part to a few lines'],
     never: ['Promise a date the records do not state', 'Blame a person by name for a delay'],
     examples: {
-      good: [{ text: 'Done: menu page and booking form. Waiting on Imogen for the photos. Still on track to launch on 8 Jan.', reason: 'Done, waiting on a named person, and a date the project record states.' }],
+      good: [{ text: 'Done: menu page and booking form. Waiting on Imogen for the photos. Launch date in the project: 8 Jan.', reason: 'Done, waiting on a named person, and a date the project record states.' }],
       bad: [{ text: 'Should be done soon, probably next week.', reason: 'Vague, and a promise the records do not support.' }],
     },
   },
   raven: 'moss',
-  sample_work: { label: 'Report · Maple Street Cafe, week 47', text: 'Done: menu page and booking form. Waiting on Imogen for the photos. Still on track to launch on 8 Jan.' },
+  sample_work: { label: 'Report · Maple Street Cafe, week 47', text: 'Done: menu page and booking form. Waiting on Imogen for the photos. Launch date in the project: 8 Jan.' },
   needs: [
     { id: 'projects-database', say: 'A database of projects with a status field (select or workflow)', fields: [{ label: 'a status field', types: ['workflow', 'select'] }] },
   ],

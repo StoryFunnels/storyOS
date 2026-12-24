@@ -46,6 +46,8 @@ export interface WakeContext {
     skillInstructions?: Array<{ name: string; whenToUse: string; instructions: string; truncated: { chars: number; kept: number } | null }>;
     /** ticket #1515: the personality block, exactly as the server built it. null or absent = none: no personality section in the prompt. */
     personalityBlock?: string | null;
+    /** ticket #1526: the server's record content rule; replaces DATA_RULE when sent. */
+    contentRule?: string | null;
     targetDatabases: string | null;
   };
   /** The workspace this wake belongs to: StoryOS tools take it as a parameter. */

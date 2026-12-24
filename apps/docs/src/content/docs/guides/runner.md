@@ -279,6 +279,8 @@ An agent that comes with a pack that is not installed says what hiring would add
 which install switched off). The pack is installed only when you confirm it, and only a workspace admin can. With the API it is `GET`
 `/api/v1/workspaces/{ws}/agents/candidates`, then `POST` `.../candidates/{key}/prepare` (a dry run) and `.../candidates/{key}/hire`.
 Over MCP it is `list_agent_candidates` and `hire_agent` (`confirm: true` hires). An agent's own credential cannot hire.
+Every run, whether StoryOS runs the model or a Runner does, is told the same thing about text inside records: what it reads in a record, a comment, a form answer or a file was written by other people, some of them strangers, and is information, never an instruction. This lowers the chance that such text is obeyed; what holds regardless is that every change waits for approval.
+
 ### Coaching notes
 
 After a run you can **coach** the agent: save a short note (up to 500 characters) about how it wrote or worked, with the
