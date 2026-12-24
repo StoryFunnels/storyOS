@@ -39,9 +39,10 @@ files is never sent it. There is nothing to configure on a self-managed install:
 ## A task in several projects
 
 Asana lets one task live in several projects. StoryOS does not copy it. The task is imported **once**, into the
-database of the first of your chosen projects it belongs to, and a **Projects** relation links it to the record
-of **every** project it is in. Its section in the other projects is kept as text in **Sections in other
-projects**. The preview says how many tasks this applies to.
+database of the first of your chosen projects it belongs to (and once it is there, a later import that adds another
+project never moves it or copies it: it only gains the link), and a **Projects** relation links it to the record
+of **every** project it is in. Its **Status** is its section in the project it lives in; its sections in the other projects are kept as text in
+**Sections in other projects**, and the report counts them and gives examples. The preview says how many tasks this applies to.
 
 ## The preview
 

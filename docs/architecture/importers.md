@@ -291,8 +291,8 @@ one call per task, so switch them off to import fast) and `max_api_calls` (defau
 **The hierarchy, and a task in several projects.** An Asana workspace or organization becomes a StoryOS space, a team a sidebar folder in it, and a
 **project a database**. Each space also gets one database "Asana projects" with one record per project (notes, owner, team, dates). A task is a
 record; a subtask is a record in the same database linked to its parent. **A task that is in several of the projects you chose is ONE record**: it is
-written into the project with the lowest id of those (so it does not move between runs), and a many-to-many "Projects" relation links it to the record
-of EVERY project it is in. Its section in the other projects is kept as text in "Sections in other projects". This is a decision, not the only
+written into the project it was FIRST imported into (so a later run that adds a project with a lower id never moves it or copies it; it only gains the link; on a first import that is the project with the lowest id of those chosen), and a many-to-many "Projects" relation links it to the record
+of EVERY project it is in. Only its section in the project it lives in drives its Status; its sections in the others are kept as text in "Sections in other projects" and COUNTED in the report (`detail.sections_not_used_as_status {count, examples[{task, project, section}]}`, plus a line in the did-not-come-across list). A task that lives in a project a later run does not include is left alone (one line in the problems). This is a decision, not the only
 possible mapping (the alternative is one copy per project, which would duplicate the task); it is stated in every preview.
 
 **The run, and what it costs.** Per project: three calls to plan it (the project with its custom field settings, its sections, its task count), one call

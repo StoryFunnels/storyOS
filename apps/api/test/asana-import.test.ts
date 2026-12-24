@@ -370,6 +370,18 @@ describe('a full import', () => {
     expect(String(await valueOf(ws, 'Website relaunch', 'Content audit', 'Completed at'))).toContain('2026-12-20');
   });
 
+  it('Status comes from the project the task lives in, and every section it has elsewhere is COUNTED in the report, with an example (ticket #1505, condition 2)', async () => {
+    expect(await labelsOf(await valueOf(ws, 'Website relaunch', 'Brand colours in the CMS', 'Status'))).toEqual(['Review']);
+    expect(result.report.detail.sections_not_used_as_status).toEqual({ count: 1, examples: [{ task: 'Brand colours in the CMS', project: 'Brand refresh', section: 'Doing' }] });
+    expect(result.report.counts.sections_not_used_as_status).toBe(1);
+    const line = (result.report.did_not_come_across as Array<{ what: string; why: string }>).find((l) => l.what === '1 section(s) of tasks that are in several projects')!;
+    expect(line.why).toMatch(/only the section in the project a task lives in drives its Status/);
+    // the preview states the rule before anything is written
+    const rule = (result.preview.mapping as Array<{ from: string; to: string }>).find((m) => m.from.includes('a task that is also in another project you chose'))!;
+    expect(rule.to).toContain('its Status is its section in THAT project');
+    expect(rule.to).toContain('detail.sections_not_used_as_status');
+  });
+
   it('makes subtasks, project links and dependencies REAL relations, and none a plain column', async () => {
     const rels = await q<{ a: string; b: string; card: string; da: string; db: string }>(
       `select fa.display_name a, fb.display_name b, rel.cardinality card, da.name da, db.name db from relations rel join fields fa on fa.id = rel.field_a_id join fields fb on fb.id = rel.field_b_id
@@ -829,6 +841,62 @@ describe('what cannot come across is reported, not hidden', () => {
     expect(second.status.state).toBe('done');
     expect(await recordsNamed(ws, 'Order stationery')).toHaveLength(1); // it stays: an import never deletes
     expect(await valueOf(ws, 'Office admin', 'Renew insurance', 'Due date')).toBeNull();
+  });
+});
+
+describe('a task\'s place is decided once (ticket #1505, condition 1)', () => {
+  it('a later run that adds a project with a LOWER id never moves or copies a task; it only gains the link, and re-running the same set changes nothing', async () => {
+    const { ws } = await freshWorkspace('placement', { member: false });
+    // run 1: only Brand refresh (2002, the HIGHER id). The task in both projects is written there.
+    const first = await runImport(ws, { comments: false, files: false }, undefined, [`project:${AS.brand}`]);
+    expect(first.status.state).toBe('done');
+    const before = await recordsNamed(ws, 'Brand colours in the CMS');
+    expect(before).toHaveLength(1);
+    expect(before[0]!.db).toBe('Brand refresh');
+    const linksOf = async (id: string) => (await q<{ target: string }>(
+      `select rb.title as target from record_links l join relations rel on rel.id = l.relation_id join fields fa on fa.id = rel.field_a_id join records rb on rb.id = l.to_record_id
+        where l.from_record_id = $1 and fa.display_name = 'Projects' order by 1`, [id])).map((r) => r.target);
+    expect(await linksOf(before[0]!.id)).toEqual(['Brand refresh']);
+
+    // run 2: Website relaunch (2001, LOWER) is added. Under "lowest id wins" the task would now be written into Website relaunch as a second copy.
+    const second = await runImport(ws, { comments: false, files: false }, undefined, [`project:${AS.website}`, `project:${AS.brand}`]);
+    expect(second.status.state).toBe('done');
+    const after = await recordsNamed(ws, 'Brand colours in the CMS');
+    expect(after).toEqual(before); // ONE record, the same id, still in Brand refresh
+    expect(await count("select count(*) n from records r join databases d on d.id = r.database_id where d.workspace_id = $1 and d.name = 'Website relaunch' and r.title = 'Brand colours in the CMS'", [ws])).toBe(0);
+    expect(await linksOf(after[0]!.id)).toEqual(['Brand refresh', 'Website relaunch']); // the new link to the lower-id project
+    // Status is still its section in the project it lives in (Brand refresh: Doing), and the Website section is the one counted
+    expect(await labelsOf(await valueOf(ws, 'Brand refresh', 'Brand colours in the CMS', 'Status'))).toEqual(['Doing']);
+    expect(second.report.detail.sections_not_used_as_status).toEqual({ count: 1, examples: [{ task: 'Brand colours in the CMS', project: 'Website relaunch', section: 'Review' }] });
+
+    // run 3: the same set again changes nothing
+    const snap = await snapshot(ws);
+    const counts = await footprint(ws);
+    const third = await runImport(ws, { comments: false, files: false }, undefined, [`project:${AS.website}`, `project:${AS.brand}`]);
+    expect(third.status.state).toBe('done');
+    expect(await snapshot(ws)).toEqual(snap);
+    const again = await footprint(ws);
+    expect({ ...again, state: null }).toEqual({ ...counts, state: null });
+    expect(await recordsNamed(ws, 'Brand colours in the CMS')).toEqual(before);
+  });
+
+  it('a task that lives in a project this run does not include is left alone, never copied into another database, and the report says so', async () => {
+    const { ws } = await freshWorkspace('placement outside', { member: false });
+    await runImport(ws, { comments: false, files: false }, undefined, [`project:${AS.brand}`]);
+    const before = await recordsNamed(ws, 'Brand colours in the CMS');
+    const run = await runImport(ws, { comments: false, files: false }, undefined, [`project:${AS.website}`]);
+    expect(run.status.state).toBe('done');
+    expect(await recordsNamed(ws, 'Brand colours in the CMS')).toEqual(before);
+    expect(run.report.problems.join('\n')).toMatch(/1 task\(s\) were imported earlier into a project this run does not include/);
+  });
+
+  it('a task in a single project reports zero sections not used as Status', async () => {
+    const { ws } = await freshWorkspace('single project sections', { member: false });
+    const run = await runImport(ws, { comments: false, files: false }, undefined, [`project:${AS.office}`]);
+    expect(run.status.state).toBe('done');
+    expect(run.report.detail.sections_not_used_as_status).toEqual({ count: 0, examples: [] });
+    expect(run.report.counts.sections_not_used_as_status).toBe(0);
+    expect(run.report.did_not_come_across.some((l: { what: string }) => /section\(s\) of tasks/.test(l.what))).toBe(false);
   });
 });
 

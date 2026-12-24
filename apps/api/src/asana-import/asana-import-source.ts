@@ -86,7 +86,7 @@ export class AsanaImportSource implements ImportSource, OnModuleInit {
       mapping.push({ from: `${i.name}: sections`, to: `the options of the "Status" workflow field (${i.sections.length} section${i.sections.length === 1 ? '' : 's'}, in Asana's order; each counts as "in progress" because Asana gives a section no meaning)` });
       mapping.push({ from: `${i.name}: task name and notes`, to: 'the record name and the record\'s description' });
       mapping.push({ from: `${i.name}: subtasks`, to: 'records of the same database, linked by a one-to-many relation "Parent task" / "Subtasks" (made when the project has subtasks)' });
-      mapping.push({ from: `${i.name}: a task that is also in another project you chose`, to: `ONE record, in the project with the lowest id of those (so it is imported once); a "Projects" relation links it to the record of every project it is in, and the sections it has in the others are written in "Sections in other projects"` });
+      mapping.push({ from: `${i.name}: a task that is also in another project you chose`, to: `ONE record, in the project it was FIRST imported into (a later run that adds a project with a lower id never moves it; it only gains the link), or on a first import in the project with the lowest id of those; its Status is its section in THAT project; a "Projects" relation links it to the record of every project it is in; its sections in the others do not become Status: they are kept as text in "Sections in other projects" and the report counts them (detail.sections_not_used_as_status) and gives examples` });
       for (const fp of plan.fields) {
         fieldCount++;
         mapping.push({ from: `${i.name}.${fp.label} (${fp.source})`, to: fp.mappedTo, ...(fp.how === 'static_copy' ? { note: 'static copy: does not recalculate' } : {}) });
@@ -171,6 +171,7 @@ export class AsanaImportSource implements ImportSource, OnModuleInit {
         projects: r.projects,
         attachments: { stored: r.attachments.stored, already_there: r.attachments.skipped_existing, failed: r.attachments.failed, kept_elsewhere: r.attachments.external },
         comments: r.comments,
+        sections_not_used_as_status: r.sections_not_used_as_status ?? { count: 0, examples: [] },
         people: { seen: r.people.seen, matched_to_members: r.people.matched, not_members: r.people.unmatched.length },
         api_calls: { used: run.api_calls, rate_limited_waits: run.rate_limited },
       },

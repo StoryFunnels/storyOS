@@ -25,7 +25,7 @@ import { markdownToBlocks } from '@storyos/schemas/markdown';
 import type { ImportContext, ImportListItem } from '../imports/import-source';
 import { AsanaApiError, AsanaClient, isAsanaGid } from './asana-client';
 import { asanaFilePolicy, FILE_FAILURE_WORDS } from './asana-files';
-import { asanaDate, descriptionBlocks, foreignCustomFields, NOT_IMPORTED, projectGidsOf, titleOf } from './asana-mapping';
+import { asanaDate, descriptionBlocks, foreignCustomFields, membershipOf, NOT_IMPORTED, projectGidsOf, titleOf } from './asana-mapping';
 import type { ConvertEnv, FieldPlan, PlannedOption } from './asana-mapping';
 import { droppedOf, orderProjects, planProject, staticCopiesOf } from './asana-plan';
 import type { DroppedField, ProjectInfo, ProjectPlan } from './asana-plan';
@@ -66,6 +66,7 @@ export interface AsanaSeams {
 }
 
 const FAILED_RECORDS_CAP = 25;
+const SECTION_EXAMPLES = 10;
 const CELLS_CAP = 200;
 const REPORT_LINES_CAP = 300;
 const MAX_DEPTH = 8;
@@ -95,6 +96,14 @@ interface RunMemory {
   sharedSeen: number;
   orphanSubtasks: number;
   tasksInSeveralProjects: number;
+  /** Project gid to its name, for the report. */
+  projectNames: Map<string, string>;
+  /** Task gid to the project it was ALREADY imported into by an earlier run (decided once: a later run never moves it). */
+  placed: Map<string, string>;
+  /** Tasks left where an earlier run put them, in a project this run does not include (not rewritten). */
+  keptOutside: number;
+  /** `task|project` pairs already counted as a section that does not drive Status (so a page read twice is counted once). */
+  sectionKeys: Set<string>;
 }
 
 interface LinkSpec {
@@ -301,7 +310,7 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
           progress: { phase: 'schema', projects_done: [], written: {}, seen: {}, subtasks: {}, expected: {} }, counts: { created: 0, updated: 0 }, api_calls: 0, rate_limited: 0,
           report: {
             did_not_come_across: [], static_copies: [], problems: [], projects: [], people: { seen: 0, matched: 0, unmatched: [] },
-            attachments: { stored: 0, skipped_existing: 0, failed: 0, external: 0, failures: [] }, comments: { created: 0, already_there: 0, skipped: 0 }, cells_not_written: [],
+            attachments: { stored: 0, skipped_existing: 0, failed: 0, external: 0, failures: [] }, comments: { created: 0, already_there: 0, skipped: 0 }, cells_not_written: [], sections_not_used_as_status: { count: 0, examples: [] },
           },
         };
     const runs = { ...before.runs, [runId]: run };
@@ -366,7 +375,7 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
     };
     const memory: RunMemory = {
       idMaps: new Map(), edges: new Map(), complete: new Set(), idsLoaded: new Set(), cells: new Map(), failedRecords: 0, optionsAdded: 0,
-      rank: new Map(), projectRecords: new Map(), sharedSeen: 0, orphanSubtasks: 0, tasksInSeveralProjects: 0,
+      rank: new Map(), projectRecords: new Map(), sharedSeen: 0, orphanSubtasks: 0, tasksInSeveralProjects: 0, projectNames: new Map(), placed: new Map(), keptOutside: 0, sectionKeys: new Set(),
       people: new MemberMatcher(await this.memberDirectory(ws)),
     };
     try {
@@ -377,13 +386,14 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
       run.list_ids = gids;
       const plans = (await this.loadInfos(api, gids)).map(planProject);
       const prog = run.progress;
-      plans.forEach((p, i) => memory.rank.set(p.info.gid, i));
+      plans.forEach((p, i) => { memory.rank.set(p.info.gid, i); memory.projectNames.set(p.info.gid, p.info.name); });
 
       if (prog.phase === 'schema') {
         for (const plan of plans) await this.ensureStructure(ctx, plan, state, run);
         prog.phase = 'records';
         await persist();
       }
+      if (prog.phase === 'records' || prog.phase === 'links') memory.placed = await this.loadPlacements(state, ctx.userId);
       if (prog.phase === 'records' || prog.phase === 'links') await this.writeProjectRecords(ctx, plans, state, run, memory);
       if (prog.phase === 'records') {
         await this.writeRecords(ctx, api, plans, state, run, memory, persist);
@@ -662,12 +672,13 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
         for (const task of got.items) {
           prog.seen[id] = (prog.seen[id] ?? 0) + 1;
           const inSelection = projectGidsOf(task).filter((g) => rank.has(g));
-          const homeGid = inSelection.length ? inSelection.reduce((a, b) => (rank.get(a)! <= rank.get(b)! ? a : b)) : id;
+          const { home: homeGid, outside } = this.homeOf(task, inSelection, memory, id);
           if (typeof (task['parent'] as { gid?: unknown } | null | undefined)?.gid === 'string') {
             // A subtask that was also put in a project: it is written through its parent, so it is not written a second time here.
             memory.orphanSubtasks++;
             continue;
           }
+          if (outside) { if (id === inSelection[0]) memory.keptOutside++; continue; }
           if (homeGid !== id) { memory.sharedSeen++; continue; }
           if (inSelection.length > 1) memory.tasksInSeveralProjects++;
           const homePlan = planOf.get(homeGid)!;
@@ -694,6 +705,38 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
         if (!next) break;
       }
     }
+  }
+
+  /**
+   * Where a task lives. DECIDED ONCE: a task an earlier run imported into project B stays in B when a later run also includes a project with a
+   * LOWER id (it only gains the extra "Projects" link); otherwise it goes to the lowest-id chosen project it is in. If the project it lives in is not
+   * part of this run, it is left alone (`outside`), never copied into another database.
+   */
+  private homeOf(task: AsTask, inSelection: string[], memory: RunMemory, fallback: string): { home: string; outside: boolean } {
+    const placed = memory.placed.get(task.gid);
+    if (placed && projectGidsOf(task).includes(placed)) return { home: placed, outside: !memory.rank.has(placed) };
+    return { home: inSelection.length ? inSelection.reduce((a, b) => (memory.rank.get(a)! <= memory.rank.get(b)! ? a : b)) : fallback, outside: false };
+  }
+
+  /** Every task an earlier run wrote, by Asana id, to the project's database it lives in (reads StoryOS only, no Asana call). */
+  private async loadPlacements(state: AsanaState, userId: string): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    for (const [projectGid, lm] of Object.entries(state.lists)) {
+      let cursor: string | undefined;
+      try {
+        do {
+          const page = await this.recordsService.query(lm.database_id, { sorts: [], limit: 200, ...(cursor ? { cursor } : {}) } as never, userId);
+          for (const row of page.data) {
+            const at = (row.values as Record<string, unknown>)[lm.id_api_name];
+            if (typeof at === 'string' && !out.has(at)) out.set(at, projectGid);
+          }
+          cursor = page.has_more ? (page.next_cursor ?? undefined) : undefined;
+        } while (cursor);
+      } catch {
+        // a database that was deleted holds nothing to keep a task in; the structure step makes it again
+      }
+    }
+    return out;
   }
 
   private async ensureOptions(lm: ListMap, fp: FieldPlan, task: AsTask, memory: RunMemory): Promise<void> {
@@ -765,6 +808,14 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
 
       const { id, updated } = await this.externalIdUpsert.upsert(ctx.membership, lm.database_id, lm.id_api_name, task.gid, values, ctx.userId, { source: 'import' });
       memory.idMaps.get(plan.info.gid)?.set(task.gid, id);
+      for (const other of projects) {
+        const section = other === plan.info.gid ? null : membershipOf(task, other)?.sectionName;
+        if (!section || memory.sectionKeys.has(`${task.gid}|${other}`)) continue;
+        memory.sectionKeys.add(`${task.gid}|${other}`);
+        const r = (run.report.sections_not_used_as_status ??= { count: 0, examples: [] });
+        r.count++;
+        if (r.examples.length < SECTION_EXAMPLES) r.examples.push({ task: titleOf(task), project: memory.projectNames.get(other) ?? other, section });
+      }
       run.counts[updated ? 'updated' : 'created'] = (run.counts[updated ? 'updated' : 'created'] ?? 0) + 1;
       const created = asanaDate(task['created_at']);
       const changed = asanaDate(task['modified_at']);
@@ -895,8 +946,8 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
       for (const task of got.items) {
         if (typeof (task['parent'] as { gid?: unknown } | null | undefined)?.gid === 'string') continue;
         const inSelection = projectGidsOf(task).filter((g) => memory.rank.has(g));
-        const home = inSelection.length ? inSelection.reduce((a, b) => (memory.rank.get(a)! <= memory.rank.get(b)! ? a : b)) : id;
-        if (home === id) await walk(task, null, inSelection, 0);
+        const { home, outside } = this.homeOf(task, inSelection, memory, id);
+        if (!outside && home === id) await walk(task, null, inSelection, 0);
       }
     } while (offset !== null);
     memory.edges.set(id, edges);
@@ -1064,6 +1115,15 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
     run.counts['options_added_while_reading'] = memory.optionsAdded;
     run.counts['fields_not_imported'] = run.report.did_not_come_across.length;
     run.counts['static_copy_fields'] = run.report.static_copies.length;
+    const sec = (run.report.sections_not_used_as_status ??= { count: 0, examples: [] });
+    run.counts['sections_not_used_as_status'] = sec.count;
+    if (sec.count > 0) {
+      run.report.did_not_come_across = run.report.did_not_come_across.filter((l) => !l.what.endsWith('section(s) of tasks that are in several projects'));
+      run.report.did_not_come_across.push({ what: `${sec.count} section(s) of tasks that are in several projects`, why: 'only the section in the project a task lives in drives its Status; the others are kept as text in "Sections in other projects" (examples are in the report detail)' });
+    }
+    if (memory.keptOutside > 0) {
+      this.problem(run, `${memory.keptOutside} task(s) were imported earlier into a project this run does not include, so they stay there and were not updated now; add that project to update them.`);
+    }
     if (memory.orphanSubtasks > 0) {
       this.problem(run, `${memory.orphanSubtasks} subtask(s) listed directly in a project were written through their parent task; any whose parent is not in what you chose were not imported.`);
     }

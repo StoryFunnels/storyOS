@@ -126,6 +126,8 @@ export interface RunState {
     attachments: { stored: number; skipped_existing: number; failed: number; external: number; failures: ReportLine[] };
     comments: { created: number; already_there: number; skipped: number };
     cells_not_written: Array<{ field: string; reason: string; count: number }>;
+    /** A task in several projects has a section in each, and only the one in the project it lives in drives its Status. The rest are counted here (and kept as text). */
+    sections_not_used_as_status: { count: number; examples: Array<{ task: string; project: string; section: string }> };
   };
 }
 
