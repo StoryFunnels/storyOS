@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -28,7 +28,6 @@ describe('pages opened by a link tell search engines not to list them', () => {
   });
 
   it('every page under a token folder is covered here', () => {
-    const { readdirSync, existsSync } = require('node:fs') as typeof import('node:fs');
     const root = join(__dirname, '..', 'app');
     const found = readdirSync(root, { withFileTypes: true })
       .filter((d) => d.isDirectory() && existsSync(join(root, d.name, '[token]', 'page.tsx')))
