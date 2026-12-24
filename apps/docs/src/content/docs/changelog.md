@@ -41,12 +41,15 @@ day the change reached the product.
 
 ## Week of 14 December 2026
 
+- **17 Dec** — On a team StoryOS owns, setting an issue's **Duplicate of** relation moves it to the team's **Duplicate** state, as Linear does; removing the link does not move it back. [Marking an issue a duplicate](/guides/migrate-from-linear/)
 - **17 Dec** — **Teams**: an admin shares a restricted space or database with a team at a level, instead of person by person. A person gets the highest of what they have, their teams' levels and their own; an exception can lower it or remove it, a space made by a team member goes to that member's teams at Can edit, and there is an access matrix, a page per person, invites with teams and MCP tools. [Teams](/guides/teams/)
 - **17 Dec** — Time off is set person by person: an admin opens **Settings → Members**, a person's **Time off** tab, and sets their holidays (Ukraine, United States or Philippines presets, plus single days), allowance, working days, carry-over and extra days, or sets a workspace default; the calendar card gains a leave **Type** and **Full day / Morning / Afternoon**, and holidays are drawn hatched and not counted. [Terms](/guides/time-off/#terms-set-by-an-admin-person-by-person)
 
 ## Week of 7 December 2026
 
+- **10 Dec** — Every MCP tool carries a title and hints (read-only, destructive, idempotent, reaches outside StoryOS), so a client can ask before it runs a tool that changes or sends something. [Tool hints](/mcp/tools/#tool-hints)
 - **10 Dec** — Time off is part of the workspace: while it is on, a read-only **Time off** database beside **Members** holds one record per vacation and per day off, each linked to the person's **Members** record, with Table, Calendar and Timeline views. An admin is offered Time off once, and a connected AI can switch it on with `update_workspace` `time_off`. [The Time off database](/guides/time-off/#the-time-off-database)
+- **9 Dec** — A person new to StoryOS can sign up in the middle of connecting Claude or ChatGPT: **Sign up** keeps the connection, the Allow page asks them to **Name your workspace** if they have none, and the AI can also start one with `create_workspace`. [New to StoryOS](/mcp/oauth/#new-to-storyos)
 - **8 Dec** — **Time off**, a team calendar of who is away: each member marks their own vacation and days off, 24 days a year that carry over, no approvals. An admin turns it on in **Settings → General**. [Time off](/guides/time-off/)
 
 ## Week of 9 November 2026
