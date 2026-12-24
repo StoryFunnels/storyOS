@@ -250,6 +250,10 @@ your own**; png, jpeg, gif or webp, at most 2 MB), move the dials, write the voi
 **Save**. Good and bad examples are set over the API and MCP only for now, not in this card. Everyone else sees the
 card read only, or "has no personality set" when there is none.
 
+**Where the picture shows.** The agent's own raven stands for it in the **Agents** list, in an @-mention of it, beside
+its comments, beside an approval it caused, and on its rows in the **Usage** tab. An agent with no picture keeps the
+general agent mark, and so does one you may not read.
+
 Every run of the agent is handed the personality as one **Your personality** block, in the same place whether
 StoryOS runs the model or a Runner does: after the rules and right before the goal. It shapes tone and manner only. It
 never changes the agent's scope, its budget or what needs approval, and it says so in its own first lines. An
@@ -332,6 +336,28 @@ tools that already change those settings; a person then signs.
 
 **Agents that exist today** have no contract and run exactly as before. Nothing is back-filled. Once an agent has a
 contract, an unsigned change shows as a draft: `GET` the contract and read `changes`.
+
+**In the app.** On an agent's page, under **Personality**, the **Contract** card says in one line which version is in
+force and how many changes wait for a signature (or that the agent is unsigned), with an **Open** button. The contract
+page, whose address ends `/contract`, shows who signed the version in force and when, then the changes in two groups:
+
+- **Waits for a signature**: changes that give the agent more, or change its wording. Until someone signs, the agent
+  keeps working to the signed version for these.
+- **Already in force**: changes that give the agent less. They took effect when they were saved; signing only writes them
+  into the next version.
+
+Each row shows the signed value crossed out and the value now. **Read version N in full**
+opens the five things as the agent works to them now. The bar at the bottom has **Change these settings**, which opens
+the agent's page (there is no way to discard a draft: to go back, change the settings back), and **Sign version N**.
+
+**Sign** is always on the page. If you cannot sign (only the person who manages the agent, or a workspace admin, can) or
+there is nothing to sign, it is greyed out with the reason beside it. A signature covers only what you saw: if someone
+changes a setting while you are reading, nothing is signed, a note says so, the new rows are tagged **New since you opened
+this**, and you read them and sign again. For an agent hired before contracts existed, the page says it runs on its
+settings exactly as they are; signing records them as version 1 and changes nothing it does today.
+
+**All versions** lists every signed version, newest first, with who signed it, when and which settings it changed from the
+one before; **Read** opens one in full. A version cannot be unsigned.
 
 With the API it is `GET /api/v1/workspaces/{ws}/agents/{agent}/contract` (the state: `unsigned`, `signed` or `draft`, the
 signed version, the settings now, what runs use right now and every difference), `GET .../contract/versions`,
@@ -519,10 +545,15 @@ empty. `totals` and every other number stay the period's own, and an agent you c
 Pick **This month**, **Last month** or **12 weeks**. Three tiles give the runs, the tokens (in and out) and the
 estimated cost for the period. Switch **Group by** between **By agent** and **By model**: each agent row also shows its
 budget this month (and **Over 80%** when it is past the warning line) and the agent that cost the most is marked
-**Used the most**. A weekly chart, **Is it going up?**, draws the estimated cost per week with a one-line reading of
-the trend. A note at the top says what the numbers are: what your agents used on **your own AI account, not on
+**Used the most**. **By model** also says, for each model, which agents used it (the first four names, then "and 3
+more"), and a model the tool did not report comes last. Click an agent to see its runs split by model. A weekly chart,
+**Is it going up?**, draws the estimated cost of the last eight weeks, the week still running striped, with a one-line
+answer under it: when last week cost at least a quarter more than the weeks before it, the answer names the agent behind
+most of the rise. The bars can start before the period you chose, and a line under the chart says so and what the totals
+above cover. A week with no cost reported is labelled "no cost", not drawn as zero. A note at the top says what the numbers are: what your agents used on **your own AI account, not on
 StoryOS**, and StoryOS does not charge for it. With no runs in the period the tab says so and offers **Add a Runner**.
-You see only the agents you can see; if that is none, the tab says usage is not available to you.
+You see only the agents you can see; if that is none, the tab says usage is not available to you. On a phone each row
+is the agent's name with its runs, tokens and budget state under it, and the cost; the columns come back on a wider screen.
 
 On an agent's own page, the budget card ends with one line: that agent's estimate this month and **See usage for all
 agents →**. It is left out when the agent has no cost to show.
