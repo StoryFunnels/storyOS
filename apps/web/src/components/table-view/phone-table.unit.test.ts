@@ -5,6 +5,7 @@ import {
   clampWidth,
   columnWidthPhoneKey,
   gutterWidth,
+  idFreezesOnPhone,
   isStickyColumn,
   numberSlot,
   phoneIdWidth,
@@ -109,5 +110,25 @@ describe('wiring (source guards)', () => {
     expect(header).toContain('e.preventDefault()');
     expect(header).toContain('Fit to content');
     expect(header).toContain('Reset');
+  });
+});
+
+describe('the ID freezes on a phone only while Name keeps about 140px (Otto, 24 Dec, ticket #1546/#1552)', () => {
+  it('390 wide, 60px gutter, 44px ID: Name would get 99px, so the ID scrolls with the rest', () => {
+    expect(idFreezesOnPhone({ viewportWidth: 390, gutterW: 60, idW: 44 })).toBe(false);
+  });
+  it('a wider phone with room freezes it; the line is exactly 140', () => {
+    expect(idFreezesOnPhone({ viewportWidth: 500, gutterW: 60, idW: 44 })).toBe(true);
+    expect(idFreezesOnPhone({ viewportWidth: 500, gutterW: 60, idW: 60 })).toBe(true); // 260 - 60 - 60 = 140
+    expect(idFreezesOnPhone({ viewportWidth: 500, gutterW: 60, idW: 61 })).toBe(false); // 139
+  });
+  it('Name then takes the whole budget after the gutter', () => {
+    expect(phoneNameWidth({ viewportWidth: 390, gutterW: 60, idW: 0 })).toBe(Math.floor(390 * 0.52) - 60);
+  });
+  it('the timeline reads the same rule and cap, and hides its splitter on a phone', () => {
+    const src = readFileSync(join(__dirname, '../views/timeline-view.tsx'), 'utf8');
+    expect(src).toMatch(/idFreezesOnPhone\(/);
+    expect(src).toMatch(/PHONE_PINNED_SHARE/);
+    expect(src).toMatch(/max-md:hidden/);
   });
 });
