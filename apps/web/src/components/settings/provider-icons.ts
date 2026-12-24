@@ -37,6 +37,7 @@ export const PROVIDER_ICONS: Record<ProviderPageId, LucideIcon> = {
   linkedin: Users,
   apify: Workflow,
   airtable: Workflow,
+  clickup: Workflow,
   openai: Sparkles,
   'delegate-agent': Bot,
 };

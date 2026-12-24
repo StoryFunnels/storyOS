@@ -278,6 +278,8 @@ export class CommentsService implements OnModuleInit {
      * sync account is RE-AUTHORED, never re-created: the key is the original link, so a second insert would duplicate it.
      */
     memberAuthorId: string | null = null,
+    /** Ticket #1504 - the tool the comment came from, as the closing link names it. Linear until another importer says otherwise. */
+    sourceLabel = 'Linear',
   ): Promise<'created' | 'exists' | 'reauthored'> {
     const existing = await this.findExternal(recordId, originalUrl);
     if (existing) {
@@ -289,7 +291,7 @@ export class CommentsService implements OnModuleInit {
     }
     const footer = {
       type: 'paragraph',
-      content: [{ type: 'link', href: originalUrl, content: [{ type: 'text', text: 'Original comment in Linear', styles: {} }] }],
+      content: [{ type: 'link', href: originalUrl, content: [{ type: 'text', text: `Original comment in ${sourceLabel}`, styles: {} }] }],
     };
     await this.db.insert(comments).values({
       recordId,
