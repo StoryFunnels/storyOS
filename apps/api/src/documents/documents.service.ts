@@ -339,11 +339,6 @@ export class DocumentsService {
     });
     if (!version) throw new NotFoundException('Version not found');
 
-    const existing = await this.db.query.documents.findFirst({
-      where: eq(documents.recordId, recordId),
-    });
-    if (!existing) throw new NotFoundException('Document not found');
-
     // #677 — same shared retention signal put() gates its own capture on;
     // a downgraded workspace stops accumulating NEW version rows even
     // though older ones (captured on a higher plan) remain restorable.
@@ -351,6 +346,15 @@ export class DocumentsService {
 
     const contentText = extractText(version.content);
     const result = await this.db.transaction(async (tx) => {
+      // Ticket #1530 - the live document is read HERE, under the same per-record lock put() takes (ticket #1529), not before the transaction.
+      // It used to be read first and written back as `existing.version + 1`, so two restores (or a restore and a save) that both read version
+      // N both wrote N+1: the history got the same prior text twice under one number, and a save's text was overwritten without ever being
+      // snapshotted. Restore takes no expected_version (it means "make the document this version, whatever it is now"), so there is nothing
+      // to refuse: writers queue on the lock and each snapshots exactly what the one before it left. The version row itself is immutable and
+      // was resolved above, outside the lock.
+      await this.lockDescription(tx, recordId);
+      const existing = await tx.query.documents.findFirst({ where: eq(documents.recordId, recordId) });
+      if (!existing) throw new NotFoundException('Document not found');
       if (historyDays > 0) {
         await tx.insert(documentVersions).values({
           workspaceId,
