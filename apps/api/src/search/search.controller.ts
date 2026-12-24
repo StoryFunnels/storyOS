@@ -179,15 +179,44 @@ export class SearchController {
       'My work: records assigned to me, created by me, assigned BY me, or waiting on me (approvals + unanswered mentions). Finished rows are dropped; every total is exact (MN-049, #36, #1250)',
   })
   @ApiQuery({ name: 'include_finished', required: false, description: 'true keeps Done/Canceled rows (the My work page renders them greyed out); default drops them.' })
+  @ApiQuery({
+    name: 'tz',
+    required: false,
+    description:
+      'An IANA time zone (Europe/Kyiv). Overdue and due-this-week are then measured in that zone\'s calendar (a date with a time is converted into it; a date without one is that calendar day). Absent = the UTC day, as before.',
+  })
   async myWork(
     @Req() req: WorkspaceRequest,
     @Query('tab') tab?: string,
     @Query('include_finished') includeFinished?: string,
+    @Query('tz') tz?: string,
   ) {
     // The ONE service the page, the MCP and the digest email share (#1250).
     if (tab === 'waiting') return this.myWorkService.waiting(req.membership, req.user.id);
     const mode = tab === 'created' ? 'created' : tab === 'assigned_by_me' ? 'assigned_by_me' : 'assigned';
-    return this.myWorkService.recordSection(req.membership, req.user.id, mode, { includeFinished: includeFinished === 'true' });
+    return this.myWorkService.recordSection(req.membership, req.user.id, mode, {
+      includeFinished: includeFinished === 'true',
+      tz: tz ? await this.myWorkService.assertZone(tz) : null,
+    });
+  }
+
+  @Get('my-work/home')
+  @ApiOperation({
+    summary:
+      'Home: my open assigned records that are overdue, due today or due later this week, across every database, with exact counts, where each one lives, and the state a tick sets (ticket #1550)',
+  })
+  @ApiQuery({
+    name: 'tz',
+    required: false,
+    description:
+      'The person\'s IANA time zone (Europe/Kyiv): "today" is that zone\'s day. Absent = the zone saved for their "Email me my work" digest, else the workspace\'s, else UTC. The answer says which in `tz` and `tz_source`. An unknown zone is a 422.',
+  })
+  @ApiQuery({ name: 'limit', required: false, description: 'Rows returned, most overdue first (default 20, at most 100). The counts are always exact.' })
+  async myWorkHome(@Req() req: WorkspaceRequest, @Query('tz') tz?: string, @Query('limit') limit?: string) {
+    const zone = await this.myWorkService.resolveZone(req.membership, req.user.id, tz);
+    const n = Math.min(100, Math.max(1, Number.isFinite(Number(limit)) && limit ? Math.floor(Number(limit)) : 20));
+    const section = await this.myWorkService.dueSection(req.membership, req.user.id, { tz: zone.tz, limit: n });
+    return { tz: zone.tz, tz_source: zone.source, ...section };
   }
 
   @Get('recent')

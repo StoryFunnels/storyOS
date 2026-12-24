@@ -10,7 +10,7 @@ import {
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { accessGrants, apiTokens, databases, favorites, memberships, recordWatchers, spaces, teamMembers, teams, user, views, viewerState } from '../db/schema';
+import { accessGrants, apiTokens, databases, favorites, memberships, recentOpens, recordWatchers, spaces, teamMembers, teams, user, views, viewerState } from '../db/schema';
 import type { MembershipRole } from '@storyos/schemas';
 import { BillingService } from '../billing/billing.service';
 import { EntitlementsService } from '../billing/entitlements.service';
@@ -151,6 +151,8 @@ export class MembersService {
     // removal is an open product call (ADR-0019, "Not decided here"), so they are left as they were.
     await this.db.delete(viewerState).where(and(eq(viewerState.workspaceId, workspaceId), eq(viewerState.userId, target.userId)));
     await this.db.delete(favorites).where(and(eq(favorites.workspaceId, workspaceId), eq(favorites.userId, target.userId)));
+    // Ticket #1550 - and the places they last OPENED (Home's recently used). Private to them, so it leaves with them rather than waiting for a re-invite.
+    await this.db.delete(recentOpens).where(and(eq(recentOpens.workspaceId, workspaceId), eq(recentOpens.userId, target.userId)));
     await this.db.delete(recordWatchers).where(and(eq(recordWatchers.workspaceId, workspaceId), eq(recordWatchers.userId, target.userId)));
 
     /**

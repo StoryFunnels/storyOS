@@ -263,6 +263,7 @@ export const EXPLICIT: Record<string, ExplicitEntry> = {
   'GET /attachments/signed/:id': { verdict: 'public', why: 'signed, expiring attachment image read (the URL is minted server-side and only leaves StoryOS inside a publish to a network that fetches images)' },
   'GET /workspaces/:ws/search': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'GET /workspaces/:ws/my-work': { verdict: 'internal', why: 'read: returns data to the caller only' },
+  'GET /workspaces/:ws/my-work/home': { verdict: 'internal', why: 'read: returns the caller\'s own due list to the caller only (ticket #1550)' },
   'GET /workspaces/:ws/recent': { verdict: 'internal', why: 'read: returns data to the caller only' },
   'POST /workspaces/:ws/databases/:db/import': { verdict: 'gated', why: FANOUT_WHY },
   'POST /workspaces/:ws/databases/:db/records/copy': { verdict: 'gated', why: FANOUT_WHY },

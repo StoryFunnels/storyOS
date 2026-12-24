@@ -3782,12 +3782,23 @@ describe('#437/#440 — views and personal surfaces', () => {
         ['waiting', '/api/v1/workspaces/{ws}/my-work'],
         ['recent', '/api/v1/workspaces/{ws}/recent'],
         ['favorites', '/api/v1/workspaces/{ws}/favorites'],
+        ['due', '/api/v1/workspaces/{ws}/my-work/home'],
       ];
       for (const [kind, path] of cases) {
         const h = harness();
         await h.call('get_my_work', { workspace: 'Eng', kind });
         expect(h.sent.map((s) => s.path), kind).toContain(path);
       }
+    });
+
+    it('kind "due" (ticket #1550) passes the zone through and says which kind it answered', async () => {
+      const withTz = harness();
+      const out = await withTz.call('get_my_work', { workspace: 'Eng', kind: 'due', tz: 'Europe/Kyiv' });
+      expect(withTz.sent.find((s) => s.path.endsWith('/my-work/home'))!.query).toMatchObject({ tz: 'Europe/Kyiv' });
+      expect(out.kind).toBe('due');
+      const without = harness();
+      await without.call('get_my_work', { workspace: 'Eng', kind: 'due' });
+      expect(without.sent.find((s) => s.path.endsWith('/my-work/home'))!.query ?? {}).not.toHaveProperty('tz');
     });
 
     it('distinguishes assigned from created via the tab the API expects', async () => {

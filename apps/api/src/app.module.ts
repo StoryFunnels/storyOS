@@ -49,6 +49,7 @@ import { AgentHireModule } from './agent-hire/agent-hire.module';
 import { RecordTemplatesModule } from './record-templates/record-templates.module';
 import { AccessModule } from './access/access.module';
 import { FavoritesModule } from './favorites/favorites.module';
+import { RecentOpensModule } from './recent-opens/recent-opens.module';
 import { MentionsModule } from './mentions/mentions.module';
 import { FormsModule } from './forms/forms.module';
 import { GdprModule } from './gdpr/gdpr.module';
@@ -131,6 +132,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     RecordTemplatesModule,
     AccessModule,
     FavoritesModule,
+    RecentOpensModule,
     MentionsModule,
     FormsModule,
     GdprModule,

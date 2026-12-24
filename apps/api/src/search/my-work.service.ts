@@ -1,15 +1,18 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { Inject, Injectable, UnprocessableEntityException } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { inferStateCategory, isFinishedStateCategory } from '@storyos/schemas';
 import { DB } from '../db/db.module';
 import type { Db } from '../db/client';
-import { databases, fields, records, selectOptions } from '../db/schema';
+import { databases, fields, records, selectOptions, spaces, userPreferences, workspaces } from '../db/schema';
 import { user } from '../db/auth-schema';
 import { FIELD_ORDER } from '../fields/field-order';
 import { OPTION_ORDER } from '../fields/option-order';
 import { notDeleted } from '../db/soft-delete';
-import { AccessService } from '../access/access.service';
+import { ACCESS_RANK, AccessService } from '../access/access.service';
+import { addDays, dayWindow, dueDayExpr, WEEK_SPAN_DAYS, isAcceptableTimeZone, resolveTz } from './my-work-days';
+import type { ResolvedTz } from './my-work-days';
+import { mergePreferences } from '../users/preferences.constants';
 import { RecordsService } from '../records/records.service';
 import { renderCommentText, truncateForPreview } from '../comments/comment-render';
 import type { Membership } from '../workspaces/workspace-access.guard';
@@ -26,6 +29,38 @@ export const MY_WORK_PAGE = 50;
 const DUE_NAME = /(^|\W)(due|deadline)(\W|$)|due.?date|target.?date/i;
 
 export type MyWorkMode = 'assigned' | 'created' | 'assigned_by_me';
+
+/** One row of Home's due list (see `MyWorkService.dueSection`). */
+export interface DueItem {
+  id: string;
+  number: number | null;
+  title: string;
+  bucket: 'overdue' | 'today' | 'this_week';
+  days_from_today: number;
+  due: { value: string; day: string; has_time: boolean };
+  database: { id: string; name: string; icon: string | null; color: string | null };
+  space: { id: string; name: string };
+  state: {
+    field_id: string;
+    field_api_name: string;
+    current: { id: string; label: string; category: string } | null;
+    finished: { id: string; label: string } | null;
+  } | null;
+  can_tick: boolean;
+  tick: { values: Record<string, string | null> } | null;
+  undo: { values: Record<string, string | null> } | null;
+  updated_at: Date;
+}
+
+/** What My Work and Home need to know about one database's state and due-date fields (see `stateAndDueMany`). */
+interface StateAndDue {
+  stateField: typeof fields.$inferSelect | null;
+  dueField: typeof fields.$inferSelect | null;
+  options: Array<{ id: string; label: string; category: string }>;
+  finishedIds: string[];
+  startedIds: string[];
+  userFieldIds: string[];
+}
 
 /**
  * #1250 — the ONE place My work is computed. The My work page, the MCP `get_my_work` and the digest email (#1251) all call this;
@@ -134,36 +169,130 @@ export class MyWorkService {
   }
 
   /**
-   * Which of a database's select/workflow options are FINISHED, which are STARTED, and which field is its due date — read once per
-   * database. "Finished" is `isFinishedStateCategory(category ?? inferStateCategory(label))`, the exact rule the My work page applies
-   * (`isCompletedState`), so a row the page would grey out as done is a row the server drops. The state field is picked the way the
-   * page picks it: a workflow field, else a select named State/Status.
+   * Which of a database's select/workflow options are FINISHED, which are STARTED, and which field is its due date - read for MANY
+   * databases at once (two queries however many databases, ticket #1550: Home asks for every database the person can reach, and one
+   * pair of queries per database made a 36-database workspace pay for 72). "Finished" is
+   * `isFinishedStateCategory(category ?? inferStateCategory(label))`, the exact rule the My work page applies (`isCompletedState`), so a
+   * row the page would grey out as done is a row the server drops. The state field is picked the way the page picks it: a workflow
+   * field, else a select named State/Status.
+   *
+   * `options` is the state field's options in their own order, with the category each resolves to, so a caller can name the state a row
+   * is in and the one a tick sets (`completed`, the first of them: ticking never cancels).
    */
-  private async stateAndDue(databaseId: string) {
+  private async stateAndDueMany(databaseIds: string[]) {
+    const out = new Map<string, StateAndDue>();
+    if (databaseIds.length === 0) return out;
     const fieldRows = await this.db.query.fields.findMany({
-      where: and(eq(fields.databaseId, databaseId), isNull(fields.deletedAt)),
+      where: and(inArray(fields.databaseId, databaseIds), isNull(fields.deletedAt)),
       orderBy: FIELD_ORDER,
     });
-    const stateField =
-      fieldRows.find((f) => f.type === 'workflow') ??
-      fieldRows.find((f) => f.type === 'select' && /^(state|status)$/i.test(f.displayName.trim())) ??
-      null;
-    const dueField = fieldRows.find((f) => f.type === 'date' && DUE_NAME.test(f.displayName)) ?? null;
-    let finishedIds: string[] = [];
-    let startedIds: string[] = [];
-    if (stateField) {
-      const opts = await this.db.query.selectOptions.findMany({ where: eq(selectOptions.fieldId, stateField.id) });
-      const cat = (o: (typeof opts)[number]) => o.category ?? inferStateCategory(o.label);
-      finishedIds = opts.filter((o) => isFinishedStateCategory(cat(o))).map((o) => o.id);
-      startedIds = opts.filter((o) => cat(o) === 'started').map((o) => o.id);
+    const byDatabase = new Map<string, typeof fieldRows>();
+    for (const f of fieldRows) byDatabase.set(f.databaseId, [...(byDatabase.get(f.databaseId) ?? []), f]);
+    const stateFieldOf = (rows: typeof fieldRows) =>
+      rows.find((f) => f.type === 'workflow') ?? rows.find((f) => f.type === 'select' && /^(state|status)$/i.test(f.displayName.trim())) ?? null;
+    const stateFieldIds = databaseIds.map((id) => stateFieldOf(byDatabase.get(id) ?? [])?.id).filter((v): v is string => Boolean(v));
+    const optionRows = stateFieldIds.length
+      ? await this.db.query.selectOptions.findMany({ where: inArray(selectOptions.fieldId, stateFieldIds), orderBy: OPTION_ORDER })
+      : [];
+    const optionsByField = new Map<string, typeof optionRows>();
+    for (const o of optionRows) optionsByField.set(o.fieldId, [...(optionsByField.get(o.fieldId) ?? []), o]);
+    for (const id of databaseIds) {
+      const rows = byDatabase.get(id) ?? [];
+      const stateField = stateFieldOf(rows);
+      const dueField = rows.find((f) => f.type === 'date' && DUE_NAME.test(f.displayName)) ?? null;
+      const options = (stateField ? (optionsByField.get(stateField.id) ?? []) : []).map((o) => ({
+        id: o.id,
+        label: o.label,
+        category: (o.category ?? inferStateCategory(o.label)) as string,
+      }));
+      out.set(id, {
+        stateField,
+        dueField,
+        options,
+        finishedIds: options.filter((o) => isFinishedStateCategory(o.category)).map((o) => o.id),
+        startedIds: options.filter((o) => o.category === 'started').map((o) => o.id),
+        userFieldIds: rows.filter((f) => f.type === 'user').map((f) => f.id),
+      });
     }
-    return { stateField, dueField, finishedIds, startedIds, userFieldIds: fieldRows.filter((f) => f.type === 'user').map((f) => f.id) };
+    return out;
+  }
+
+  private async stateAndDue(databaseId: string): Promise<StateAndDue> {
+    const many = await this.stateAndDueMany([databaseId]);
+    return many.get(databaseId) ?? { stateField: null, dueField: null, options: [], finishedIds: [], startedIds: [], userFieldIds: [] };
   }
 
   /** A JSON-valued record column holds `ids` (a select option id, or a one-element array of one). */
   private valueIn(fieldId: string, ids: string[]): SQL {
     const list = sql.join(ids.map((id) => sql`${id}`), sql`, `);
     return sql`(${records.values}->>${fieldId} IN (${list}) OR ${records.values}->${fieldId}->>0 IN (${list}))`;
+  }
+
+  /** Zones Postgres has been seen to accept: it does the arithmetic for timestamped due dates, so it must agree with Intl about the name. */
+  private static readonly zonesPgKnows = new Set<string>();
+
+  private async pgKnowsZone(tz: string): Promise<boolean> {
+    if (MyWorkService.zonesPgKnows.has(tz)) return true;
+    try {
+      await this.db.execute(sql`SELECT now() AT TIME ZONE ${tz}`);
+    } catch {
+      return false;
+    }
+    MyWorkService.zonesPgKnows.add(tz);
+    return true;
+  }
+
+  /** `tz` as a caller may send it: a real zone that both Intl and Postgres know, or a 422 naming what is accepted. Never a silent fallback. */
+  async assertZone(tz: string): Promise<string> {
+    if (!isAcceptableTimeZone(tz) || !(await this.pgKnowsZone(tz))) {
+      throw new UnprocessableEntityException(`tz must be an IANA time zone such as "Europe/Kyiv" or "America/Vancouver" (got "${tz}")`);
+    }
+    return tz;
+  }
+
+  /**
+   * Ticket #1550 - whose calendar "today" is measured in, and where that came from: the explicit `?tz=` (the browser knows where the person
+   * is NOW, which beats anything stored), else the zone the person saved for their "Email me my work" digest, else the workspace's
+   * (`settings.time_off_timezone`), else UTC. The answer says which one it used (`source`), so a client can tell "your time zone" from a default.
+   */
+  async resolveZone(membership: Membership, userId: string, queryTz?: string): Promise<ResolvedTz> {
+    if (queryTz !== undefined && queryTz !== '') {
+      await this.assertZone(queryTz);
+      return { tz: queryTz, source: 'query' };
+    }
+    const prefRow = await this.db.query.userPreferences.findFirst({ where: eq(userPreferences.userId, userId) });
+    const preference = mergePreferences(prefRow?.preferences).myWorkEmail.timezone;
+    const ws = await this.db.query.workspaces.findFirst({ where: eq(workspaces.id, membership.workspaceId), columns: { settings: true } });
+    const zone = (ws?.settings as Record<string, unknown> | null | undefined)?.['time_off_timezone'];
+    const workspace = typeof zone === 'string' ? zone : null;
+    // A stored name Postgres cannot read is skipped like an invalid one: the chain falls through, it never errors a read.
+    const usable = async (z: string | null) => (z && (await this.pgKnowsZone(z)) ? z : null);
+    return resolveTz({ preference: await usable(isAcceptableTimeZone(preference) ? preference : null), workspace: await usable(isAcceptableTimeZone(workspace) ? workspace : null) });
+  }
+
+  /**
+   * "Today" and the last day of "this week" in `tz` (null = the UTC day, the behaviour My Work has always had).
+   *
+   * With a zone, "today" is asked of POSTGRES, not of Node: a timestamped due date is converted into the zone by Postgres
+   * (`dueDayExpr`), and two time-zone databases (Postgres's and Node's ICU) are not always the same release - a government changes a
+   * zone's rules and one side learns of it first. If "today" came from one and the due day from the other, a record due in the last
+   * hour of a day could be one day off in exactly that window. One engine for both removes the disagreement; it costs one trivial query.
+   */
+  private async windowFor(now: Date, tz: string | null): Promise<{ today: string; weekEnd: string }> {
+    if (!tz) return dayWindow(now, null);
+    const res = await this.db.execute(sql`SELECT to_char(${now.toISOString()}::timestamptz AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS today`);
+    const today = String((res.rows[0] as { today: string }).today);
+    return { today, weekEnd: addDays(today, WEEK_SPAN_DAYS) };
+  }
+
+  /** A record assigned to `userId` in ANY of its person fields - the one reading of "assigned to me" My Work and Home share. */
+  private assignedToPredicate(userFieldIds: string[], userId: string): SQL | undefined {
+    return or(...userFieldIds.map((id) => sql`${records.values}->${id} ? ${userId}`));
+  }
+
+  /** The "still open" clause (an empty list when the database has no finished state): the one My Work and Home share. */
+  private openClause(meta: StateAndDue): SQL[] {
+    return meta.stateField && meta.finishedIds.length ? [sql`NOT COALESCE(${this.valueIn(meta.stateField.id, meta.finishedIds)}, false)`] : [];
   }
 
   /**
@@ -175,7 +304,21 @@ export class MyWorkService {
    *   when a database is past MY_WORK_PAGE the rows that were cut are the least urgent ones.
    * - `total` is a SQL count over the same predicate; `truncated` is `total > rows.length` and is never silent.
    */
-  async recordSection(membership: Membership, userId: string, mode: MyWorkMode, opts: { includeFinished?: boolean } = {}) {
+  async recordSection(
+    membership: Membership,
+    userId: string,
+    mode: MyWorkMode,
+    opts: {
+      includeFinished?: boolean;
+      /**
+       * Ticket #1550 - the zone "overdue" and "due within a week" are measured in. Absent = the UTC day, exactly what this has always done,
+       * so every existing caller is unchanged; the web passes the person's zone so an evening in Vancouver does not rank tomorrow's work as due.
+       */
+      tz?: string | null;
+      /** The clock, for a test; production never passes it. */
+      now?: Date;
+    } = {},
+  ) {
     // #474 phase 4 — see the note on `reachableDatabaseIds`: a record-scoped-only guest reaches a database without seeing all of it.
     const reachable = await this.access.reachableDatabaseIds(membership);
     if (reachable !== null && reachable.size === 0) return { groups: [], total: 0, truncated: false };
@@ -189,8 +332,7 @@ export class MyWorkService {
       columns: { id: true, name: true, icon: true, color: true, spaceId: true },
     });
 
-    const today = new Date().toISOString().slice(0, 10);
-    const weekEnd = new Date(Date.now() + 6 * 86_400_000).toISOString().slice(0, 10);
+    const { today, weekEnd } = await this.windowFor(opts.now ?? new Date(), opts.tz ?? null);
 
     const groups: Array<{
       database: { id: string; name: string; icon: string | null; color: string | null };
@@ -220,7 +362,7 @@ export class MyWorkService {
       } else {
         if (meta.userFieldIds.length === 0) continue;
         if (mode === 'assigned') {
-          predicate = or(...meta.userFieldIds.map((id) => sql`${records.values}->${id} ? ${userId}`));
+          predicate = this.assignedToPredicate(meta.userFieldIds, userId);
         } else {
           // Open records whose CURRENT assignee, in some person field, is someone other than me AND whose LAST change to that field
           // was made by me. A later change by anyone else (a reassignment, or the assignee handing it on) ends it being mine to chase.
@@ -249,9 +391,7 @@ export class MyWorkService {
         isNull(records.deletedAt),
         predicate,
         ...(recordScope ? [inArray(records.id, [...recordScope.ids])] : []),
-        ...(!opts.includeFinished && meta.stateField && meta.finishedIds.length
-          ? [sql`NOT COALESCE(${this.valueIn(meta.stateField.id, meta.finishedIds)}, false)`]
-          : []),
+        ...(!opts.includeFinished ? this.openClause(meta) : []),
       );
 
       // The total comes from SQL over the same predicate — never from `rows.length`, which is capped (ticket #404).
@@ -259,7 +399,7 @@ export class MyWorkService {
       const total = counted?.n ?? 0;
       if (total === 0) continue;
 
-      const dueExpr = meta.dueField ? sql`left(${records.values}->>${meta.dueField.id}, 10)` : null;
+      const dueExpr = meta.dueField ? dueDayExpr(sql`${records.values}->>${meta.dueField.id}`, opts.tz ?? null) : null;
       const rank = sql`CASE
         WHEN ${dueExpr ?? sql`NULL`} IS NOT NULL AND ${dueExpr ?? sql`NULL`} <> '' AND ${dueExpr ?? sql`NULL`} < ${today} THEN 0
         WHEN ${dueExpr ?? sql`NULL`} IS NOT NULL AND ${dueExpr ?? sql`NULL`} <> '' AND ${dueExpr ?? sql`NULL`} <= ${weekEnd} THEN 1
@@ -305,6 +445,149 @@ export class MyWorkService {
       anyTruncated ||= total > rows.length;
     }
     return { groups, total: grandTotal, truncated: anyTruncated };
+  }
+
+  /**
+   * Ticket #1550 - Home's "due" list: the person's OPEN assigned records, across every database they can reach, that are overdue, due
+   * today, or due in the rest of this week, in the PERSON's calendar (`tz`).
+   *
+   * No second set of rules: "assigned to me", "still open" (a finished state drops the row), the database/record access narrowing and
+   * the due-date field are the very ones `recordSection` uses (`assignedToPredicate`, `openClause`, `stateAndDueMany`,
+   * `reachableDatabaseIds`, `visibleRecordIds`), and so is the window (`dayWindow`: today through today + 6, My Work's "due within a
+   * week"). What differs is only the shape: ONE list across databases instead of one group each.
+   *
+   * - `counts` are SQL counts over the same predicate that selects the rows (ticket #404: a page is a window, never a count); `items` is
+   *   the first `limit` rows of that predicate, most overdue first, and `truncated` says so.
+   * - A fixed number of queries however many databases there are: the field metadata for ALL of them is two queries, and the rows and the
+   *   counts are one statement each over an OR of the per-database predicates (a guest adds one record-scope query per database they
+   *   hold only record grants in - `visibleRecordIds` - and no one else does).
+   * - `state.finished` is the option a tick sets: the first state of the `completed` category (never `canceled`: a tick completes). null =
+   *   the database has no completed state, and the row has no circle (`tick: null`). `undo` is the PATCH that restores the state the row
+   *   was in when this list was read; the client keeps the item it ticked.
+   */
+  async dueSection(membership: Membership, userId: string, opts: { tz: string; limit: number; now?: Date }) {
+    const { today, weekEnd } = await this.windowFor(opts.now ?? new Date(), opts.tz);
+    const empty = { today, week_end: weekEnd, counts: { overdue: 0, today: 0, this_week: 0, total: 0 }, truncated: false, items: [] as DueItem[] };
+    const reachable = await this.access.reachableDatabaseIds(membership);
+    if (reachable !== null && reachable.size === 0) return empty;
+
+    const dbRows = await this.db.query.databases.findMany({
+      where: and(
+        eq(databases.workspaceId, membership.workspaceId),
+        notDeleted(databases.deletedAt),
+        ...(reachable !== null ? [inArray(databases.id, [...reachable])] : []),
+      ),
+      columns: { id: true, name: true, icon: true, color: true, spaceId: true },
+    });
+    const metas = await this.stateAndDueMany(dbRows.map((d) => d.id));
+
+    const per: Array<{ database: (typeof dbRows)[number]; meta: StateAndDue; dueDay: SQL; where: SQL | undefined }> = [];
+    for (const database of dbRows) {
+      const meta = metas.get(database.id)!;
+      // No due-date field, or no person field to be assigned in: nothing in this database can be "my due item".
+      if (!meta.dueField || meta.userFieldIds.length === 0) continue;
+      const recordScope = reachable !== null ? await this.access.visibleRecordIds(membership, database) : null;
+      if (recordScope && recordScope.ids.size === 0) continue;
+      const dueDay = dueDayExpr(sql`${records.values}->>${meta.dueField.id}`, opts.tz);
+      per.push({
+        database,
+        meta,
+        dueDay,
+        where: and(
+          eq(records.databaseId, database.id),
+          isNull(records.deletedAt),
+          this.assignedToPredicate(meta.userFieldIds, userId),
+          ...this.openClause(meta),
+          ...(recordScope ? [inArray(records.id, [...recordScope.ids])] : []),
+          sql`${dueDay} IS NOT NULL AND ${dueDay} <= ${weekEnd}`,
+        ),
+      });
+    }
+    if (per.length === 0) return empty;
+
+    const anyDb = or(...per.map((p) => p.where));
+    const dueDayOf = sql`(CASE ${records.databaseId} ${sql.join(per.map((p) => sql`WHEN ${p.database.id}::uuid THEN ${p.dueDay}`), sql` `)} END)`;
+
+    const [counted] = await this.db
+      .select({
+        overdue: sql<number>`(count(*) FILTER (WHERE ${dueDayOf} < ${today}))::int`,
+        today: sql<number>`(count(*) FILTER (WHERE ${dueDayOf} = ${today}))::int`,
+        thisWeek: sql<number>`(count(*) FILTER (WHERE ${dueDayOf} > ${today}))::int`,
+      })
+      .from(records)
+      .where(anyDb);
+    const counts = { overdue: counted?.overdue ?? 0, today: counted?.today ?? 0, this_week: counted?.thisWeek ?? 0, total: 0 };
+    counts.total = counts.overdue + counts.today + counts.this_week;
+    if (counts.total === 0) return { ...empty, counts };
+
+    const rows = await this.db
+      .select({
+        id: records.id,
+        number: records.number,
+        title: records.title,
+        databaseId: records.databaseId,
+        values: records.values,
+        updatedAt: records.updatedAt,
+        dueDay: sql<string>`${dueDayOf}`,
+      })
+      .from(records)
+      .where(anyDb)
+      .orderBy(asc(dueDayOf), desc(records.updatedAt), asc(records.id))
+      .limit(opts.limit);
+
+    const byDatabase = new Map(per.map((p) => [p.database.id, p]));
+    const spaceRows = await this.db.query.spaces.findMany({
+      where: inArray(spaces.id, [...new Set(per.map((p) => p.database.spaceId))]),
+      columns: { id: true, name: true },
+    });
+    const spaceName = new Map(spaceRows.map((r) => [r.id, r.name]));
+    // One batched role lookup for the rows on screen: only a guest (or a read-only database) can be below "editor".
+    const roles = await this.access.effectiveForRecords(
+      membership,
+      rows.map((r) => ({ id: r.id, databaseId: r.databaseId, spaceId: byDatabase.get(r.databaseId)!.database.spaceId })),
+    );
+
+    const items: DueItem[] = rows.map((r) => {
+      const p = byDatabase.get(r.databaseId)!;
+      const stateField = p.meta.stateField;
+      const values = r.values as Record<string, unknown>;
+      const stored = stateField ? values[stateField.id] : undefined;
+      const currentId = typeof stored === 'string' ? stored : Array.isArray(stored) && typeof stored[0] === 'string' ? stored[0] : null;
+      const current = currentId ? (p.meta.options.find((o) => o.id === currentId) ?? null) : null;
+      const finished = p.meta.options.find((o) => o.category === 'completed') ?? null;
+      const role = roles.get(r.id) ?? null;
+      const canEdit = role !== null && ACCESS_RANK[role] >= ACCESS_RANK.editor;
+      const dueRaw = p.meta.dueField ? values[p.meta.dueField.id] : null;
+      const day = String(r.dueDay);
+      return {
+        id: r.id,
+        number: r.number,
+        title: r.title,
+        bucket: day < today ? 'overdue' : day === today ? 'today' : 'this_week',
+        days_from_today: Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000),
+        due: { value: typeof dueRaw === 'string' ? dueRaw : '', day, has_time: typeof dueRaw === 'string' && dueRaw.length > 10 },
+        database: { id: p.database.id, name: p.database.name, icon: p.database.icon, color: p.database.color },
+        space: { id: p.database.spaceId, name: spaceName.get(p.database.spaceId) ?? '' },
+        state:
+          stateField === null
+            ? null
+            : {
+                field_id: stateField.id,
+                field_api_name: stateField.apiName,
+                current: current ? { id: current.id, label: current.label, category: current.category } : null,
+                finished: finished ? { id: finished.id, label: finished.label } : null,
+              },
+        // The PATCH bodies for `/databases/{database.id}/records/{id}`. `tick` is null when there is nothing to tick onto (no completed
+        // state) or the person cannot edit the row; `undo` puts back exactly what this row held when it was read (null = it held none).
+        can_tick: Boolean(stateField && finished && canEdit),
+        tick: stateField && finished && canEdit ? { values: { [stateField.apiName]: finished.id } } : null,
+        undo: stateField && finished && canEdit ? { values: { [stateField.apiName]: current ? current.id : null } } : null,
+        updated_at: r.updatedAt,
+      };
+    });
+    await this.recordsService.narrowTitles(membership, items); // #884
+
+    return { today, week_end: weekEnd, counts, truncated: counts.total > items.length, items };
   }
 
   /** When the caller last changed one of these records' person fields (for the "assigned by me" rows). `assigned_by` is not repeated: it is the caller. */

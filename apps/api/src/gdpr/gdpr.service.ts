@@ -24,6 +24,7 @@ import {
   comments,
   databases,
   favorites,
+  recentOpens,
   recordWatchers,
   viewerState,
   fields,
@@ -279,6 +280,11 @@ export class GdprService {
       ),
     });
 
+    // Ticket #1550 - the places this person opened last: their own data, in their own export (ids and when, never names).
+    const recentOpenRows = await this.db.query.recentOpens.findMany({
+      where: and(eq(recentOpens.workspaceId, workspaceId), eq(recentOpens.userId, userId)),
+    });
+
     const notificationRows = await this.db
       .select({
         id: notifications.id,
@@ -411,6 +417,7 @@ export class GdprService {
         target_type: f.targetType,
         target_id: f.targetId,
       })),
+      recently_opened: recentOpenRows.map((r) => ({ kind: r.kind, target_id: r.targetId, opened_at: r.openedAt })),
       notifications: notificationRows,
       api_tokens: tokenRows,
       uploaded_attachments: uploadedAttachments,
@@ -498,6 +505,8 @@ export class GdprService {
         .returning()
     ).length;
     const favs = (await tx.delete(favorites).where(and(eq(favorites.workspaceId, workspaceId), eq(favorites.userId, userId))).returning()).length;
+    // Ticket #1550 - the places they last opened (Home's recently used).
+    const recentOpened = (await tx.delete(recentOpens).where(and(eq(recentOpens.workspaceId, workspaceId), eq(recentOpens.userId, userId))).returning({ k: recentOpens.kind })).length;
     // #973 / ADR-0019 — the rest of this person's per-viewer state IN THIS workspace: their overrides and the records they watch.
     const viewerStateRows = (await tx.delete(viewerState).where(and(eq(viewerState.workspaceId, workspaceId), eq(viewerState.userId, userId))).returning({ k: viewerState.kind })).length;
     const watching = (await tx.delete(recordWatchers).where(and(eq(recordWatchers.workspaceId, workspaceId), eq(recordWatchers.userId, userId))).returning({ id: recordWatchers.id })).length;
@@ -547,6 +556,7 @@ export class GdprService {
         access_grants: grants,
         skill_shares: skillSharesRemoved,
         favorites: favs,
+        recent_opens: recentOpened,
         viewer_state: viewerStateRows,
         record_watchers: watching,
         notifications: notifs,
