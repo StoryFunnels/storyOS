@@ -29,7 +29,8 @@ import {
   type Field,
 } from '@/components/table-view/use-table-data';
 import { EntityPickerRow } from './entity-picker-row';
-import { AgentAvatar } from '@/components/tyron/agent-avatar';
+import { AgentMark } from '@/components/runners/agent-mark';
+import { pickAvatar, useAgentAvatars } from '@/lib/runners/agent-avatars';
 import { useAgents } from '@/lib/runners/queries';
 import {
   agentMentionProps,
@@ -93,19 +94,23 @@ export const MentionScopeContext = createContext<{
 const chipCls =
   'rounded bg-hover px-1 py-0.5 text-[0.9em] font-medium text-primary-text';
 
+/** An agent mention: its own raven (from the agents list already read, no request per chip), else the general agent mark. */
+function AgentMentionChip({ ws, id, label }: { ws: string; id: string; label: string }) {
+  const avatars = useAgentAvatars(ws);
+  return (
+    <span className={cn(chipCls, 'inline-flex items-center gap-1 align-baseline')}>
+      <AgentMark name={label} avatar={pickAvatar(null, avatars, id)} size="xs" fallbackShape="squircle" className="h-4 w-4 [&>svg]:h-2.5 [&>svg]:w-2.5" />
+      {label}
+    </span>
+  );
+}
+
 function MentionChip(props: MentionProps) {
   const { ws, memberNames } = useContext(MentionScopeContext);
   if (props.kind === 'record') return <RecordChip {...props} ws={ws} />;
   // ticket #1213: an agent mention renders as an agent (the shared AgentAvatar mark), never as a person's "@Name".
   // The stored label is the name: agents are not in the members map.
-  if (props.kind === 'agent') {
-    return (
-      <span className={cn(chipCls, 'inline-flex items-center gap-1 align-baseline')}>
-        <AgentAvatar name={props.label || 'agent'} size="sm" className="h-4 w-4 [&>svg]:h-2.5 [&>svg]:w-2.5" />
-        {props.label || 'agent'}
-      </span>
-    );
-  }
+  if (props.kind === 'agent') return <AgentMentionChip ws={ws} id={props.id} label={props.label || 'agent'} />;
   // @user: live display name from the members map; the stored label is the fallback
   // so an agent-written or offline mention still reads sensibly.
   const name = memberNames.get(props.id) ?? props.label;
@@ -680,7 +685,7 @@ export function MentionSuggestionMenus({
       .slice(0, 4)
       .map(({ agent, disabledReason }) => ({
         key: `agent:${agent.id}`,
-        icon: <AgentAvatar name={agent.name} size="sm" />,
+        icon: <AgentMark name={agent.name} avatar={agent.avatar} size="xs" fallbackShape="squircle" />,
         title: agent.name,
         breadcrumb: disabledReason ? `Agent · ${disabledReason}` : 'Agent',
         mention: agentMentionProps(agent),

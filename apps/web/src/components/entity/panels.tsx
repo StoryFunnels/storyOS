@@ -17,7 +17,9 @@ import '@blocknote/core/fonts/inter.css';
 import '@blocknote/mantine/style.css';
 import { api, API_URL } from '@/lib/api';
 import { Avatar } from '@/components/ui/avatar';
-import { AgentAvatar } from '@/components/tyron/agent-avatar';
+import type { AgentAvatarValue } from '@/lib/runners/personality';
+import { AgentMark } from '@/components/runners/agent-mark';
+import { pickAvatar, useAgentAvatars } from '@/lib/runners/agent-avatars';
 import { commentAuthorView } from './comment-author';
 import { commentDraftKey, createFocusTracker, type CommentDraftStore } from './comment-draft';
 import { SourceBadge } from './source-badge';
@@ -127,6 +129,8 @@ interface Comment {
   source: 'human' | 'agent' | 'automation' | 'mcp' | 'import' | null;
   agent_id: string | null;
   agent_name: string | null;
+  /** Ticket #1525: the writing agent's picture. */
+  avatar?: AgentAvatarValue | null;
 }
 
 /**
@@ -339,6 +343,7 @@ export function CommentsPanel({
 }) {
   const qc = useQueryClient();
   const fmt = useDateFormat();
+  const agentAvatars = useAgentAvatars(ws);
   const key = ['comments', ws, db, rec];
   const memberNames = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
 
@@ -400,7 +405,7 @@ export function CommentsPanel({
                 const who = commentAuthorView(comment);
                 return who.kind === 'agent' ? (
                   <>
-                    <AgentAvatar name={who.name} size="sm" />
+                    <AgentMark name={who.name} avatar={pickAvatar(who.avatar, agentAvatars, who.agentId)} size="xs" fallbackShape="squircle" />
                     {who.name}
                   </>
                 ) : (

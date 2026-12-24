@@ -8,7 +8,13 @@ describe('commentAuthorView (ticket #1214 AC4)', () => {
     expect(commentAuthorView({ author, source: 'agent', agent_name: 'Onboarding Assistant' })).toEqual({
       kind: 'agent',
       name: 'Onboarding Assistant',
+      agentId: null,
+      avatar: null,
     });
+  });
+  it('carries the writing agent\'s own picture and id when the API sent them (ticket #1544)', () => {
+    const avatar = { kind: 'builtin' as const, key: 'fern' as const };
+    expect(commentAuthorView({ author, source: 'agent', agent_name: 'Onboarding Assistant', agent_id: 'a1', avatar })).toMatchObject({ kind: 'agent', agentId: 'a1', avatar });
   });
   it('falls back to the manager when the agent has no name, never blank or "undefined"', () => {
     for (const agent_name of [null, '', '   ']) {

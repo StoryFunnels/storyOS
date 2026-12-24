@@ -15,7 +15,7 @@ export const RAVEN_COLOUR: Record<string, string> = { fern: 'c3', bramble: 'c5',
 type MarkSize = 'xs' | 'sm' | 'md' | 'lg';
 const BOX: Record<MarkSize, string> = { xs: 'h-5 w-5', sm: 'h-7 w-7', md: 'h-10 w-10', lg: 'h-16 w-16' };
 
-export function AgentMark({ name, avatar, size = 'md', className }: { name: string; avatar: AgentAvatarValue | null | undefined; size?: MarkSize; className?: string }) {
+export function AgentMark({ name, avatar, size = 'md', className, fallbackShape = 'circle' }: { name: string; avatar: AgentAvatarValue | null | undefined; size?: MarkSize; className?: string; fallbackShape?: 'circle' | 'squircle' }) {
   const markup = avatar?.kind === 'builtin' ? RAVEN_MARKUP[avatar.key] : undefined;
   if (avatar?.kind === 'builtin' && markup) {
     const c = RAVEN_COLOUR[avatar.key] ?? 'c2';
@@ -40,5 +40,5 @@ export function AgentMark({ name, avatar, size = 'md', className }: { name: stri
       </span>
     );
   }
-  return <AgentAvatar name={name} size={size === 'xs' ? 'sm' : size === 'sm' ? 'md' : 'lg'} shape="circle" className={className} />;
+  return <AgentAvatar name={name} size={size === 'xs' ? 'sm' : size === 'sm' ? 'md' : 'lg'} shape={fallbackShape} className={className} />;
 }

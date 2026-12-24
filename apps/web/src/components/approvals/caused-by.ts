@@ -27,7 +27,7 @@ export interface ActorLike {
 }
 
 export type Who =
-  | { kind: 'agent'; name: string }
+  | { kind: 'agent'; name: string; agentId: string | null }
   | { kind: 'person'; name: string; actor: ActorLike }
   | { kind: 'other'; name: string };
 
@@ -47,7 +47,7 @@ export function causedByLabel(c: CausedBy): string {
  * "Someone" when a record is behind it and "StoryOS" when nothing is (a bare notification: StoryOS did this, not a person, #263).
  */
 export function notificationWho(n: { caused_by?: CausedBy | null; actor: ActorLike | null; record: unknown | null }): Who {
-  if (n.caused_by) return { kind: 'agent', name: causedByLabel(n.caused_by) };
+  if (n.caused_by) return { kind: 'agent', name: causedByLabel(n.caused_by), agentId: n.caused_by.agent_id ?? null };
   if (n.actor) return { kind: 'person', name: n.actor.name, actor: n.actor };
   return { kind: 'other', name: n.record ? 'Someone' : 'StoryOS' };
 }
