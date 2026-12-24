@@ -24,6 +24,7 @@ import { SelectionReadout } from './selection-readout';
 import { summarizeSelection } from './selection-summary';
 import { EditFieldDialog } from './edit-field-dialog';
 import { HeaderCell } from './header-cell';
+import { useRowTotal } from './use-row-total';
 import { PASTE_WRONG_TARGET, coercePaste, resolvePasteSource } from './paste';
 import { computeRangeBounds, hasCrossedDragThreshold, parseCellDataset, type Cursor } from './range-select';
 import { RelationEditor } from './relation-cell';
@@ -50,7 +51,7 @@ import { atLeast } from '@/lib/access';
 import { gutterShowsPosition } from './number-column';
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '@/lib/use-media-query';
-import { columnWidthPhoneKey, gutterWidth, phoneFrozenTitleCap, readPhoneWidths, stickyLeftFor, isStickyColumn } from './phone-table';
+import { clampWidth, columnWidthPhoneKey, gutterWidth, isStickyColumn, numberSlot, phoneIdWidth, phoneNameWidth, readPhoneWidths, stickyLeftFor } from './phone-table';
 import { DragPreview, useDragPresentation } from '@/components/ui/drag-presentation';
 import { ViewQueryError } from '../views/query-error';
 import { useSortableSensors } from '@/components/ui/drag-presentation';
@@ -335,8 +336,6 @@ export function TableView({
   // Phone: below md a width set with a finger is this device's own (localStorage), never the view's shared config, so it cannot
   // change what the desktop shows, and the desktop's widths are only the starting point on a phone.
   const isPhone = useMediaQuery('(max-width: 767px)');
-  const isTouch = useMediaQuery('(hover: none)');
-  const gutterW = gutterWidth(isTouch);
   const phoneKey = columnWidthPhoneKey(viewId ?? db);
   const [phoneWidths, setPhoneWidths] = useState<Record<string, number>>({});
   const [viewportW, setViewportW] = useState(390);
@@ -461,24 +460,33 @@ export function TableView({
     }
   }, [virtualItems, rows.length, records]);
 
+  // The view's TOTAL row count (not the rows loaded so far), so the number slot does not jump when page 2 loads.
+  const totalRows = useRowTotal(ws, db, queryBody, rows.length);
+  const idShown = !gutterShowsPosition(fields);
+  const gutterW = gutterWidth({ isPhone, total: totalRows, idShown });
+  const slotW = numberSlot(totalRows, idShown);
+  const defaultWidthOf = (field: Field) =>
+    field.type === 'id' ? ID_COLUMN_WIDTH : field.type === 'title' ? TITLE_WIDTH : DEFAULT_WIDTH;
   const widthOf = useCallback(
     (field: Field) => {
-      const base =
-        (isPhone ? phoneWidths[field.id] : undefined) ??
-        widths[field.id] ??
-        columnWidths?.[field.id] ??
-        // The id column starts narrow (a compact number gutter) but is resizable (MN-087).
-        (field.type === 'id' ? ID_COLUMN_WIDTH : field.type === 'title' ? TITLE_WIDTH : DEFAULT_WIDTH);
-      // Phone: the pinned title (with the row gutter) takes at most about half the screen, so another column is readable beside it.
-      return isPhone && pinned && field.type === 'title' ? Math.min(base, phoneFrozenTitleCap(viewportW, gutterW)) : base;
+      if (isPhone) {
+        // A phone has its own widths. Missing = the phone default, never the desktop's width. A width the person set wins over the cap.
+        const set = phoneWidths[field.id];
+        if (set !== undefined) return set;
+        if (field.type === 'id') return phoneIdWidth(totalRows);
+        if (field.type === 'title' && pinned) return phoneNameWidth({ viewportWidth: viewportW, gutterW, idW: phoneIdWidth(totalRows) });
+        return defaultWidthOf(field);
+      }
+      return widths[field.id] ?? columnWidths?.[field.id] ?? defaultWidthOf(field);
     },
-    [widths, columnWidths, phoneWidths, isPhone, pinned, viewportW, gutterW],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [widths, columnWidths, phoneWidths, isPhone, pinned, viewportW, gutterW, totalRows],
   );
-  /** One resize path for both header blocks: a phone keeps its width to itself, everything else saves to the view. */
+  /** One resize path for every header: a phone keeps its width to itself, everything else saves to the view. */
   const resizeColumn = (fieldId: string, w: number) => {
     if (isPhone) {
       setPhoneWidths((prev) => {
-        const next = { ...prev, [fieldId]: Math.round(w) };
+        const next = { ...prev, [fieldId]: clampWidth(w) };
         window.localStorage.setItem(phoneKey, JSON.stringify(next));
         return next;
       });
@@ -486,6 +494,27 @@ export function TableView({
     }
     setWidths((prev) => ({ ...prev, [fieldId]: w }));
     onColumnResize?.(fieldId, w);
+  };
+  const resetColumn = (field: Field) => {
+    if (isPhone) {
+      setPhoneWidths((prev) => {
+        const next = { ...prev };
+        delete next[field.id];
+        window.localStorage.setItem(phoneKey, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    resizeColumn(field.id, defaultWidthOf(field));
+  };
+  /** "Fit to content": the widest of the header and the loaded rows' text, measured, plus the cell's padding. */
+  const fitColumn = (field: Field): number => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return widthOf(field);
+    ctx.font = '14px ui-sans-serif, system-ui, sans-serif';
+    let max = ctx.measureText(field.displayName).width + 56;
+    for (const r of rows.slice(0, 200)) max = Math.max(max, ctx.measureText(cellToText(field, valueOf(r, field), resolveMemberName)).width + 24);
+    return clampWidth(Math.min(max, 480));
   };
 
   const valueOf = (row: RecordRow, field: Field): unknown =>
@@ -504,8 +533,8 @@ export function TableView({
   }, [fields]);
   // Cumulative left offset (after the 56px gutter) for each frozen column.
   const frozenLeft = useCallback(
-    (colIndex: number) => stickyLeftFor({ isPhone, gutterW, colIndex, offset: fields.slice(0, colIndex).reduce((sum, f) => sum + widthOf(f), 0) }),
-    [fields, widthOf, isPhone, gutterW],
+    (colIndex: number) => stickyLeftFor({ gutterW, offset: fields.slice(0, colIndex).reduce((sum, f) => sum + widthOf(f), 0) }),
+    [fields, widthOf, gutterW],
   );
 
   // #251 Column virtualization — only render non-frozen columns visible in the
@@ -989,7 +1018,7 @@ export function TableView({
         data-col={colIndex}
         style={{
           width: widthOf(field),
-          ...(isStickyColumn({ pinned, isPhone, colIndex, frozenCount })
+          ...(isStickyColumn({ pinned, colIndex, frozenCount })
             ? { left: frozenLeft(colIndex) }
             : {}),
         }}
@@ -999,7 +1028,7 @@ export function TableView({
           // so a long name ends in an ellipsis instead of being cut mid-letter.
           field.type === 'title' && '[@media(hover:none)]:pr-9',
           isCursor && 'z-20 ring-2 ring-inset ring-[var(--focus-ring-color)]',
-          isStickyColumn({ pinned, isPhone, colIndex, frozenCount })
+          isStickyColumn({ pinned, colIndex, frozenCount })
             ? cn(
                 'sticky z-10',
                 colIndex === frozenCount - 1 &&
@@ -1263,7 +1292,7 @@ export function TableView({
                 fields={fields}
                 width={widthOf(field)}
                 readOnly={!schemaEditable}
-                sticky={isStickyColumn({ pinned, isPhone, colIndex: i, frozenCount })}
+                sticky={isStickyColumn({ pinned, colIndex: i, frozenCount })}
                 stickyLeft={frozenLeft(i)}
                 stickyZ={30 + (frozenCount - i)}
                 isFirst={i === 0}
@@ -1271,7 +1300,7 @@ export function TableView({
                 onTogglePin={i === 0 ? togglePinned : undefined}
                 config={config}
                 onPatch={onPatch}
-                onResize={(w) => resizeColumn(field.id, w)}
+                onResize={(w) => resizeColumn(field.id, w)} onResetWidth={() => resetColumn(field)} onFitWidth={() => fitColumn(field)} onNarrow={isPhone}
               />
             ))}
             <DndContext
@@ -1307,7 +1336,7 @@ export function TableView({
                     config={config}
                     onPatch={onPatch}
                     onAddLookup={(id) => setAddingField({ type: 'lookup', relationId: id })}
-                    onResize={(w) => resizeColumn(field.id, w)}
+                    onResize={(w) => resizeColumn(field.id, w)} onResetWidth={() => resetColumn(field)} onFitWidth={() => fitColumn(field)} onNarrow={isPhone}
                   />
                 ))}
                 {colRightSpacer > 0 && <div key="__hdr-r" style={{ width: colRightSpacer, flexShrink: 0 }} />}
@@ -1394,14 +1423,14 @@ export function TableView({
                       is unchanged — the row number at rest, the trash on hover (and on every row while a
                       selection is active, as before). The trash stays hover-only on purpose.
                     */}
-                    <div className="flex items-center justify-center gap-1.5">
+                    <div className="flex items-center justify-start gap-1.5 pl-2">
                       {!readOnly && (
-                        <span className="relative flex h-3 w-3 shrink-0">
+                        <span className="relative flex h-3 w-3 shrink-0 [@media(hover:none)]:h-4 [@media(hover:none)]:w-4">
                           <input
                             type="checkbox"
                             aria-label={`Select ${noun}`}
                             className={cn(
-                              'peer h-3 w-3 cursor-pointer appearance-none rounded-[3px] border bg-transparent',
+                              'peer h-3 w-3 cursor-pointer appearance-none rounded-[3px] border bg-transparent [@media(hover:none)]:h-4 [@media(hover:none)]:w-4',
                               'checked:border-primary checked:bg-primary',
                               // faint at rest; full on row hover, keyboard focus, checked, or while selecting
                               selected.size > 0
@@ -1418,18 +1447,19 @@ export function TableView({
                           <Check
                             aria-hidden
                             strokeWidth={3}
-                            className="pointer-events-none absolute inset-0 h-3 w-3 text-[var(--text-on-dark)] opacity-0 peer-checked:opacity-100"
+                            className="pointer-events-none absolute inset-0 h-3 w-3 text-[var(--text-on-dark)] opacity-0 peer-checked:opacity-100 [@media(hover:none)]:h-4 [@media(hover:none)]:w-4"
                           />
                         </span>
                       )}
-                      <span className="relative flex h-5 min-w-[1.5rem] items-center justify-center [@media(hover:none)]:gap-1">
+                      <span className="relative flex h-5 items-center justify-end [@media(hover:none)]:gap-1.5" style={isPhone ? undefined : { minWidth: Math.max(slotW, 16) }}>
                         {/* #1004 — ONE number per row. While the record's ID column is showing, IT is the number and
                             this slot holds only the row actions; with the ID hidden, the slot keeps the row's position
                             so a database never has no numbering at all. */}
                         {gutterShowsPosition(fields) && (
                           <span
+                            style={isPhone ? { width: slotW } : undefined}
                             className={cn(
-                              'flex items-center gap-0.5 text-meta tabular-nums text-faint',
+                              'flex items-center justify-end gap-0.5 text-right text-meta tabular-nums text-faint',
                               selected.size > 0 ? 'opacity-0' : 'group-hover:opacity-0',
                             )}
                           >

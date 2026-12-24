@@ -6,19 +6,20 @@ import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpDown,
-  Check,
   EyeOff,
   FilterX,
   Link2,
   ListFilter,
   MoreHorizontal,
+  Minus,
   MoveHorizontal,
+  Plus,
   Pencil,
   Snowflake,
   Trash2,
 } from 'lucide-react';
 import { headerMenuSeparators } from './header-menu-groups';
-import { COLUMN_WIDTH_PRESETS } from './phone-table';
+import { clampWidth, WIDTH_STEP } from './phone-table';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { toast } from 'sonner';
@@ -27,7 +28,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -57,6 +57,9 @@ export function HeaderCell({
   width,
   readOnly,
   onResize,
+  onResetWidth,
+  onFitWidth,
+  onNarrow = false,
   stickyZ,
   reorderable = false,
   sticky = false,
@@ -78,6 +81,12 @@ export function HeaderCell({
   width: number;
   readOnly: boolean;
   onResize: (width: number) => void;
+  /** Back to the default width (the phone's own on a phone). */
+  onResetWidth?: () => void;
+  /** The width that fits this column's text. */
+  onFitWidth?: () => number;
+  /** A phone: the width is that phone's own, and the menu says so. */
+  onNarrow?: boolean;
   onAddLookup?: (relationFieldId: string) => void;
   reorderable?: boolean;
   sticky?: boolean;
@@ -91,6 +100,9 @@ export function HeaderCell({
   onPatch?: (updates: Partial<ViewConfig>) => void;
 }) {
   const startRef = useRef<{ x: number; width: number } | null>(null);
+  // The width shown while a finger or pointer is dragging the edge.
+  const [dragW, setDragW] = useState<number | null>(null);
+  const [widthOpen, setWidthOpen] = useState(false);
   const [dialog, setDialog] = useState<'edit' | 'change-type' | null>(null);
   const deleteField = useDeleteField({ ws, db, field, onDone: () => setDialog(null) });
   // #492 — this used to gate the WHOLE menu's visibility, conflating two
@@ -338,15 +350,6 @@ export function HeaderCell({
               </DropdownMenuItem>
             )}
             {menuSeparators.afterEdit && <DropdownMenuSeparator />}
-            {/* A second way to set a width: dragging a column's edge is fiddly on a phone. */}
-            <DropdownMenuLabel>Column width</DropdownMenuLabel>
-            {COLUMN_WIDTH_PRESETS.map((p) => (
-              <DropdownMenuItem key={p.label} onSelect={() => onResize(p.width)}>
-                <MoveHorizontal className="mr-2 h-3.5 w-3.5" /> {p.label}
-                {Math.round(width) === p.width && <Check className="ml-auto h-3.5 w-3.5" />}
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
             {canFilter && (
               <DropdownMenuItem onSelect={filterByField}>
                 <ListFilter className="mr-2 h-3.5 w-3.5" /> Filter by this field
@@ -369,6 +372,41 @@ export function HeaderCell({
               <DropdownMenuItem onSelect={onTogglePin}>
                 <Snowflake className="mr-2 h-3.5 w-3.5" /> {pinned ? 'Unfreeze column' : 'Freeze column'}
               </DropdownMenuItem>
+            )}
+            {/* Column width: opens inside the menu (never a dialog) so the column can be seen changing behind it. Phone widths are that phone's own. */}
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.preventDefault();
+                setWidthOpen((o) => !o);
+              }}
+              data-testid="column-width-item"
+            >
+              <MoveHorizontal className="mr-2 h-3.5 w-3.5" /> {onNarrow ? 'Width on this phone' : 'Column width…'}
+            </DropdownMenuItem>
+            {widthOpen && (
+              <div className="flex flex-col gap-2 px-2 pb-2" data-testid="column-width-stepper">
+                <div className="flex items-center justify-between gap-2">
+                  <button type="button" aria-label="Narrower" className="flex h-10 w-10 items-center justify-center rounded border border-border-default text-ink hover:bg-hover" onClick={() => onResize(clampWidth(width - WIDTH_STEP))}>
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <span className="text-body font-medium tabular-nums text-ink" data-testid="column-width-value">{Math.round(width)}px</span>
+                  <button type="button" aria-label="Wider" className="flex h-10 w-10 items-center justify-center rounded border border-border-default text-ink hover:bg-hover" onClick={() => onResize(clampWidth(width + WIDTH_STEP))}>
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  {onFitWidth && (
+                    <button type="button" className="h-8 flex-1 rounded border border-border-default text-label font-medium text-ink hover:bg-hover" onClick={() => onResize(onFitWidth())}>
+                      Fit to content
+                    </button>
+                  )}
+                  {onResetWidth && (
+                    <button type="button" className="h-8 flex-1 rounded border border-border-default text-label font-medium text-ink hover:bg-hover" onClick={onResetWidth}>
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
             {canHide && (
               <DropdownMenuItem onSelect={hideField}>
@@ -398,33 +436,45 @@ export function HeaderCell({
           <ChangeTypeDialog ws={ws} db={db} field={field} onDone={() => setDialog(null)} />
         )}
       </Dialog>
+      {dragW !== null && (
+        <span className="pointer-events-none absolute -top-6 right-0 z-50 rounded bg-ink px-1.5 py-0.5 text-meta font-medium tabular-nums text-card" data-testid="column-width-label">
+          {Math.round(dragW)}px
+        </span>
+      )}
       <div
-        // A finger needs more than a 6px edge: on touch the handle is 20px wide (centred on the column's edge), and `touch-none`
-        // stops the browser scrolling the table sideways instead of resizing. Cancel and lost capture end the drag like a release.
-        className="absolute -right-0.5 top-0 z-40 h-full w-1.5 cursor-col-resize touch-none hover:bg-border-strong [@media(hover:none)]:-right-2.5 [@media(hover:none)]:w-5"
+        // On touch the edge is a visible 3x16 grip (there is no hover to find a 6px strip) inside a 24px target centred on the edge;
+        // `touch-none` stops the browser scrolling the table instead of resizing. Cancel and lost capture end the drag, keeping the last width.
+        className="group/grip absolute -right-0.5 top-0 z-40 flex h-full w-1.5 cursor-col-resize touch-none items-center justify-center hover:bg-border-strong [@media(hover:none)]:-right-3 [@media(hover:none)]:w-6"
         data-testid="column-resize-handle"
         onPointerDown={(e) => {
-          // Keep the resize gesture off the reorder sensor and any header-level
-          // click/sort handler — a drag on the handle is only ever a resize (MN-225).
+          // Keep the resize gesture off the reorder sensor and any header-level click/sort handler: a drag on the handle is only ever a resize (MN-225).
           e.stopPropagation();
           startRef.current = { x: e.clientX, width };
+          setDragW(width);
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
         }}
         onClick={(e) => e.stopPropagation()}
         onPointerMove={(e) => {
           if (!startRef.current) return;
-          onResize(Math.max(48, startRef.current.width + (e.clientX - startRef.current.x)));
+          const w = Math.max(48, startRef.current.width + (e.clientX - startRef.current.x));
+          setDragW(w);
+          onResize(w);
         }}
         onPointerUp={() => {
           startRef.current = null;
+          setDragW(null);
         }}
         onPointerCancel={() => {
           startRef.current = null;
+          setDragW(null);
         }}
         onLostPointerCapture={() => {
           startRef.current = null;
+          setDragW(null);
         }}
-      />
+      >
+        <span className="hidden h-4 w-[3px] rounded-full bg-border-strong [@media(hover:none)]:block" aria-hidden="true" />
+      </div>
     </div>
   );
 }

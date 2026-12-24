@@ -1,43 +1,63 @@
 /**
- * Phone table (ticket #1546): the pure rules the table view reads, so they can be tested without a browser.
+ * Phone table (ticket #1546, Dara's spec https://share.storyos.dev/tables-on-a-phone/): the pure rules the table view reads, so they can be
+ * tested without a browser.
  *
- * - The row gutter is always sticky. It was 56px, which a checkbox plus a two-digit row number plus the always-visible
- *   trash overflowed from row 10, so the centred content lost its left edge; a touch screen gets a wider gutter.
- * - On a phone only the title (the row's identity) stays pinned beside the gutter, and it is capped so the gutter and the
- *   pinned title together take about half the screen. The ID column scrolls away with the rest.
- * - A width set with a finger on a phone is stored on that device, never in the view's shared config.
+ * - The row gutter is always sticky, on desktop too. It is a fixed grid (checkbox, number, trash). The number sits in a slot as wide as the
+ *   largest row number in the view (from the TOTAL count, so page 2 loading does not move it) and is right-aligned, so 1, 10, 100 and 1000
+ *   end on one line and the checkbox never moves.
+ * - On a phone the gutter and the frozen columns take at most 52% of the width: ID fits its digits, Name takes the rest (min 96) and ends
+ *   in an ellipsis. A width the person set wins.
+ * - A width set with a finger on a phone is that phone's own (localStorage, per view; Otto's ruling 24 Dec): it never reaches the view's
+ *   shared config, and the desktop's widths are not the phone's defaults either.
  */
 
-export const GUTTER_WIDTH = 56;
-export const GUTTER_WIDTH_TOUCH = 72;
-/** The pinned block (gutter + title) may take this share of the viewport on a phone. */
-export const PHONE_PINNED_SHARE = 0.5;
-const PHONE_TITLE_FLOOR = 96;
+/** ~7.5px per tabular digit at the table's text size. */
+const DIGIT_PX = 7.5;
+export const PHONE_PINNED_SHARE = 0.52;
+export const PHONE_NAME_MIN = 96;
+export const PHONE_ID_MIN = 44;
+export const DESKTOP_GUTTER_MIN = 56;
 
-export function gutterWidth(isTouch: boolean): number {
-  return isTouch ? GUTTER_WIDTH_TOUCH : GUTTER_WIDTH;
+export function rowNumberDigits(total: number): number {
+  return Math.max(2, String(Math.max(0, Math.floor(total))).length);
 }
 
-export function phoneFrozenTitleCap(viewportWidth: number, gutterW: number): number {
-  return Math.max(PHONE_TITLE_FLOOR, Math.floor(viewportWidth * PHONE_PINNED_SHARE) - gutterW);
+/** The number's slot: 0 while the ID column is the row's number (#1004: one number per row). */
+export function numberSlot(total: number, idShown: boolean): number {
+  return idShown ? 0 : Math.ceil(rowNumberDigits(total) * DIGIT_PX);
 }
 
-/** Is this leading column held in place while the rest scrolls? Everything leading on desktop; only the title (last leading column) on a phone. */
-export function isStickyColumn(o: { pinned: boolean; isPhone: boolean; colIndex: number; frozenCount: number }): boolean {
-  if (!o.pinned) return false;
-  return o.isPhone ? o.colIndex === o.frozenCount - 1 : o.colIndex < o.frozenCount;
+/** 8 + 16 checkbox + 6 + slot + 6 + 16 trash + 8 on a phone; 8 + 12 + 6 + max(slot, 16) + 8, at least 56, on desktop. */
+export function gutterWidth(o: { isPhone: boolean; total: number; idShown: boolean }): number {
+  const slot = numberSlot(o.total, o.idShown);
+  return o.isPhone ? 8 + 16 + 6 + slot + 6 + 16 + 8 : Math.max(DESKTOP_GUTTER_MIN, 8 + 12 + 6 + Math.max(slot, 16) + 8);
 }
 
-/** The `left` a sticky column sticks at: after the gutter and the pinned columns before it; on a phone straight after the gutter. */
-export function stickyLeftFor(o: { isPhone: boolean; gutterW: number; colIndex: number; offset: number }): number {
-  return o.isPhone ? o.gutterW : o.gutterW + o.offset;
+/** The ID column on a phone: as wide as its digits ("1000" is 52). */
+export function phoneIdWidth(total: number): number {
+  return Math.max(PHONE_ID_MIN, 12 + 10 * String(Math.max(0, Math.floor(total))).length);
+}
+
+/** Name takes what the frozen budget leaves. */
+export function phoneNameWidth(o: { viewportWidth: number; gutterW: number; idW: number }): number {
+  return Math.max(PHONE_NAME_MIN, Math.floor(o.viewportWidth * PHONE_PINNED_SHARE) - o.gutterW - o.idW);
+}
+
+/** Is this leading column held in place while the rest scrolls? Every leading column, when freezing is on. */
+export function isStickyColumn(o: { pinned: boolean; colIndex: number; frozenCount: number }): boolean {
+  return o.pinned && o.colIndex < o.frozenCount;
+}
+
+/** The `left` a sticky column sticks at: after the gutter and the pinned columns before it. */
+export function stickyLeftFor(o: { gutterW: number; offset: number }): number {
+  return o.gutterW + o.offset;
 }
 
 export function columnWidthPhoneKey(viewKey: string): string {
   return `storyos:col-widths-phone:${viewKey}`;
 }
 
-/** Stored phone widths, dropping anything that is not a sane positive number (the file is the user's, not ours to trust). */
+/** Stored phone widths, dropping anything that is not a sane positive number (storage is the user's, not ours to trust). */
 export function readPhoneWidths(raw: string | null): Record<string, number> {
   if (!raw) return {};
   try {
@@ -53,9 +73,8 @@ export function readPhoneWidths(raw: string | null): Record<string, number> {
   }
 }
 
-/** The column menu's width choices: a second way to set a width when dragging a 6px edge is not an option. */
-export const COLUMN_WIDTH_PRESETS = [
-  { label: 'Narrow', width: 120 },
-  { label: 'Standard', width: 180 },
-  { label: 'Wide', width: 300 },
-] as const;
+export const MIN_COLUMN_WIDTH = 48;
+export const WIDTH_STEP = 20;
+export function clampWidth(w: number): number {
+  return Math.min(1200, Math.max(MIN_COLUMN_WIDTH, Math.round(w)));
+}
