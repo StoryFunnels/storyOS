@@ -57,6 +57,8 @@ export interface RunReport {
     attachments?: { stored: number; already_there: number; failed: number };
     people?: { seen: number; matched_to_members: number; not_members: number };
     api_calls?: { used: number; rate_limited_waits: number };
+    /** One per base that made its space, in the run's base order; only spaces the caller can see (ticket #1533). Absent on an older API. */
+    spaces?: Array<{ id: string; name: string }>;
   };
 }
 
@@ -177,4 +179,14 @@ export function outcomeLine(report: RunReport): string {
 export function runIdFromSearch(value: string | null): string | null {
   if (!value) return null;
   return /^[A-Za-z0-9_.:-]{1,100}$/.test(value) ? value : null;
+}
+
+/**
+ * The spaces a finished import made, for linking (ticket #1533). `detail` is absent for an unknown run and `spaces` for an older API:
+ * both read as "no list", and the screen then keeps its link to the workspace home. A malformed entry is dropped, never drawn as a dead link.
+ */
+export function reportSpaces(report: Pick<RunReport, 'detail'>): Array<{ id: string; name: string }> {
+  const list = report.detail?.spaces;
+  if (!Array.isArray(list)) return [];
+  return list.filter((s): s is { id: string; name: string } => !!s && typeof s.id === 'string' && s.id !== '' && typeof s.name === 'string');
 }

@@ -24,6 +24,7 @@ import {
   type AirtableBase,
   type AirtablePreview,
   type RunReport,
+  reportSpaces,
   type RunStatus,
 } from '@/lib/airtable-import';
 
@@ -325,12 +326,26 @@ function RunView({ ws, status, statusError, report, onAgain }: { ws: string; sta
 
 function ReportView({ ws, report }: { ws: string; report: RunReport }) {
   const tables = report.detail?.tables ?? [];
+  const spaces = reportSpaces(report);
   return (
     <>
       {report.state === 'done' && (
-        <p className="text-body text-muted">
-          Each base became its own space. Find it in the sidebar, or <Link href={`/w/${ws}`} className="text-ink underline underline-offset-2">open the workspace</Link>.
-        </p>
+        spaces.length > 0 ? (
+          <div className="flex flex-col gap-1" data-testid="airtable-report-spaces">
+            <p className="text-body text-muted">{spaces.length === 1 ? 'The base became its own space:' : 'Each base became its own space:'}</p>
+            <ul className="flex flex-col gap-0.5 text-body">
+              {spaces.map((s) => (
+                <li key={s.id}>
+                  <Link href={`/w/${ws}/s/${s.id}`} className="text-ink underline underline-offset-2">{s.name}</Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="text-body text-muted">
+            Each base became its own space. Find it in the sidebar, or <Link href={`/w/${ws}`} className="text-ink underline underline-offset-2">open the workspace</Link>.
+          </p>
+        )
       )}
       {tables.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-body text-ink-secondary">

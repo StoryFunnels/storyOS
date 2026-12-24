@@ -10,6 +10,7 @@ import {
   previewHeadline,
   previewMatches,
   previewMinutesLeft,
+  reportSpaces,
   runIdFromSearch,
   runningLine,
   shouldPollRun,
@@ -159,5 +160,25 @@ describe('the screen itself', () => {
     // the list itself is not inside a <details>; only the per-field mapping is
     expect(view.indexOf('airtable-wont-come')).toBeLessThan(view.indexOf('<details'));
     expect(view.slice(0, view.indexOf('airtable-wont-come'))).not.toContain('<details');
+  });
+});
+
+describe('reportSpaces (ticket #1533)', () => {
+  it('lists every space in the order given', () => {
+    const spaces = [{ id: 'a', name: 'CRM' }, { id: 'b', name: 'Roadmap' }];
+    expect(reportSpaces({ detail: { spaces } })).toEqual(spaces);
+  });
+  it('is empty, not an error, when detail is absent (unknown run) or spaces is missing (older API)', () => {
+    expect(reportSpaces({})).toEqual([]);
+    expect(reportSpaces({ detail: {} })).toEqual([]);
+    expect(reportSpaces({ detail: { spaces: undefined } })).toEqual([]);
+  });
+  it('drops an entry with no id, so a dead link is never drawn', () => {
+    expect(reportSpaces({ detail: { spaces: [{ id: '', name: 'x' }, { id: 'ok', name: 'Fine' }, null as never] } })).toEqual([{ id: 'ok', name: 'Fine' }]);
+  });
+  it('the screen keeps the workspace-home link when there is no list', () => {
+    const src = readFileSync(fileURLToPath(new URL('../components/settings/airtable-import.tsx', import.meta.url)), 'utf8');
+    expect(src).toContain('open the workspace');
+    expect(src).toContain('/s/${s.id}');
   });
 });
