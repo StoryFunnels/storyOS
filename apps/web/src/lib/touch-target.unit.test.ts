@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TOUCH_REACH_ABSOLUTE, TOUCH_SMALL, TOUCH_Y, TOUCH_Y_26 } from './touch-target';
+import { TOUCH_REACH_ABSOLUTE, TOUCH_SMALL, TOUCH_Y, TOUCH_Y_26, TOUCH_Y_27 } from './touch-target';
 
 const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
 
 describe('finger-sized targets (ticket #1555)', () => {
   it('every extension is touch-only: a mouse sees nothing change', () => {
-    for (const c of [TOUCH_Y, TOUCH_Y_26, TOUCH_SMALL, TOUCH_REACH_ABSOLUTE]) {
+    for (const c of [TOUCH_Y, TOUCH_Y_26, TOUCH_Y_27, TOUCH_SMALL, TOUCH_REACH_ABSOLUTE]) {
       for (const cls of c.split(' ')) expect(cls.startsWith('[@media(hover:none)_and_(pointer:coarse)]:')).toBe(true);
     }
   });

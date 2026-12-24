@@ -88,3 +88,21 @@ export function personLines(lines: readonly string[], opts: { packSection: boole
     return true;
   });
 }
+
+/** The API's sentence for "no database chosen" (HIRE_NO_DATABASE); the page matches it by this opening, never by a copy of the whole line. */
+export const NO_DATABASE_LINE = /^Choose at least one database/;
+
+/**
+ * "Where it works" when the candidate lists no databases to tick. The page used to say "It does not need a database chosen" while the
+ * blocking list under it said "Choose at least one database": both on screen, one of them false. Only the true one is shown:
+ *  - the candidate comes with a pack that is not ticked yet: the pack is what adds the database, so say that, and drop the API's
+ *    "choose a database" line (there is nothing to choose);
+ *  - the API still wants a database and there is no pack to give one: say that none fits, and keep the API's line;
+ *  - otherwise it truly needs none.
+ */
+export function whereItWorksEmpty(input: { needsPack: boolean; blocking: readonly string[] }): { title: string; blocking: string[] } {
+  const wantsDatabase = input.blocking.some((l) => NO_DATABASE_LINE.test(l));
+  if (input.needsPack) return { title: 'The pack below adds the database it works in. Tick it to hire.', blocking: input.blocking.filter((l) => !NO_DATABASE_LINE.test(l)) };
+  if (wantsDatabase) return { title: 'No database here fits yet.', blocking: [...input.blocking] };
+  return { title: 'It does not need a database chosen.', blocking: [...input.blocking] };
+}

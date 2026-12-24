@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { TOUCH_Y_26 } from '@/lib/touch-target';
+import { TOUCH_Y_26, TOUCH_Y_27 } from '@/lib/touch-target';
 
 /**
  * #992 / #994 — the toolbar's controls, as one set of classes so Filter, Sort, Group, Find and the pinned chips cannot
@@ -39,4 +39,4 @@ export const FIND_BOX =
 
 /** `.btn` — the right-hand controls (Display, ⋯): 27px, a stronger hairline, a bold 12px label. */
 export const TOOLBAR_BTN =
-  'inline-flex h-[27px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border border-border-strong bg-card px-[11px] text-label font-semibold text-ink hover:bg-hover aria-expanded:bg-hover';
+  `inline-flex h-[27px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border border-border-strong bg-card px-[11px] text-label font-semibold text-ink hover:bg-hover aria-expanded:bg-hover ${TOUCH_Y_27}`;

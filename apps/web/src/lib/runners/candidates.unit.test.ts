@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentCandidate } from '@storyos/schemas';
-import { addsSummary, candidateTag, chosenDatabaseIds, fallbackColour, filterCandidates, personLines, pickOrder, readinessLine } from './candidates';
+import { addsSummary, candidateTag, chosenDatabaseIds, fallbackColour, filterCandidates, personLines, pickOrder, readinessLine, whereItWorksEmpty } from './candidates';
 
 const adds = { databases: [], views: [], automations: [], agents: [], triggers: [] };
 function cand(over: Partial<AgentCandidate>): AgentCandidate {
@@ -57,5 +57,24 @@ describe('personLines: what a person reads about a pack that is not installed (P
     const other = 'Agents are not set up in this workspace yet: hiring sets up the Agents space first.';
     expect(personLines([api409, other, warn], { packSection: true })).toEqual([other]);
     expect(personLines([warn], { packSection: false })).toEqual([warn]);
+  });
+});
+
+describe('whereItWorksEmpty: only the true sentence about databases', () => {
+  const choose = 'Choose at least one database for this agent to work in. Nothing is chosen for you.';
+  it('with an unticked pack, says the pack adds it and drops the API line asking for a choice', () => {
+    const r = whereItWorksEmpty({ needsPack: true, blocking: [choose, 'Something else.'] });
+    expect(r.title).toMatch(/pack below adds/);
+    expect(r.blocking).toEqual(['Something else.']);
+  });
+  it('with no pack and the API wanting a database, keeps the API line and does not claim none is needed', () => {
+    const r = whereItWorksEmpty({ needsPack: false, blocking: [choose] });
+    expect(r.title).not.toMatch(/does not need/);
+    expect(r.blocking).toEqual([choose]);
+  });
+  it('says it needs none only when nothing asks for one, and keeps unrelated lines', () => {
+    const r = whereItWorksEmpty({ needsPack: false, blocking: ['Agents are not set up.'] });
+    expect(r.title).toMatch(/does not need a database/);
+    expect(r.blocking).toEqual(['Agents are not set up.']);
   });
 });
