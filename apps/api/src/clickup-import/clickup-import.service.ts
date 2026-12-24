@@ -914,6 +914,15 @@ export class ClickUpImportService implements OnModuleInit, OnModuleDestroy {
 
   // ───── status and report ─────
 
+  /**
+   * Ticket #1558 - the StoryOS space ids this run's lists were written into, in the run's list order, once each. A list not reached yet has
+   * no entry. Read from the list map (its `space_id` is the space map's `space_id`: a list is only reused while the two agree).
+   */
+  async spaceIdsOf(workspaceId: string, run: RunState): Promise<string[]> {
+    const { lists } = await this.store.read(workspaceId);
+    return [...new Set(run.list_ids.map((id) => lists[id]?.space_id).filter((id): id is string => Boolean(id)))];
+  }
+
   async runOf(workspaceId: string, runId: string): Promise<RunState | null> {
     const state: ClickUpState = await this.store.read(workspaceId);
     const run = state.runs[runId];
