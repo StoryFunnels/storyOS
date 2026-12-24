@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BLOCK_TABLE } from './notion-blocks';
 
 /** Ticket #258: the reference page and the importer's own table list exactly the same block types, so they cannot drift. Needs no database. */
-const PAGE = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../docs/architecture/notion-block-mapping.md');
+const PAGE = resolve(process.cwd(), '../../docs/architecture/notion-block-mapping.md') // vitest runs from apps/api;
 
 describe('docs/architecture/notion-block-mapping.md (ticket #258)', () => {
   it('lists exactly the block types BLOCK_TABLE does', () => {
