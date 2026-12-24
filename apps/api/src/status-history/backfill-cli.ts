@@ -56,16 +56,16 @@ async function main(): Promise<void> {
       from: parseResume(flag('--resume')),
       onBatch: (p) => {
         if (p.batch % 10 === 0 || p.cursor.phase === 'done') {
-          console.log(`  batch ${p.batch}: matched ${p.matched}, ${dryRun ? 'would write' : 'written'} ${p.inserted}, unusable ${p.skippedUnusable}, record deleted ${p.deletedRecordEvents}, record moved ${p.movedRecordEvents}; resume with --resume ${p.cursor.phase},${p.cursor.at},${p.cursor.id}`);
+          console.log(`  batch ${p.batch}: matched ${p.matched}, ${dryRun ? 'would write' : 'written'} ${p.inserted}, unusable ${p.skippedUnusable}, already present ${p.alreadyPresent}, not placed ${p.notPlaced}, extra fields ${p.extraFields}; resume with --resume ${p.cursor.phase},${p.cursor.at},${p.cursor.id}`);
         }
       },
     });
     console.log(
-      `${result.cursor.phase === 'done' ? 'DONE' : 'STOPPED'}: ${result.batches} batches, matched ${result.matched}, ${dryRun ? 'would write' : 'written'} ${result.inserted}, unusable ${result.skippedUnusable}, record deleted ${result.deletedRecordEvents}, record moved ${result.movedRecordEvents}`,
+      `${result.cursor.phase === 'done' ? 'DONE' : 'STOPPED'}: ${result.batches} batches, matched ${result.matched}, ${dryRun ? 'would write' : 'written'} ${result.inserted}, unusable ${result.skippedUnusable}, already present ${result.alreadyPresent}, not placed ${result.notPlaced}, extra fields ${result.extraFields}`,
     );
     for (const phase of ['activity', 'field_changes'] as const) {
       const c = result.phases[phase];
-      console.log(`  ${phase}: matched ${c.matched}, record deleted ${c.deletedRecordEvents}, record moved ${c.movedRecordEvents}`);
+      console.log(`  ${phase}: matched ${c.matched} (+ ${c.extraFields} extra fields) = written ${c.written} + already present ${c.alreadyPresent} + unusable ${c.unusable} + not placed ${c.notPlaced}`);
     }
   } finally {
     await pool.end();

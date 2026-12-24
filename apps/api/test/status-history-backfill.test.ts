@@ -5,7 +5,7 @@ import { createTestApp } from './helpers/app';
 import { connectTestDb } from './helpers/db';
 import { authed, signUpUser } from './helpers/users';
 import { activityEvents, recordFieldChanges, recordStatusChanges } from '../src/db/schema';
-import { backfillStatusHistory, STATE_FIELDS_SQL } from '../src/status-history/backfill';
+import { addPhaseCounts, backfillStatusHistory, emptyPhaseBreakdown, STATE_FIELDS_SQL, type BackfillResult, type PhaseCounts } from '../src/status-history/backfill';
 import { liveStateFieldIds } from '../src/status-history/state-field';
 
 /**
@@ -267,13 +267,13 @@ describe('the SQL "is a status field" is the TypeScript one', () => {
 
 
 /**
- * Ticket #1537 — two counters beside `matched`: events whose record is GONE (`deletedRecordEvents`) and events whose record now lives in
- * ANOTHER database than the state field they name (`movedRecordEvents`), per phase, derived in the walk's own statements.
+ * Ticket #1537 — `matched` against `written` has no silent remainder: for each phase, `matched + extraFields = written + alreadyPresent +
+ * unusable + notPlaced`, read off the walk's own statements.
  *
  * The walk is global (other tests' data is in the table), so every number here is a DELTA between a walk before the fixture and one after
  * it: this file's tests run one at a time, so nothing else moves between the two walks.
  */
-describe('ticket #1537: matched events dropped because the record is gone or lives in another database', () => {
+describe('ticket #1537: every matched change is accounted for', () => {
   const ORPHAN = '00000000-1537-4000-8000-000000000001';
   let src: string; // the database whose two state fields the fixture events name
   let dst: string; // where the "moved" records end up
@@ -337,97 +337,106 @@ describe('ticket #1537: matched events dropped because the record is gone or liv
     await cleanOrphan();
   });
 
-  it('counts a deleted record and a moved record apart, once per event, per phase, and leaves matched / written / unusable as they were', async () => {
+  /** The accounting identity, for one phase and for the total (the total is the two phases added up). */
+  const balanced = (c: PhaseCounts) => c.matched + c.extraFields === c.written + c.alreadyPresent + c.unusable + c.notPlaced;
+  const expectBalanced = (r: BackfillResult) => {
+    expect(balanced(r.phases.activity), `activity ${JSON.stringify(r.phases.activity)}`).toBe(true);
+    expect(balanced(r.phases.field_changes), `field_changes ${JSON.stringify(r.phases.field_changes)}`).toBe(true);
+    const total = addPhaseCounts(r.phases.activity, r.phases.field_changes);
+    expect(r).toMatchObject({ matched: total.matched, inserted: total.written, skippedUnusable: total.unusable, alreadyPresent: total.alreadyPresent, notPlaced: total.notPlaced, extraFields: total.extraFields });
+  };
+  const delta = (x: PhaseCounts, y: PhaseCounts): PhaseCounts => ({
+    matched: x.matched - y.matched, written: x.written - y.written, alreadyPresent: x.alreadyPresent - y.alreadyPresent,
+    unusable: x.unusable - y.unusable, notPlaced: x.notPlaced - y.notPlaced, extraFields: x.extraFields - y.extraFields,
+  });
+
+  it('matches a hand count per phase, adds up, and leaves matched / written / unusable as they were', async () => {
     const before = await run();
+    expectBalanced(before);
     const normal = await mk('Roof truss counters');
     const twoFields = await mk('Window frames counters');
     const movedTwo = await mk('Door set counters');
     const movedOne = await mk('Floor boards counters');
     const trashed = await mk('Gutters counters');
-    await edit(normal, [0]); // 1 event, 1 pair
-    await edit(twoFields, [0, 1]); // 1 event naming two fields: 2 pairs
-    await edit(movedTwo, [0, 1]); // 1 event naming two fields, record then moved: must count ONCE, not twice
+    await edit(normal, [0]); // 1 event, 1 change
+    await edit(twoFields, [0, 1]); // 1 event naming two fields: 2 changes
+    await edit(movedTwo, [0, 1]); // record then moved to another database: no change at all
     await edit(movedOne, [0]);
     await edit(trashed, [0]);
-    await as('DELETE', recIn(a.id, trashed)); // in the trash: still exists, still written, NOT "deleted"
+    await as('DELETE', recIn(a.id, trashed)); // in the trash: still exists, still written
     await relocate(movedTwo);
     await relocate(movedOne);
     await orphan(); // an event of a record that is not there at all
     const ids = [normal, twoFields, movedTwo, movedOne, trashed];
     await wipe(ids);
 
-    // What the field-change rows (phase 2) hold for the fixture, counted straight from the table, not through the walk.
-    const rows = ((await raw.execute(sql`select count(*)::int as n from record_field_changes where record_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) and field_id in (${f1}, ${f2})`)).rows as Array<{ n: number }>)[0]!.n;
-    expect(rows, 'premise: one row per field edited (1 + 2 + 2 + 1 + 1)').toBe(7);
-
     const after = await run();
-    const d = (x: number, y: number) => x - y;
-    // Hand count, activity: six events name a state field (normal, twoFields, movedTwo, movedOne, trashed, the orphan).
-    expect(d(after.phases.activity.matched, before.phases.activity.matched)).toBe(6);
-    expect(d(after.phases.activity.deletedRecordEvents, before.phases.activity.deletedRecordEvents)).toBe(1);
-    expect(d(after.phases.activity.movedRecordEvents, before.phases.activity.movedRecordEvents)).toBe(2); // two events, not three fields
-    // Hand count, field changes: seven rows; the three on moved records are "moved"; none is gone (a row goes with its record).
-    expect(d(after.phases.field_changes.matched, before.phases.field_changes.matched)).toBe(7);
-    expect(d(after.phases.field_changes.deletedRecordEvents, before.phases.field_changes.deletedRecordEvents)).toBe(0);
-    expect(d(after.phases.field_changes.movedRecordEvents, before.phases.field_changes.movedRecordEvents)).toBe(3);
-    // The totals are the two phases added up.
-    expect(after.deletedRecordEvents).toBe(after.phases.activity.deletedRecordEvents + after.phases.field_changes.deletedRecordEvents);
-    expect(after.movedRecordEvents).toBe(after.phases.activity.movedRecordEvents + after.phases.field_changes.movedRecordEvents);
-
-    // Existing numbers keep their meaning. Written: normal 1 + twoFields 2 + trashed 1 = 4; nothing for the moved or the gone.
-    expect(d(after.inserted, before.inserted)).toBe(4);
-    expect(d(after.matched, before.matched)).toBe(6 + 7);
-    // Unusable (skipped): none in phase 1; in phase 2 the three moved rows are inside it (that is how it always counted them).
-    expect(d(after.skippedUnusable, before.skippedUnusable)).toBe(3);
+    expectBalanced(after);
+    // Activity: six events; written 1 + 2 + 1; the second field of twoFields is one extra change; three events place nothing.
+    expect(delta(after.phases.activity, before.phases.activity)).toEqual({ matched: 6, written: 4, alreadyPresent: 0, unusable: 0, notPlaced: 3, extraFields: 1 });
+    // Field changes: seven rows; the four on records that stayed are already there (phase 1 just wrote them); the three on moved records
+    // are unusable (how this phase always counted them); none is without a record (a row goes with its record).
+    expect(delta(after.phases.field_changes, before.phases.field_changes)).toEqual({ matched: 7, written: 0, alreadyPresent: 4, unusable: 3, notPlaced: 0, extraFields: 0 });
+    // The older three numbers keep their meaning.
+    expect(after.inserted - before.inserted).toBe(4);
+    expect(after.matched - before.matched).toBe(13);
+    expect(after.skippedUnusable - before.skippedUnusable).toBe(3);
     expect(await snapshot(ids)).toHaveLength(4);
-    expect(await snapshot([movedTwo, movedOne])).toHaveLength(0);
 
-    // A second walk gives the same figures: the counters belong to the walk, they are not accumulated anywhere.
+    // Walk again over what now exists: everything usable is "already present", nothing is written, and it still adds up.
     const again = await run();
-    expect(again.phases).toEqual(after.phases);
-    expect(again.deletedRecordEvents).toBe(after.deletedRecordEvents);
-    expect(again.movedRecordEvents).toBe(after.movedRecordEvents);
+    expectBalanced(again);
+    expect(again.inserted).toBe(0);
+    expect(delta(again.phases.activity, after.phases.activity)).toEqual({ matched: 0, written: -4, alreadyPresent: 4, unusable: 0, notPlaced: 0, extraFields: 0 });
     await cleanOrphan();
   });
 
-  it('a record only in the trash is not "deleted": its events are written and counted in neither counter', async () => {
+  it('a change seen from both sources is written once and the other sighting is "already present"', async () => {
+    const before = await run();
+    const id = await mk('Seen twice');
+    await edit(id, [0]);
+    await wipe([id]);
+    const after = await run();
+    expectBalanced(after);
+    const phase1 = delta(after.phases.activity, before.phases.activity);
+    const phase2 = delta(after.phases.field_changes, before.phases.field_changes);
+    expect([phase1.written, phase1.alreadyPresent]).toEqual([1, 0]);
+    expect([phase2.written, phase2.alreadyPresent]).toEqual([0, 1]);
+  });
+
+  it('a record only in the trash is written, not "not placed"', async () => {
     const before = await run();
     const id = await mk('Trashed on its own');
     await edit(id, [0]);
     await as('DELETE', recIn(a.id, id));
     await wipe([id]);
     const after = await run();
-    expect(after.deletedRecordEvents - before.deletedRecordEvents).toBe(0);
-    expect(after.movedRecordEvents - before.movedRecordEvents).toBe(0);
+    expect(after.notPlaced - before.notPlaced).toBe(0);
     expect(await snapshot([id])).toHaveLength(1);
   });
 
-  it('a gone record wins over a moved one, and the counters are the same whether the walk is in one batch or in batches of one', async () => {
+  it('walks stopped and continued (batches of one) add up to the one walk, and the identity holds', async () => {
     const id = await mk('Resumed counters');
     await edit(id, [0, 1]);
     await relocate(id);
     await orphan();
     const whole = await run();
+    expectBalanced(whole);
+    expect(whole.notPlaced).toBeGreaterThanOrEqual(2);
     let result = await run({ batchSize: 1, maxBatches: 1 });
+    const seen = emptyPhaseBreakdown();
+    const addUp = (r: BackfillResult) => {
+      seen.activity = addPhaseCounts(seen.activity, r.phases.activity);
+      seen.field_changes = addPhaseCounts(seen.field_changes, r.phases.field_changes);
+    };
+    addUp(result);
     let guard = 0;
-    const seen = { deleted: result.deletedRecordEvents, moved: result.movedRecordEvents, phases: structuredClone(result.phases) };
     while (result.cursor.phase !== 'done' && guard++ < 100_000) {
       result = await run({ batchSize: 1, maxBatches: 1, from: result.cursor });
-      seen.deleted += result.deletedRecordEvents;
-      seen.moved += result.movedRecordEvents;
-      for (const phase of ['activity', 'field_changes'] as const) {
-        seen.phases[phase].matched += result.phases[phase].matched;
-        seen.phases[phase].deletedRecordEvents += result.phases[phase].deletedRecordEvents;
-        seen.phases[phase].movedRecordEvents += result.phases[phase].movedRecordEvents;
-      }
+      addUp(result);
     }
     expect(result.cursor.phase).toBe('done');
-    // Walks stopped and continued add up to the one walk: nothing is counted twice at a seam, nothing is lost.
-    expect(seen.deleted).toBe(whole.deletedRecordEvents);
-    expect(seen.moved).toBe(whole.movedRecordEvents);
-    expect(seen.phases).toEqual(whole.phases);
-    expect(whole.deletedRecordEvents).toBeGreaterThanOrEqual(1);
-    expect(whole.movedRecordEvents).toBeGreaterThanOrEqual(1);
+    expect(seen).toEqual(whole.phases);
     await cleanOrphan();
   });
 
@@ -438,14 +447,14 @@ describe('ticket #1537: matched events dropped because the record is gone or liv
     await orphan();
     const progress: unknown[] = [];
     const dry = await run({ dryRun: true, onBatch: (p) => void progress.push(p) });
+    expectBalanced(dry);
     const text = JSON.stringify({ dry, progress });
     for (const forbidden of ['Secret title counters', 'Pinewood', id, ORPHAN, ws, owner.id]) expect(text).not.toContain(forbidden);
     const leaves = (v: unknown): unknown[] => (v !== null && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [v]);
     const phases = leaves(dry.phases);
-    expect(phases.length).toBe(6);
+    expect(phases.length).toBe(12);
     expect(phases.every((x) => typeof x === 'number')).toBe(true);
     expect(dry.dryRun).toBe(true);
-    expect(dry.movedRecordEvents).toBeGreaterThanOrEqual(1);
     await cleanOrphan();
   });
 });

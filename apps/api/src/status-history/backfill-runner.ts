@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import type { Pool, PoolClient } from 'pg';
 import { DB, PG_POOL } from '../db/db.module';
 import type { Db } from '../db/client';
-import { backfillStatusHistory, emptyPhaseBreakdown, type BackfillCursor, type PhaseBreakdown } from './backfill';
+import { addPhaseCounts, backfillStatusHistory, emptyPhaseBreakdown, type BackfillCursor, type PhaseBreakdown } from './backfill';
 
 /**
  * Ticket #1521 — the status-history backfill (ticket #1511) runs BY ITSELF, once per installation, and the two purges wait for it.
@@ -41,12 +41,12 @@ const PAUSE_MS = 100;
 
 export type BackfillCounts = { batches: number; matched: number; inserted: number; skippedUnusable: number };
 /**
- * Ticket #1537 — the two reasons a matched event was dropped (see `PhaseCounts` in backfill.ts), whole and per phase. Kept apart from
- * `counts` on purpose: a run that STARTED before this field existed has walked batches nobody counted these in, and a partial tally is
+ * Ticket #1537 — where every matched change went beyond written / unusable (`PhaseCounts` in backfill.ts), whole and per phase. Kept apart
+ * from `counts` on purpose: a run that STARTED before this field existed has walked batches nobody counted these in, and a partial tally is
  * worse than none, so it carries `null` for the rest of its life (shown as "not counted", never as 0) and an operator's dry run
  * (`backfill-cli --dry-run`) is how to get the whole-table numbers. A run that starts after this ships carries them from batch one.
  */
-export type DroppedCounts = { deletedRecordEvents: number; movedRecordEvents: number; phases: PhaseBreakdown };
+export type DroppedCounts = { alreadyPresent: number; notPlaced: number; extraFields: number; phases: PhaseBreakdown };
 export type BackfillState = {
   cursor: BackfillCursor | null;
   counts: BackfillCounts;
@@ -81,11 +81,13 @@ export type BackfillStatus = {
   written: number;
   unusable: number;
   /**
-   * Ticket #1537. Matched events whose record is gone / now lives in another database (counts only; per-phase breakdown below). `null`
-   * = not counted: the run began before these existed, or has not started. Run `backfill-cli --dry-run` for the whole-table figures.
+   * Ticket #1537. Where the matched changes went besides `written` and `unusable` (counts only). Per phase in `phases`:
+   * `matched + extraFields = written + alreadyPresent + unusable + notPlaced`. `null` = not counted: the run began before these existed,
+   * or has not started. Run `backfill-cli --dry-run` for the whole-table figures.
    */
-  deletedRecordEvents: number | null;
-  movedRecordEvents: number | null;
+  alreadyPresent: number | null;
+  notPlaced: number | null;
+  extraFields: number | null;
   phases: PhaseBreakdown | null;
   failedAttempts: number;
   lastFailureAt: string | null;
@@ -125,12 +127,6 @@ export type BackfillRunnerConfig = {
   retryBaseMs?: number;
   busyRecheckMs?: number;
 };
-
-const addPhase = (a: PhaseBreakdown['activity'], b: PhaseBreakdown['activity']): PhaseBreakdown['activity'] => ({
-  matched: a.matched + b.matched,
-  deletedRecordEvents: a.deletedRecordEvents + b.deletedRecordEvents,
-  movedRecordEvents: a.movedRecordEvents + b.movedRecordEvents,
-});
 
 const errorCode = (error: unknown): string => {
   const e = error as { code?: unknown; name?: unknown } | null;
@@ -197,8 +193,9 @@ export class StatusHistoryBackfillService implements OnModuleDestroy {
       matched: s.counts.matched,
       written: s.counts.inserted,
       unusable: s.counts.skippedUnusable,
-      deletedRecordEvents: s.dropped?.deletedRecordEvents ?? null,
-      movedRecordEvents: s.dropped?.movedRecordEvents ?? null,
+      alreadyPresent: s.dropped?.alreadyPresent ?? null,
+      notPlaced: s.dropped?.notPlaced ?? null,
+      extraFields: s.dropped?.extraFields ?? null,
       phases: s.dropped?.phases ?? null,
       failedAttempts: s.failedAttempts,
       lastFailureAt: s.lastFailureAt,
@@ -272,7 +269,7 @@ export class StatusHistoryBackfillService implements OnModuleDestroy {
       const base = state.counts;
       // Ticket #1537: a run that has never walked a batch starts its tally of dropped events from zero; one that already walked batches
       // without it keeps `null` (it cannot be completed). `base` is what was saved before this attempt, so a repeated batch is added once.
-      const baseDropped: DroppedCounts | null = state.dropped ?? (resumedFrom === null && base.batches === 0 ? { deletedRecordEvents: 0, movedRecordEvents: 0, phases: emptyPhaseBreakdown() } : null);
+      const baseDropped: DroppedCounts | null = state.dropped ?? (resumedFrom === null && base.batches === 0 ? { alreadyPresent: 0, notPlaced: 0, extraFields: 0, phases: emptyPhaseBreakdown() } : null);
       state = { ...state, startedAt: state.startedAt ?? new Date().toISOString(), dropped: baseDropped };
       await this.save(state);
       this.logger.log(
@@ -294,11 +291,12 @@ export class StatusHistoryBackfillService implements OnModuleDestroy {
             cursor: p.cursor,
             counts: { batches: base.batches + p.batch, matched: base.matched + p.matched, inserted: base.inserted + p.inserted, skippedUnusable: base.skippedUnusable + p.skippedUnusable },
             dropped: baseDropped && {
-              deletedRecordEvents: baseDropped.deletedRecordEvents + p.deletedRecordEvents,
-              movedRecordEvents: baseDropped.movedRecordEvents + p.movedRecordEvents,
+              alreadyPresent: baseDropped.alreadyPresent + p.alreadyPresent,
+              notPlaced: baseDropped.notPlaced + p.notPlaced,
+              extraFields: baseDropped.extraFields + p.extraFields,
               phases: {
-                activity: addPhase(baseDropped.phases.activity, p.phases.activity),
-                field_changes: addPhase(baseDropped.phases.field_changes, p.phases.field_changes),
+                activity: addPhaseCounts(baseDropped.phases.activity, p.phases.activity),
+                field_changes: addPhaseCounts(baseDropped.phases.field_changes, p.phases.field_changes),
               },
             },
             failedAttempts: 0,
@@ -313,7 +311,7 @@ export class StatusHistoryBackfillService implements OnModuleDestroy {
       state = { ...state, cursor: result.cursor, finishedAt: new Date().toISOString() };
       await this.save(state);
       this.logger.log(
-        `status-history backfill: finished (${state.counts.batches} batches, matched ${state.counts.matched}, written ${state.counts.inserted}, unusable ${state.counts.skippedUnusable}, record deleted ${state.dropped ? state.dropped.deletedRecordEvents : 'not counted'}, record moved ${state.dropped ? state.dropped.movedRecordEvents : 'not counted'}); the activity and version-history purges may now run`,
+        `status-history backfill: finished (${state.counts.batches} batches, matched ${state.counts.matched}, written ${state.counts.inserted}, unusable ${state.counts.skippedUnusable}, already present ${state.dropped ? state.dropped.alreadyPresent : 'not counted'}, not placed ${state.dropped ? state.dropped.notPlaced : 'not counted'}, extra fields ${state.dropped ? state.dropped.extraFields : 'not counted'}); the activity and version-history purges may now run`,
       );
       return { outcome: 'finished', resumedFrom, batches };
     } catch (error) {

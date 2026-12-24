@@ -102,44 +102,44 @@ on a timer, so neither start-up nor the health check ever waits for it; every fa
 | One copy at a time? | A session-level Postgres advisory lock (`pg_try_advisory_lock`) on a dedicated connection for the whole walk. A second server finds it taken, writes nothing and looks again every 60 s; if the first dies, the lock goes with its connection and the second continues from the saved position. The lock is the courtesy: the idempotent insert is what keeps the data right if two ever overlapped |
 | On failure? | Retried with a pause of 30 s, doubling, at most 30 min. The log line carries the error **code** and counts, never the message (a database error can quote a value). The tally and code are saved and shown to an admin. The purges stay on hold meanwhile |
 | A fresh install, or nothing to backfill? | The walk finds nothing, ends after two empty batches and marks itself finished at once. |
-| Where can an admin read it? | `GET /api/v1/admin/overview` (platform admin only, the existing operator overview) carries `statusHistoryBackfill`: `state` (`not_started` / `in_progress` / `finished`), `startedAt`, `finishedAt`, `batches`, `matched`, `written`, `unusable`, `deletedRecordEvents`, `movedRecordEvents`, `phases` (ticket #1537, below), `failedAttempts`, `lastFailureAt`, `lastFailureCode`, `purgesHeld`. Counts and timestamps only. It is **not** on `/healthz` (public, and a long backfill must not fail a health check) and not on any workspace route. No new route: the existing `/api/v1/admin/` coverage entry applies, and the Runner run-credential sweep is unaffected |
-| Logs? | `status-history backfill: starting` / `continuing` / `finished (N batches, matched, written, unusable, record deleted, record moved)`; `... failed (error code X); trying again in N s`; and each held purge: `activity_events purge held: the status-history backfill has not finished (...)` |
+| Where can an admin read it? | `GET /api/v1/admin/overview` (platform admin only, the existing operator overview) carries `statusHistoryBackfill`: `state` (`not_started` / `in_progress` / `finished`), `startedAt`, `finishedAt`, `batches`, `matched`, `written`, `unusable`, `alreadyPresent`, `notPlaced`, `extraFields`, `phases` (ticket #1537, below), `failedAttempts`, `lastFailureAt`, `lastFailureCode`, `purgesHeld`. Counts and timestamps only. It is **not** on `/healthz` (public, and a long backfill must not fail a health check) and not on any workspace route. No new route: the existing `/api/v1/admin/` coverage entry applies, and the Runner run-credential sweep is unaffected |
+| Logs? | `status-history backfill: starting` / `continuing` / `finished (N batches, matched, written, unusable, already present, not placed, extra fields)`; `... failed (error code X); trying again in N s`; and each held purge: `activity_events purge held: the status-history backfill has not finished (...)` |
 
 `installation_state` is a key plus one jsonb, not tenant data (no workspace id, never exported). A later installation-wide job that
 must run once can add a key.
 
 ### Reading `matched` against `written` (ticket #1537)
 
-`matched` is not "rows that will be written". It counts what each phase's source query selected, and a matched change ends in one
-of five ways. Two of them are counted on their own (ticket #1537) so that a gap can be explained from numbers:
+`matched` is not "rows that will be written", and the gap is not a mystery: every matched change ends in exactly one place, and each
+place has its own count. For each phase (and in total):
 
-| What happened to a matched change | Counted in |
+`matched + extraFields = written + alreadyPresent + unusable + notPlaced`
+
+| Count | Meaning |
 |---|---|
-| Written | `written` |
-| Already there: the live writer, the other phase, or an earlier run wrote the same change (same record, field, instant, from and to). Phase 2 re-reads, from `record_field_changes`, edits phase 1 already took from their activity event, so most of a gap is this | nowhere (it is the difference); the dedupe is why `written` is smaller than `matched` |
-| `from` / `to` is not an option id | `unusable` |
-| **The record row no longer exists** | `deletedRecordEvents` |
-| **The record now lives in a different database than the state field the change names** | `movedRecordEvents` (phase 2: also inside `unusable`, because that is how the phase always counted a row it could not match; phase 1 never counted it anywhere before) |
+| `written` | A new row in `record_status_changes`. |
+| `alreadyPresent` | A usable change whose row **already existed** (same record, field, instant, from and to: `ON CONFLICT DO NOTHING`). The live writer wrote it, or the other phase did, or an earlier run did. |
+| `unusable` | `from` / `to` is not an option id. In phase 2 it also holds a row whose field is not one of its record's database's (it always did). |
+| `notPlaced` | A matched event or row that produced **no change at all**: its record row is gone, or the record lives in another database than any state field the event names. Normally 0: an event goes with its record (`ON DELETE CASCADE`) and nothing in the product moves a record to another database. A record in the trash is **not** "not placed": it exists and is written. |
+| `extraFields` | `matched` counts events in phase 1 and rows in phase 2, but one edit can change several status fields and each is its own change. Every field after the first is counted here, so the two sides are in the same unit. 0 in phase 2 (a row names one field). |
 
-Both new numbers are kept per phase (`phases.activity`, `phases.field_changes`, each with `matched`, `deletedRecordEvents`,
-`movedRecordEvents`) and in total. They are read off the same batch in the same statement as `matched` (one primary-key lookup per
-event), so the walk is not slower and there is no second scan. Numbers only: no title, value or record id is in the result, the
-progress, the stored row, the log line or the overview.
+**The production gap is `alreadyPresent`.** In the first production run `matched` was 40,296 and `written` 32,928; the 7,368 between
+them is changes that were already in the table. Phase 2 re-reads from `record_field_changes` the same edits phase 1 took from their
+activity events, the live writer had already recorded the recent ones, and a replayed Linear row meets the same key. None of that is
+lost data: it is the dedupe working. Read the per-phase numbers to see which source the repeats come from.
 
-- **Per event, not per field.** One edit that changes two status fields is one event, and counts once however many fields it names.
-- **A record in the trash is not "deleted".** It still exists, it can come back, and its history **is** written. Only a record row that
-  is gone counts. Because an activity event is deleted with its record (`ON DELETE CASCADE`), `deletedRecordEvents` is **0 by
-  construction** on a database whose constraints are intact: the counter exists so that 0 is a measurement. A non-zero value means a
-  constraint was missing or an operator removed rows around it.
-- **`movedRecordEvents` is likewise 0 unless something rewrote `records.database_id`.** Nothing in the product does (a copy makes a
-  new record). A non-zero value means an operator moved rows by hand.
-- A record that is gone is never also counted as moved.
+The counts come from the same statements as `matched` (no second scan), are numbers only (no title, value or record id appears in the
+result, the progress, the stored row, the log line or the overview), and are kept per phase (`phases.activity`,
+`phases.field_changes`, each with all six numbers) and in total.
+
 - **`null` is "not counted", never 0.** A run that began before these numbers existed has walked batches nobody counted them in, so
-  it keeps `null` for the rest of its life (`deletedRecordEvents`, `movedRecordEvents` and `phases` are `null` in the overview) rather
-  than report a total that is short. For such an installation, `backfill-cli --dry-run` walks the whole table once, writes nothing and
-  prints the exact figures: `matched`, `would write`, `unusable`, `record deleted`, `record moved`, then one line per phase.
-- Stored with the rest of the state in the one `installation_state` row (no migration), saved in the same statement as the position,
-  so stop-and-resume and a repeated batch never count a change twice.
+  it keeps `null` (`alreadyPresent`, `notPlaced`, `extraFields`, `phases` in the overview) rather than report a total that is short. For
+  such an installation, `backfill-cli --dry-run` walks the whole table once, writes nothing and prints the exact figures, one line per
+  phase in the form `matched M (+ E extra fields) = written W + already present A + unusable U + not placed N`. Because a dry run
+  rolls back, a table the real run already filled reports `written 0` and everything `alreadyPresent`; compare with the stored
+  `matched` and `unusable`.
+- Stored with the rest of the state in the one `installation_state` row (no migration), saved in the same save as the position, so
+  stop-and-resume and a repeated batch never count a change twice.
 
 ### The purges wait for it
 

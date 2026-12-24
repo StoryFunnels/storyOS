@@ -60,7 +60,7 @@ const rowsOf = async () => {
 const wipe = () => raw.delete(recordStatusChanges).where(inArray(recordStatusChanges.recordId, ids));
 const SMALL = { batchSize: 2, pauseMs: 0 };
 /** For the tests that walk the whole shared table more than once: the seam still falls inside a batch boundary, with far fewer round trips. */
-const MEDIUM = { batchSize: 25, pauseMs: 0 };
+const MEDIUM = { batchSize: 5, pauseMs: 0 };
 
 beforeAll(async () => {
   app = await createTestApp();
@@ -204,9 +204,11 @@ describe('stopped halfway and started again: the same result as one clean run', 
   });
 });
 
-describe('ticket #1537: the two dropped-event counters survive a stop and a restart without counting twice', () => {
+describe('ticket #1537: the accounting of matched changes survives a stop and a restart without counting twice', () => {
   const ORPHAN = '00000000-1537-4000-8000-0000000000a1';
-  const dropped = async (key: string) => (await stateOf(key))!.dropped as { deletedRecordEvents: number; movedRecordEvents: number; phases: Record<string, Record<string, number>> } | null;
+  const dropped = async (key: string) => (await stateOf(key))!.dropped as { alreadyPresent: number; notPlaced: number; extraFields: number; phases: Record<string, Record<string, number>> } | null;
+  /** matched + extraFields = written + alreadyPresent + unusable + notPlaced, per phase, from what the saved state holds. */
+  const identity = (c: Record<string, number>) => c.matched! + c.extraFields! === c.written! + c.alreadyPresent! + c.unusable! + c.notPlaced!;
   let movedTitle = '';
   let movedId = '';
   const cleanOrphan = () => raw.execute(sql`delete from activity_events where record_id = ${ORPHAN}`);
@@ -230,8 +232,8 @@ describe('ticket #1537: the two dropped-event counters survive a stop and a rest
 
   it('a clean run, and a run stopped and continued (before or after the position is saved), report the same numbers, equal to one plain walk', { timeout: 180_000 }, async () => {
     const plain = await backfillStatusHistory(raw, { pauseMs: 0 });
-    expect(plain.deletedRecordEvents).toBeGreaterThanOrEqual(1);
-    expect(plain.movedRecordEvents).toBeGreaterThanOrEqual(1);
+    expect(plain.notPlaced).toBeGreaterThanOrEqual(2);
+    expect(plain.alreadyPresent).toBeGreaterThanOrEqual(1);
 
     // Find the first batch after which the saved tally already holds BOTH fixture counts: stopping there puts the seam inside the counting.
     const probeKey = freshKey();
@@ -240,14 +242,16 @@ describe('ticket #1537: the two dropped-event counters survive a stop and a rest
       ...MEDIUM,
       afterSave: async (n: number) => {
         const d = await dropped(probeKey);
-        if (!seamBatch && d && d.deletedRecordEvents >= 1 && d.movedRecordEvents >= 1) seamBatch = n;
+        if (!seamBatch && d && d.notPlaced >= 2) seamBatch = n;
       },
     });
     expect(seamBatch, 'premise: the fixture is reached by a batch of its own').toBeGreaterThan(1);
     const clean = (await dropped(probeKey))!;
-    expect(clean.deletedRecordEvents).toBe(plain.deletedRecordEvents);
-    expect(clean.movedRecordEvents).toBe(plain.movedRecordEvents);
+    expect(clean.alreadyPresent).toBe(plain.alreadyPresent);
+    expect(clean.notPlaced).toBe(plain.notPlaced);
+    expect(clean.extraFields).toBe(plain.extraFields);
     expect(clean.phases).toEqual(plain.phases);
+    expect(identity(clean.phases.activity!) && identity(clean.phases.field_changes!), 'the accounting adds up').toBe(true);
 
     for (const when of ['beforeSave', 'afterSave'] as const) {
       const key = freshKey();
@@ -256,9 +260,11 @@ describe('ticket #1537: the two dropped-event counters survive a stop and a rest
       const halfway = (await dropped(key))!;
       // beforeSave: this batch's rows are written but its tally is not saved yet (so it is repeated, and must be added once).
       // afterSave: the tally already includes it (so the continuation starts after it).
-      const atSeam = halfway.deletedRecordEvents >= 1 && halfway.movedRecordEvents >= 1;
+      const atSeam = halfway.notPlaced >= 2;
       expect(atSeam, `${when}: the stop is on the seam`).toBe(when === 'afterSave');
       await server(key).runOnce(MEDIUM);
+      const resumed = (await dropped(key))!;
+      expect(identity(resumed.phases.activity!) && identity(resumed.phases.field_changes!), `${when}: adds up after the resume`).toBe(true);
       expect(await dropped(key), `${when}: identical to the clean run, nothing counted twice at the seam`).toEqual(clean);
     }
   });
@@ -272,14 +278,15 @@ describe('ticket #1537: the two dropped-event counters survive a stop and a rest
     const leaves = (v: unknown): unknown[] => (v !== null && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [v]);
     expect(leaves((await dropped(key))!).every((x) => typeof x === 'number')).toBe(true);
     const status = await s.status();
-    expect(status.deletedRecordEvents).toBe((await dropped(key))!.deletedRecordEvents);
-    expect(status.movedRecordEvents).toBe((await dropped(key))!.movedRecordEvents);
+    expect(status.alreadyPresent).toBe((await dropped(key))!.alreadyPresent);
+    expect(status.notPlaced).toBe((await dropped(key))!.notPlaced);
+    expect(status.extraFields).toBe((await dropped(key))!.extraFields);
     expect(Object.keys(status.phases!).sort()).toEqual(['activity', 'field_changes']);
   });
 
   it('a run that began before these numbers existed reports them as NOT COUNTED (null), never as 0; one that has not started is null too', async () => {
     const fresh = server(freshKey());
-    expect(await fresh.status()).toMatchObject({ state: 'not_started', deletedRecordEvents: null, movedRecordEvents: null, phases: null });
+    expect(await fresh.status()).toMatchObject({ state: 'not_started', alreadyPresent: null, notPlaced: null, extraFields: null, phases: null });
 
     // A saved position from before this change: batches walked, no `dropped` in the row.
     const key = freshKey();
@@ -289,7 +296,7 @@ describe('ticket #1537: the two dropped-event counters survive a stop and a rest
     expect((await stateOf(key))!.dropped).toBeUndefined();
     const s = server(key);
     await s.runOnce(MEDIUM);
-    expect(await s.status()).toMatchObject({ state: 'finished', deletedRecordEvents: null, movedRecordEvents: null, phases: null });
+    expect(await s.status()).toMatchObject({ state: 'finished', alreadyPresent: null, notPlaced: null, extraFields: null, phases: null });
     expect((await stateOf(key))!.dropped, 'it stays "not counted" after the finish').toBeNull();
   });
 });
