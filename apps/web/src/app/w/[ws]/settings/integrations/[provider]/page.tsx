@@ -12,6 +12,7 @@ const AFTER_CONNECT: Record<string, string> = {
   email: 'Choose this connection in a Send email button or automation action.',
   'custom-api': 'Choose this connection in an HTTP request button or automation action.',
   apify: 'Open the destination database, choose Sources, then add an Apify source.',
+  notion: 'Importing from Notion: ask a connected AI to preview an import from Notion, or use the import API. The screen for it is not built yet. In Notion, share each database or page you want with the integration (its Connections menu) or the import cannot see it.',
   openai: 'Tyron uses this key for its answers once it is connected.',
 };
 

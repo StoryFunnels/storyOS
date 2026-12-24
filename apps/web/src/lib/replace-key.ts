@@ -15,6 +15,7 @@ const REPLACEABLE: Record<string, { field: string; label: string; help: string }
   apify: { field: 'api_key', label: 'New API key', help: 'The new key is checked with Apify before it is saved.' },
   airtable: { field: 'api_key', label: 'New personal access token', help: 'The new token is checked with Airtable before it is saved. It needs the scopes schema.bases:read and data.records:read.' },
   clickup: { field: 'api_key', label: 'New personal API token', help: 'The new token is checked with ClickUp before it is saved. It starts with pk_ and reads what the person who made it can read.' },
+  notion: { field: 'api_key', label: 'New integration token', help: 'The new token is checked with Notion before it is saved. Share each database and page to import with the integration in Notion, or the import cannot see it.' },
   openai: { field: 'api_key', label: 'New API key', help: 'The new key is checked with OpenAI before it is saved.' },
   resend: { field: 'api_key', label: 'New API key', help: 'The new key is checked with Resend before it is saved. The from address stays as it is.' },
   shopify: { field: 'access_token', label: 'New Admin API access token', help: 'The new token is checked with Shopify before it is saved. The store stays as it is.' },

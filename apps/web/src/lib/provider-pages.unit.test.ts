@@ -61,7 +61,7 @@ describe('the registry is a complete, honest description of the provider pages',
       expect(id, `${f} declares a ProviderDescriptor with an id`).toBeTruthy();
       ids.add(id!);
     }
-    expect([...ids].sort()).toEqual(['airtable', 'apify', 'clickup', 'google', 'google-calendar', 'http', 'linkedin', 'meta', 'openai', 'resend', 'shopify', 'smtp', 'stripe', 'x', 'youtube']);
+    expect([...ids].sort()).toEqual(['airtable', 'apify', 'clickup', 'google', 'google-calendar', 'http', 'linkedin', 'meta', 'notion', 'openai', 'resend', 'shopify', 'smtp', 'stripe', 'x', 'youtube']);
     const covered = coveredConnectionProviders();
     const lost = [...ids].filter((id) => !covered.has(id));
     expect(lost, `API providers with no provider page: ${lost.join(', ')}`).toEqual([]);
@@ -151,7 +151,7 @@ describe('every provider page draws the one shared card', () => {
   it('the generic route serves exactly the providers that have no folder of their own, and only those need it', () => {
     const own = new Set(readdirSync(join(SETTINGS, 'integrations')).filter((n) => existsSync(join(SETTINGS, 'integrations', n, 'page.tsx'))));
     const generic = PROVIDER_PAGES.filter((p) => !own.has(p.id)).map((p) => p.id).sort();
-    expect(generic).toEqual(['apify', 'custom-api', 'email', 'openai']);
+    expect(generic).toEqual(['apify', 'custom-api', 'email', 'notion', 'openai']);
   });
 });
 

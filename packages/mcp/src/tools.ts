@@ -186,7 +186,7 @@ export const toolNotesPointer = (tool: string): string => ` [More: get_started s
  * as its TOOL NOTES section. One tool for every source, so a source added later needs no new tool.
  */
 const IMPORT_FROM_TOOL_NOTES = [
-  'Moves work in from another tool (Linear, Airtable and ClickUp; a source added later is reached through this same tool). One `action` per call:',
+  'Moves work in from another tool (Linear, Airtable, ClickUp and Notion; a source added later is reached through this same tool). One `action` per call:',
   '- sources: the tools that can be moved from, whether the caller may use each, and whether it is connected. A tool that is not connected carries connect_url, the StoryOS page where a person connects it.',
   '- list: what can be imported from one source (`source`): boards, bases, lists or teams, with the counts the source gives.',
   '- preview: `source` (+ `items` from list, + `options`) returns how it maps, how many records, what will not come across, and a preview_id valid for 30 minutes. Writes nothing.',
@@ -194,10 +194,11 @@ const IMPORT_FROM_TOOL_NOTES = [
   '- status: `source` + `run_id` returns running, done or failed, with progress.',
   '- report: `source` + `run_id` returns what was created, what did not come across and why, and any problems.',
   'No key, token or password is accepted by any argument or returned in any answer; a source is connected by a person on its StoryOS settings page. `invite_people` names people the preview found, each by name; an import invites nobody otherwise.',
-  'The caller needs the role the source\'s own screen needs (Linear, Airtable and ClickUp: workspace admin) and gets that screen\'s refusal otherwise; an agent run cannot list, preview or start.',
+  'The caller needs the role the source\'s own screen needs (Linear, Airtable, ClickUp and Notion: workspace admin) and gets that screen\'s refusal otherwise; an agent run cannot list, preview or start.',
   'Linear imports the teams chosen in its settings, so `items` stays empty; its options are scope (open_and_recent or all) and include_history (true or false).',
   'Airtable takes `items`: base ids from list. Its options are count_rows (false previews the schema alone, one Airtable call per base) and max_api_calls (the run stops before passing it and carries on when started again). The preview names every field that will not come across and counts the Airtable API calls; the token is entered on the Airtable page under Settings → Integrations, never here. A collaborator is matched to an existing member by email, nobody is invited.',
   'ClickUp takes `items`: `space:<id>`, `folder:<id>` or `list:<id>` from list (a space or folder takes every list under it). Its options are comments (false skips the one-call-per-task comment reads) and max_api_calls (the run stops before passing it and carries on when started again). The preview gives each list\'s task count (ClickUp\'s own, checked against what the import reads), every field that will not come across and the ClickUp calls needed; the token is entered on the ClickUp page under Settings → Integrations, never here. Subtasks, task links and dependencies become relations, files are copied, a person is matched to an existing member by email, nobody is invited.',
+  'Notion takes `items`: `database:<id>` and `page:<id>` from list. Its options are count_rows (false previews the schema alone), page_bodies (false brings the properties without the page bodies), max_api_calls and max_pages. A database becomes a database with its rows and each row\'s page body as its document; a page tree becomes documents with a sidebar folder per page that has sub-pages. The preview counts the Notion API calls (about three a second) and names every block and property that will not come across. A re-run updates and never duplicates, and never overwrites a page body edited in StoryOS since the import (the report says "kept your edit"). The integration token is entered on the Notion page under Settings → Integrations, never here; people are matched to existing members by email, nobody is invited.',
 ].join('\n');
 
 export const FILTERS_SECTION = 'FILTERS';
