@@ -100,9 +100,12 @@ describe('the floating "+" (ticket #1216)', () => {
 });
 
 describe('the hire page keeps its corner (ticket #1519)', () => {
-  it('offers no floating + on a candidate\'s hire page, and keeps it on the Pick list and elsewhere', () => {
+  it('offers no floating + on the Pick list or a candidate\'s hire page, and keeps it elsewhere', () => {
     expect(showQuickAddFab('/w/abc/agents/hire/fern')).toBe(false);
-    expect(showQuickAddFab('/w/abc/agents/hire')).toBe(true);
+    expect(showQuickAddFab('/w/abc/agents/hire')).toBe(false);
+    expect(showQuickAddFab('/w/abc/agents/hire/')).toBe(false);
+    expect(showQuickAddFab('/w/abc/agents')).toBe(true);
+    expect(showQuickAddFab('/w/abc/agents/abc123')).toBe(true);
     expect(showQuickAddFab('/w/abc')).toBe(true);
   });
 });

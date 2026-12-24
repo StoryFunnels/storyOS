@@ -3,8 +3,8 @@ import { isSettingsPath } from '@/lib/settings-nav';
 /** A database's own page (`/w/:ws/d/:db`), where a view toolbar is drawn (ticket #1275 item 10). */
 const DATABASE_PAGE = /^\/w\/[^/]+\/d\/[^/]+\/?$/;
 
-/** A candidate's hire page (`/w/:ws/agents/hire/:key`): its Hire button sits in the corner the round "+" would cover (design round, ticket #1519). */
-const HIRE_PAGE = /^\/w\/[^/]+\/agents\/hire\/[^/]+\/?$/;
+/** The Pick list and a candidate's hire page (`/w/:ws/agents/hire`, `.../hire/:key`): the Hire button sits in the corner the round "+" would cover (design round, ticket #1519). */
+const HIRE_PAGE = /^\/w\/[^/]+\/agents\/hire(\/[^/]+)?\/?$/;
 
 /**
  * Whether the phone's floating "+" (new record) is offered on this page. Not on Settings, which has nothing to create and where
