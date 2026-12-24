@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { whoIsOut } from './home-out';
+import { backLine, backWords, localToday, whoIsOut, weekdayOf } from './home-out';
 
 const people = [
   { user_id: 'u1', name: 'Ana' },
@@ -29,5 +29,44 @@ describe('Who is out on Home (ticket #1551)', () => {
   });
   it('nobody out and nothing booked is empty, not an error', () => {
     expect(whoIsOut(cal([]), '2026-12-24')).toEqual({ today: [], next: null });
+  });
+});
+
+describe('when someone is back (ticket #1551, Vera and Otto)', () => {
+  const fmt = (iso: string) => `D:${iso}`;
+  const line = (until: string, today: string, half?: 'am' | 'pm') => backLine(backWords({ until, ...(half ? { half } : {}) }, today), fmt);
+  it('out only today, back tomorrow: "back tomorrow", never "back after Tomorrow"', () => {
+    expect(line('2026-12-24', '2026-12-24')).toBe('back tomorrow'); // a Thursday
+  });
+  it('out several days: the first day after the last one, as a day name and a date', () => {
+    expect(line('2026-12-26', '2026-12-24')).toBe('back Monday, D:2026-12-28'); // last day a Saturday: the weekend is not a working day
+    expect(line('2026-12-30', '2026-12-24')).toBe('back Thursday, D:2026-12-31');
+  });
+  it('over a weekend: a booking that ends on a Friday is back on Monday', () => {
+    expect(line('2026-12-25', '2026-12-25')).toBe('back Monday, D:2026-12-28'); // Friday today, last day Friday
+    expect(line('2026-12-25', '2026-12-24')).toBe('back Monday, D:2026-12-28');
+    expect(line('2026-12-28', '2026-12-28')).toBe('back tomorrow'); // out Monday, back Tuesday
+  });
+  it('a booking through a Sunday into the new week reads the Monday as tomorrow only when it is', () => {
+    expect(line('2026-12-27', '2026-12-26')).toBe('back Monday, D:2026-12-28');
+  });
+  it('a half day says which half, and is not "back after" anything', () => {
+    expect(line('2026-12-24', '2026-12-24', 'am')).toBe('out this morning');
+    expect(line('2026-12-24', '2026-12-24', 'pm')).toBe('out this afternoon');
+  });
+  it('the half day reaches the row', () => {
+    const people = [{ user_id: 'u1', name: 'Ana' }] as never;
+    const r = whoIsOut({ people, bookings: [{ id: 'x', user_id: 'u1', kind: 'vacation', start: '2026-12-24', end: '2026-12-24', half_day: 'pm' }] } as never, '2026-12-24');
+    expect(r.today).toEqual([{ name: 'Ana', until: '2026-12-24', half: 'pm' }]);
+  });
+  it('works across a month and year end', () => {
+    expect(line('2026-12-31', '2026-12-31')).toBe('back tomorrow'); // Thursday to Friday, 1 Jan
+    expect(backWords({ until: '2027-01-01' }, '2026-12-31')).toEqual({ kind: 'on', day: '2027-01-04', weekday: 'Monday' });
+    expect(weekdayOf('2024-02-29')).toBe('Thursday');
+  });
+  it('"today" is the person\'s own calendar day, not the server\'s: late evening local time stays that day', () => {
+    expect(localToday(new Date(2026, 11, 24, 23, 59))).toBe('2026-12-24');
+    expect(localToday(new Date(2026, 11, 25, 0, 1))).toBe('2026-12-25');
+    expect(localToday(new Date(2026, 0, 5, 12))).toBe('2026-01-05');
   });
 });

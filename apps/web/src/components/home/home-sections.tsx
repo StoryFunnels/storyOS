@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AlertTriangle, Check, ChevronDown, FileText, LayoutList, Star } from 'lucide-react';
@@ -10,7 +10,8 @@ import { useFavorites } from '@/components/sidebar';
 import { api } from '@/lib/api';
 import { groupPlaces } from '@/lib/home-places';
 import { reviewState } from '@/lib/home-blocks';
-import { whoIsOut } from '@/lib/home-out';
+import { backLine, backWords, localToday, whoIsOut } from '@/lib/home-out';
+import { useBlockReserve } from './block-reserve';
 import { useTimeOffCalendar } from '@/components/time-off/time-off-data';
 import { TODAY } from '@/components/time-off/model';
 import { useDateFormat } from '@/lib/preferences';
@@ -100,10 +101,14 @@ export function NeedsYou({ ws }: { ws: string }) {
   const approvals = usePendingApprovals(ws);
   const fmt = useDateFormat();
   const state = reviewState({ isPending: approvals.isPending, isError: approvals.isError, data: approvals.data });
+  const reserve = useBlockReserve('needs', approvals.isPending);
+  const shown = state.kind === 'some';
+  useEffect(() => reserve.settle(shown || approvals.isPending), [reserve.settle, shown, approvals.isPending]);
+  if (approvals.isPending) return reserve.placeholder;
   if (state.kind !== 'some') return null;
   const pending = approvals.data ?? [];
   return (
-    <section className={cn(BLOCK_CARD, 'border-l-4 border-l-[color:var(--accent)]')} data-testid="home-needs-you">
+    <section ref={reserve.ref} className={cn(BLOCK_CARD, 'border-l-4 border-l-[color:var(--accent)]')} data-testid="home-needs-you">
       <div className="mb-1 flex items-center justify-between">
         <h2 className={BLOCK_TITLE}>Needs you · {state.count}</h2>
         <Link href={`/w/${ws}/runs`} className={LINK}>
@@ -209,10 +214,14 @@ const addDays = (iso: string, n: number): string => {
 export function WhoIsOut({ ws }: { ws: string }) {
   const fmt = useDateFormat();
   const cal = useTimeOffCalendar(ws, Number(TODAY.slice(0, 4)), TODAY, addDays(TODAY, 90));
+  const reserve = useBlockReserve('out', cal.isPending);
+  useEffect(() => reserve.settle(Boolean(cal.data) || cal.isPending), [reserve.settle, cal.data, cal.isPending]);
+  if (cal.isPending) return reserve.placeholder;
   if (!cal.data) return null;
-  const out = whoIsOut(cal.data, TODAY);
+  const today = localToday();
+  const out = whoIsOut(cal.data, today);
   return (
-    <section className={BLOCK_CARD} data-testid="home-who-is-out">
+    <section ref={reserve.ref} className={BLOCK_CARD} data-testid="home-who-is-out">
       <h2 className={cn(BLOCK_TITLE, 'mb-1')}>Who is out</h2>
       {out.today.length === 0 ? (
         <p className="m-0 text-body text-muted">
@@ -223,7 +232,7 @@ export function WhoIsOut({ ws }: { ws: string }) {
           {out.today.map((o) => (
             <p key={o.name} className="m-0 flex items-baseline justify-between gap-2 py-1 text-body text-ink">
               <span className="truncate">{o.name}</span>
-              <span className="shrink-0 text-label text-muted">back after {fmt.date(addDays(o.until, 1))}</span>
+              <span className="shrink-0 text-label text-muted">{backLine(backWords(o, today), fmt.date)}</span>
             </p>
           ))}
         </div>
@@ -290,6 +299,9 @@ export function DueToday({ ws }: { ws: string }) {
       if (error) throw error;
     },
   });
+  const reserve = useBlockReserve('due', due.isPending);
+  useEffect(() => reserve.settle(Boolean(due.data) || due.isPending), [reserve.settle, due.data, due.isPending]);
+  if (due.isPending) return reserve.placeholder;
   if (!due.data) return null;
   const { overdue, today, later, dueNow } = dueSections(due.data, ticked);
   const flag = (id: string, on: boolean) =>
@@ -332,7 +344,7 @@ export function DueToday({ ws }: { ws: string }) {
     );
   };
   return (
-    <section className={BLOCK_CARD} data-testid="home-due">
+    <section ref={reserve.ref} className={BLOCK_CARD} data-testid="home-due">
       <div className="mb-1 flex items-center justify-between">
         <h2 className={BLOCK_TITLE}>Due{dueNow > 0 ? ` · ${dueNow}` : ''}</h2>
         <Link href={`/w/${ws}/me`} className={LINK}>
@@ -387,9 +399,12 @@ export function RecentlyUsed({ ws }: { ws: string }) {
     retry: false,
   });
   const items = (recent.data ?? []).slice(0, RECENT_SHOWN);
+  const reserve = useBlockReserve('recent', recent.isPending);
+  useEffect(() => reserve.settle(items.length > 0 || recent.isPending), [reserve.settle, items.length, recent.isPending]);
+  if (recent.isPending) return reserve.placeholder;
   if (items.length === 0) return null;
   return (
-    <section className={BLOCK_CARD} data-testid="home-recent">
+    <section ref={reserve.ref} className={BLOCK_CARD} data-testid="home-recent">
       <h2 className={cn(BLOCK_TITLE, 'mb-1')}>Recently used</h2>
       <div className="divide-y divide-border-default">
         {items.map((r) => {
