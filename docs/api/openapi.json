@@ -28259,6 +28259,47 @@
                 "in_force": {},
                 "needs_signature": {
                   "type": "boolean"
+                },
+                "changed_by": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "member",
+                        "agent",
+                        "automation"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "name": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "human",
+                        "mcp",
+                        "agent",
+                        "automation"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "name",
+                    "source"
+                  ],
+                  "nullable": true
+                },
+                "changed_at": {
+                  "type": "string",
+                  "nullable": true
                 }
               },
               "required": [
@@ -28269,7 +28310,9 @@
                 "signed",
                 "live",
                 "in_force",
-                "needs_signature"
+                "needs_signature",
+                "changed_by",
+                "changed_at"
               ]
             }
           },

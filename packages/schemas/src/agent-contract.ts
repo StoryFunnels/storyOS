@@ -98,6 +98,32 @@ export type ContractChange = z.infer<typeof contractChangeSchema>;
 
 export const contractPersonSchema = z.object({ id: z.string(), name: z.string().nullable() });
 
+/**
+ * Ticket #1543 - WHO made a change, exactly as the history of the agent's record says it.
+ *  - `agent` / `automation`: a non-person made it, and it is said so; no person is named for it (`id` and `name` are what the history
+ *    kept: an automation leaves neither, so both are null).
+ *  - `member`: a person (`source` `human`: in the app; `mcp`: through their API token or AI connection). `name` is set only when the
+ *    CALLER may read that person (the Members row, the same gate the audit log uses); otherwise `name` and `id` are null.
+ */
+export const contractChangedBySchema = z.object({
+  kind: z.enum(['member', 'agent', 'automation']),
+  id: z.string().nullable(),
+  name: z.string().nullable(),
+  source: z.enum(['human', 'mcp', 'agent', 'automation']),
+});
+export type ContractChangedBy = z.infer<typeof contractChangedBySchema>;
+
+/**
+ * Ticket #1543 - a change with who made it and when. `changed_by` and `changed_at` are BOTH null when the history cannot say (the
+ * history that far back is gone, the member has left, a personality edit - which keeps no history - or anything the latest history
+ * row does not account for): never a guess, never a person or a time that was not recorded.
+ */
+export const contractChangeResponseSchema = contractChangeSchema.extend({
+  changed_by: contractChangedBySchema.nullable(),
+  changed_at: z.string().nullable(),
+});
+export type ContractChangeResponse = z.infer<typeof contractChangeResponseSchema>;
+
 export const agentContractVersionSchema = z.object({
   agent_id: z.uuid(),
   version: z.number().int().min(1),
@@ -136,7 +162,7 @@ export const agentContractResponseSchema = z.object({
   /** The terms runs are held to right now (signed where a signature is needed, live where it only tightens). Equals `live` when unsigned. */
   in_force: agentContractInForceSchema,
   /** Every setting whose live value differs from the signed one. Empty when unsigned or equal. */
-  changes: z.array(contractChangeSchema),
+  changes: z.array(contractChangeResponseSchema),
   /** True when at least one change keeps part of itself back until a person signs. */
   needs_signature: z.boolean(),
   /** True when a signature would record something new (unsigned, or the live settings differ from the signed ones). */

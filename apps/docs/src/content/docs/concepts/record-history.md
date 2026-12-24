@@ -143,6 +143,9 @@ text you restored over is saved first.
 - **This is not the editing-conflict counter.** A save that was based on a stale copy of the
   description is still refused with a `409`, exactly as before; history is a separate record of
   past content.
+- **Restoring is safe next to other saves.** If two people restore at once, or someone saves while a restore
+  runs, they go one after the other and each keeps what the one before it left: every version has its own number,
+  none is skipped, and the text a restore replaced is saved first, so it can be restored in turn.
 - **The same retention rule as the field log** (below) — one policy, not two.
 - Over MCP: `get_history` with `kind: "document_versions"` lists them, and
   `restore_document_version` restores one. There is no preview tool — an agent lists, restores,
