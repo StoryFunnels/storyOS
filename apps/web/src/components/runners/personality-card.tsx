@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dial } from '@/components/ui/dial';
 import { Textarea } from '@/components/ui/textarea';
 import { apiErrorMessage } from '@/lib/api';
+import { readOnlyLine } from '@/lib/runners/agent-settings';
 import { DIALS, cleanLines, dialWord, draftFrom, draftProblem, isBlank, patchFrom, sameDraft } from '@/lib/runners/personality';
 import type { AgentAvatarValue, PersonalityDraft, PersonalityRead } from '@/lib/runners/personality';
 import { uploadAgentAvatar, useSavePersonality } from '@/lib/runners/personality-queries';
@@ -27,7 +28,7 @@ function toChoice(a: PersonalityRead['avatar']): AvatarChoice | null {
  * form. Editing is inline (no dialog) and only for the person who manages the agent or an admin; anyone else reads it.
  * Examples and coaching notes are not edited here (they come with the Teach and Coach parts).
  */
-export function PersonalityCard({ ws, agentId, agentName, read, canEdit }: { ws: string; agentId: string; agentName: string; read: PersonalityRead; canEdit: boolean }) {
+export function PersonalityCard({ ws, agentId, agentName, read, canEdit, ownerName = null }: { ws: string; agentId: string; agentName: string; read: PersonalityRead; canEdit: boolean; ownerName?: string | null }) {
   const [editing, setEditing] = useState(false);
   const saved = draftFrom(read.personality);
   const blank = isBlank(saved) && !read.avatar;
@@ -42,7 +43,18 @@ export function PersonalityCard({ ws, agentId, agentName, read, canEdit }: { ws:
             {blank ? 'Set a personality' : 'Edit'}
           </Button>
         )}
+        {/* Ticket #1519 (Dara, Otto 24 Dec): never hidden. Someone who cannot manage the agent sees the button disabled, with the reason as a tooltip. */}
+        {!canEdit && (
+          <Button type="button" variant="secondary" size="sm" disabled title={readOnlyLine(ownerName)} data-testid="personality-edit-disabled">
+            Edit
+          </Button>
+        )}
       </header>
+      {!canEdit && !editing && (
+        <p className="m-0 border-b border-border-default px-3.5 py-2 text-label text-muted" data-testid="personality-readonly-line">
+          {readOnlyLine(ownerName)}
+        </p>
+      )}
       {editing ? (
         <Editor ws={ws} agentId={agentId} agentName={agentName} read={read} onDone={() => setEditing(false)} />
       ) : blank ? (

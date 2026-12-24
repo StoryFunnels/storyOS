@@ -40,6 +40,7 @@ import { CatchUpBox } from './catch-up-box';
 import { RunList } from './run-list';
 import { AgentMark } from './agent-mark';
 import { BudgetCard } from './budget-card';
+import { ContractCard } from './contract-card';
 import { PersonalityCard } from './personality-card';
 import { usePersonality } from '@/lib/runners/personality-queries';
 import { BudgetUsageLine } from './usage-tab';
@@ -264,7 +265,8 @@ export function AgentPage({ ws, agentId }: { ws: string; agentId: string }) {
         wakes={wakeSources.state.status === 'hidden' ? null : <WakeSourcesValue state={wakeSources.state} ws={ws} onRetry={wakeSources.retry} />}
         works={readsFacts ? <WorksInValue state={scope} ws={ws} databases={databases.data} /> : null}
       />
-      {personality.data && <PersonalityCard ws={ws} agentId={agent.id} agentName={agent.name} read={personality.data} canEdit={isOwner || canSetupAgents(role)} />}
+      {personality.data && <PersonalityCard ws={ws} agentId={agent.id} agentName={agent.name} read={personality.data} canEdit={isOwner || canSetupAgents(role)} ownerName={isOwner || ownerName === 'its owner' ? null : ownerName} />}
+      <ContractCard ws={ws} agentId={agent.id} agentName={agent.name} />
       {(budget.isPending || budget.isError || budget.data) && (
         <BudgetCard
           status={budget.isPending ? 'loading' : budget.isError ? 'error' : 'ready'}
