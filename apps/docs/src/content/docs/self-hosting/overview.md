@@ -1,16 +1,16 @@
 ---
 title: Self-hosting overview
-description: Run the whole StoryOS product on your own machine — one Postgres, two containers, one command. Free forever.
+description: Run the whole StoryOS product on your own machine — five containers, one command. Free to self-host.
 sidebar:
   order: 1
 ---
 
-The whole product, on your machine, free forever. One Postgres, two containers, one command.
+The whole product, on your machine, free to self-host. Five containers start by default, from one command.
 
 ## Requirements
 
 - Docker with Compose v2
-- **Memory:** we have not measured a minimum for running StoryOS, so there is no "1 GB is enough" promise. The reference deployment has 4 GB. **Building** the images on the host needs more memory than running them: on a small host, build one at a time (`docker compose build api && docker compose build web && docker compose build mcp`) before `docker compose up -d`.
+- **Memory:** we have not measured a minimum for running StoryOS, so there is no "1 GB is enough" promise. The reference deployment has 4 GB. **Building** the images on the host needs more memory than running them: on a small host, build one at a time (`docker compose build api && docker compose build web && docker compose build mcp`) before `docker compose up -d --build`.
 - (Optional) a domain + reverse proxy with TLS for real deployments
 
 ## Quickstart
@@ -20,14 +20,14 @@ git clone https://github.com/StoryFunnels/storyOS.git storyos && cd storyos
 cp .env.example .env
 # one-time: generate the two secrets the stack requires (keep this file; back it up)
 printf 'BETTER_AUTH_SECRET=%s\nCONNECTIONS_MASTER_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> .env
-docker compose up -d
+docker compose up -d --build
 ```
 
 :::note[The first run builds from source]
-`docker compose up -d` builds three images (api, web, mcp) from the repository on first run. Expect
+`docker compose up -d --build` builds three images (api, web, mcp) from the repository on first run. Expect
 15 to 20 minutes on a laptop-class machine; later starts take seconds, and an upgrade rebuilds only
 what changed. The build is the slow step, not a hang: follow it with `docker compose logs -f`. The
-product needs only `api` and `web`: `docker compose up -d caddy` builds and starts just postgres,
+product needs only `api` and `web`: `docker compose up -d --build caddy` builds and starts just postgres,
 api, web and the proxy, and skips the MCP image.
 :::
 
@@ -49,16 +49,16 @@ makes them unreadable.
 
 ## What's in the box
 
-`docker compose up -d` starts:
+`docker compose up -d --build` starts five services:
 
 - **postgres** — PostgreSQL 16, the only datastore.
 - **api** — the REST API (NestJS/Fastify); runs migrations on boot.
 - **web** — the Next.js web app.
 - **caddy** — a reverse proxy that serves everything on **one origin** (port 80): the web app at
   `/` and the API at `/api/*`.
-- **mcp** — the [hosted MCP endpoint](/mcp/hosted/). `docker compose up -d` builds and starts it, but
+- **mcp** — the [hosted MCP endpoint](/mcp/hosted/). `docker compose up -d --build` builds and starts it, but
   nothing needs it until you route a subdomain to it for cloud AI clients; to leave it out, run
-  `docker compose up -d caddy` instead.
+  `docker compose up -d --build caddy` instead.
 - **minio** *(optional, `--profile minio`)* — S3-compatible [attachment storage](/self-hosting/attachments/).
 
 ## Going to production

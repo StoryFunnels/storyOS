@@ -9,7 +9,7 @@ sidebar:
 
 ```bash
 git pull
-docker compose build && docker compose up -d   # migrations run on api boot, idempotently
+docker compose up -d --build   # migrations run on api boot, idempotently
 ```
 
 Database migrations run automatically when the API container boots, and are idempotent — pulling

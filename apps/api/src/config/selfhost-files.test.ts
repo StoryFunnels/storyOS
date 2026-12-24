@@ -154,8 +154,9 @@ describe('self-host quickstart files (#1286)', () => {
       expect(mcpBlock, 'could not find the mcp service block').toContain('image: storyos-mcp:latest');
       expect(mcpBlock).not.toMatch(/^ {4}profiles:/m);
       expect(overview).not.toMatch(/\*\*mcp\*\* \*\(optional\)\*/);
-      expect(overview).toMatch(/docker compose up -d caddy/);
-      expect(repoDoc).toMatch(/docker compose up -d caddy/);
+      // Either spelling is fine: the docs say `up -d --build caddy` (a cold start builds from source), ticket #1540.
+      expect(overview).toMatch(/docker compose up -d( --build)? caddy/);
+      expect(repoDoc).toMatch(/docker compose up -d( --build)? caddy/);
     });
 
     it('the default URLs are documented as http://localhost, with the HTTP_PORT caveat', () => {
