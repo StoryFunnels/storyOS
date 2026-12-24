@@ -1,0 +1,1 @@
+{"fields":[{"id":"cf_visit_code","name":"Visit code","type":"short_text","type_config":{}},{"id":"cf_visit_type","name":"Visit type","type":"drop_down","type_config":{"options":[{"id":"opt_vt_0","name":"Survey","orderindex":0,"color":"#0231e8"},{"id":"opt_vt_1","name":"Snagging","orderindex":1,"color":"#e50000"}]}}]}

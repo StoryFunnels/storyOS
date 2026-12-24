@@ -149,6 +149,7 @@ describe('ConnectionsService.listProviders — tiers + availability (#345/#346)'
     expect(tiers).toMatchObject({
       apify: 'api_key',
       airtable: 'api_key',
+      clickup: 'api_key',
       resend: 'api_key',
       smtp: 'api_key',
       http: 'api_key',
@@ -163,7 +164,7 @@ describe('ConnectionsService.listProviders — tiers + availability (#345/#346)'
   it('api_key providers are always connectable, in either deployment mode', () => {
     for (const isHosted of [true, false]) {
       const data = newService(isHosted).listProviders().data as unknown as Row[];
-      for (const id of ['apify', 'airtable', 'resend', 'smtp', 'http', 'shopify']) {
+      for (const id of ['apify', 'airtable', 'clickup', 'resend', 'smtp', 'http', 'shopify']) {
         expect(byId(data, id).availability, `${id} @ hosted=${isHosted}`).toBe('connectable');
       }
     }
