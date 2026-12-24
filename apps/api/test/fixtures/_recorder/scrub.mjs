@@ -27,7 +27,7 @@ const LAST = ['Alder', 'Birchfield', 'Cypress', 'Dunmore', 'Elmwood', 'Fernley',
 const COLORS = ['#e50000', '#ff7800', '#f9d900', '#6bc950', '#04a9f4', '#536cfe', '#9c27b0', '#e91e63'];
 export const INVENTED_DOMAIN = 'example.test';
 
-/** Secret shapes: a vendor token, a bearer string, a JWT, a long mixed string. The first match wins; the replacement is stable per value. */
+/** Secret shapes: a vendor token, a bearer / basic credential, a JWT. The first match wins; the replacement is stable per value. */
 const SECRET_PATTERNS = [
   /\bpk_[A-Za-z0-9_]{12,}/g, // ClickUp personal token
   /\bsecret_[A-Za-z0-9]{16,}/g, // Notion (internal integration, older)
@@ -38,20 +38,58 @@ const SECRET_PATTERNS = [
   /\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/g, // Linear
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, // a JWT
-  /\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{8,}/g,
-  // Any long run of letters AND digits (hashes, keys, opaque tokens). A UUID is an id, not a secret: see isUuid.
-  /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g,
+  /\b(?:[Bb]earer|[Bb]asic|[Tt]oken)\s+[A-Za-z0-9._~+/=-]{8,}/g, // an Authorization value
+  /(?<=\/\/)[^\s/@:]+:[^\s/@]+@/g, // user:password@ in a URL
 ];
+/** Hosts whose URL PATH is itself the secret (incoming webhooks): the whole URL goes. */
+const WEBHOOK_URL = /https?:\/\/(?:hooks\.slack\.com|(?:[\w-]+\.)?(?:discord|discordapp)\.com\/api\/webhooks|[\w-]+\.webhook\.office\.com|outlook\.office\.com\/webhook|hooks\.zapier\.com|[\w-]+\.hooks\.zapier\.com|chat\.googleapis\.com|api\.telegram\.org\/bot)[^\s<>"'`\\)\]]*/gi;
+/** A run of characters a secret is made of (base64 and url-safe base64 included). Classified by looksOpaque, not by a bare length. */
+const OPAQUE_RUN = /[A-Za-z0-9+/=_-]{20,}/g;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+// A phone number: a leading + or separators, 9 to 15 digits. A bare run of digits is an id or a timestamp and is left alone.
+const PHONE = /(?<![\w+])(?:\+\s?\d|\(\d|\d)(?:[\d\s().\u2010-\u2015-]){7,17}\d(?!\w)/g;
+const INVENTED_PHONE = /^\+1 555 01\d\d$/;
 const URL_IN_TEXT = /https?:\/\/[^\s<>"'`\\)\]]*[^\s<>"'`\\)\].,;:!?]/g;
 const NOT_LETTER_OR_DIGIT_BEFORE = '(?<![\\p{L}\\p{N}])';
 const NOT_LETTER_OR_DIGIT_AFTER = '(?![\\p{L}\\p{N}])';
+/** Is this PHONE match really a phone number (9 to 15 digits, written with a + or separators, not a date)? */
+function isPhone(m) {
+  const digits = m.replace(/\D/g, '');
+  if (digits.length < 9 || digits.length > 15) return false;
+  if (!/^\+|[\s().\u2010-\u2015-]/.test(m)) return false;
+  if (/^\d{4}-\d{1,2}-\d{1,2}/.test(m)) return false; // 2025-01-15 10:30
+  return !INVENTED_PHONE.test(m);
+}
+const UUID_IN_TEXT = /(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z])/gi;
+const REDACTED = /redacted-(?:[0-9a-f]{10}|token|url)/g;
+
+/** One normal form for everything compared: NFKC (decomposed accents, width and ligature variants), zero-width and other format characters removed. */
+export const norm = (s) => String(s).normalize('NFKC').replace(/[\p{Cf}\u00AD]/gu, '');
+/** Accents folded away, for matching a name typed without them. */
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC');
+
+/** Is this run of characters an opaque secret (a key, a hash, a base64 blob)? Over-scrubbing is the safe direction. */
+function looksOpaque(r) {
+  if (isUuid(r)) return false;
+  const core = r.replace(/^[/=_-]+|[/=_-]+$/g, '');
+  if (core.length < 20) return false;
+  const digit = /\d/.test(core), letter = /[A-Za-z]/.test(core), upper = /[A-Z]/.test(core), lower = /[a-z]/.test(core);
+  const slashy = /[/+]/.test(core), joined = /[-_]/.test(core);
+  if (slashy) return core.length >= 32 && (digit || (upper && lower)); // base64 with / or +
+  if (digit && letter) return core.length >= 32 || !joined; // a hex or mixed token; a hyphenated slug under 32 is prose
+  if (!digit && /^[A-Za-z]+$/.test(core)) { // letters only: a long unbroken run, or mixed case that flips often
+    if (core.length >= 40) return true;
+    const flips = (core.match(/[a-z][A-Z]|[A-Z][a-z]/g) ?? []).length;
+    return core.length >= 24 && upper && lower && flips >= 10;
+  }
+  return false;
+}
 
 const h10 = (s) => createHash('sha256').update(s).digest('hex').slice(0, 10);
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const isPlain = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isUuid = (s) => UUID.test(s);
+function isUuid(s) { return UUID.test(s); }
 const safeSegment = (s) => s.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '_').slice(0, 120) || 'file';
 
 // ───── the schema language (the allowlist) ─────
@@ -80,7 +118,7 @@ export const S = {
   lazy: (fn) => ({ t: 'lazy', fn }),
 };
 const VALUE_KEYS = ['id', 'name', 'label', 'value', 'text', 'formatted_address', 'current', 'percent_complete', 'url', 'title', 'extension', 'size', 'task_id'];
-const VALUE_PERSON = { id: 'id', username: 'username', email: 'email' };
+const VALUE_PERSON = { id: 'id', username: 'username', email: 'email', name: 'name' };
 
 /** Every key a schema can keep: for tests and for the README (what the importer is declared to read). */
 export function allowedKeys(node, into = new Set(), seen = new Set()) {
@@ -99,15 +137,36 @@ export function allowedKeys(node, into = new Set(), seen = new Set()) {
 }
 
 // ───── the scrubber ─────
-export function createScrubber({ fakeHost = 'files.example.test', secrets = [] } = {}) {
+/** The default notion of "a person": an object with an email or a username. A source whose people carry a name only declares its own (see people.* below). */
+export const defaultIsPerson = (o) => (typeof o.email === 'string' || typeof o.username === 'string' ? { id: o.id, email: o.email, username: o.username, name: o.name } : null);
+/**
+ * Ready-made person predicates for a source's `isPerson`. A predicate takes a plain object and returns { id, name, username, email } (any of
+ * them) when that object IS a person, else null. Name-only people (Notion users: id + name) are declared here, which is what lets a name that sits
+ * only in a dropped field (a creator, a watcher) be learned and removed from text.
+ */
+export const people = {
+  /** An object that carries `tagKey: tagValue` (Notion: object 'user'; Asana: resource_type 'user') is a person; `keys` maps their fields. */
+  tagged: (tagKey, tagValue, keys = { id: 'id', name: 'name', email: 'email', username: 'username' }) => (o) => (o[tagKey] === tagValue ? pick(o, keys) : null),
+  /** An object that has ALL of these keys as strings (Trello member: fullName + username) is a person. */
+  having: (required, keys) => (o) => (required.every((k) => typeof o[k] === 'string' && o[k].trim()) ? pick(o, keys) : null),
+  /** Any of several predicates. */
+  any: (...preds) => (o) => { for (const f of preds) { const r = f(o); if (r) return r; } return null; },
+};
+function pick(o, keys) { const out = {}; for (const [kind, src] of Object.entries(keys)) if (Object.hasOwn(o, src)) out[kind] = o[src]; return out; }
+
+/** A key that names a human or a way to reach one. A kept value under such a key must be one the scrubber invented, or the file is not written. */
+const PERSON_KEY = /(^|[_-])(e-?mail|phone|mobile|tel|telephone|username|user_?name|full_?name|display_?name|first_?name|last_?name|avatar|picture|profile_?(image|url|picture)|gravatar)([_-]|$)|^(email|phone|username|fullName|displayName|firstName|lastName|avatarUrl|avatar_url)$/i;
+
+export function createScrubber({ fakeHost = 'files.example.test', secrets = [], isPerson = defaultIsPerson } = {}) {
   /** @type {Set<object>} one entry per real human */
   const entries = new Set();
   const byKey = new Map();
   const knownSecrets = secrets.filter((s) => typeof s === 'string' && s.length >= 8);
+  const inventedValues = new Set(); // every person value this scrubber made up (names, emails, ids, links), so a kept person field can be checked against it
   let invented = 0;
   let index = null; // lazily built from the registry; rebuilt after a new person is registered
 
-  const clean = (v) => (typeof v === 'string' ? v.trim() : '');
+  const clean = (v) => (typeof v === 'string' ? norm(v).trim() : '');
   const keysOf = (p) => {
     const ks = [];
     if (typeof p.id === 'string' || typeof p.id === 'number') ks.push(`id:${String(p.id)}`);
@@ -137,12 +196,21 @@ export function createScrubber({ fakeHost = 'files.example.test', secrets = [] }
     return entry;
   }
 
+  /** The person this object is, by the source's predicate (a failing predicate fails the run: an unclassifiable object is never assumed harmless). */
+  function asPerson(o) {
+    const r = isPerson(o);
+    if (r === null || r === undefined || r === false) return null;
+    if (typeof r !== 'object') throw new Error('A source\'s isPerson must return an object ({ id, name, username, email }) or null');
+    return r;
+  }
+
   /** Harvest EVERY person-shaped object (it has an email or a username) anywhere in an answer, kept by the allowlist or not. */
   function harvest(v, depth = 0) {
     if (depth > 40) return;
     if (Array.isArray(v)) { for (const x of v) harvest(x, depth + 1); return; }
     if (!isPlain(v)) return;
-    if (typeof v.email === 'string' || typeof v.username === 'string') register(v);
+    const who = asPerson(v);
+    if (who) register(who);
     for (const x of Object.values(v)) harvest(x, depth + 1);
   }
 
@@ -163,6 +231,7 @@ export function createScrubber({ fakeHost = 'files.example.test', secrets = [] }
     invented = n;
     const local = `${first}.${last}`.toLowerCase();
     entry.inv = { name: `${first} ${last}`, first, last, local, email: `${local}@${INVENTED_DOMAIN}`, id: 910000 + serial, initials: `${first[0]}${last[0]}`, color: COLORS[serial % COLORS.length], picture: `https://${fakeHost}/avatars/${local}.png` };
+    for (const v of [entry.inv.name, entry.inv.first, entry.inv.last, entry.inv.local, entry.inv.email, String(entry.inv.id), entry.inv.initials, entry.inv.picture]) inventedValues.add(v);
     index = null;
     return entry.inv;
   }
@@ -172,13 +241,13 @@ export function createScrubber({ fakeHost = 'files.example.test', secrets = [] }
     const map = new Map();
     const put = (s, entry, role) => { const k = s.toLowerCase(); if (s.length >= 3 && !map.has(k)) map.set(k, [entry, role]); };
     for (const e of entries) {
-      for (const n of e.real.names) put(n, e, 'name');
+      for (const n of e.real.names) { put(n, e, 'name'); if (fold(n) !== n) put(fold(n), e, 'name'); }
       for (const m of e.real.emails) { const local = m.split('@')[0]; if (local.length >= 4) put(local, e, 'local'); }
     }
     for (const e of entries) {
       for (const n of e.real.names) {
         const words = n.split(/[\s._-]+/).filter((w) => /^\p{L}{3,}$/u.test(w));
-        words.forEach((w, i) => put(w, e, i === words.length - 1 && i > 0 ? 'last' : 'first'));
+        words.forEach((w, i) => { const role = i === words.length - 1 && i > 0 ? 'last' : 'first'; put(w, e, role); if (fold(w) !== w) put(fold(w), e, role); });
       }
     }
     const alts = [...map.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
@@ -199,6 +268,7 @@ export function createScrubber({ fakeHost = 'files.example.test', secrets = [] }
     let out = s;
     for (const k of knownSecrets) out = out.split(k).join(hold(parked, 'redacted-token'));
     for (const re of SECRET_PATTERNS) out = out.replace(re, (m) => (isUuid(m) ? m : hold(parked, redacted(m))));
+    out = out.replace(OPAQUE_RUN, (m) => (looksOpaque(m) ? hold(parked, redacted(m)) : m));
     return out;
   }
   function scrubEmails(s, parked) {
@@ -208,33 +278,53 @@ export function createScrubber({ fakeHost = 'files.example.test', secrets = [] }
       return hold(parked, inventedFor(entry).email);
     });
   }
+  /** A phone number becomes a stable invented one (+1 555 01xx). */
+  function scrubPhones(s, parked) {
+    return s.replace(PHONE, (m) => {
+      if (!isPhone(m)) return m;
+      return hold(parked, `+1 555 01${String(parseInt(h10(m).slice(0, 6), 16) % 100).padStart(2, '0')}`);
+    });
+  }
   function replaceNames(s) {
     if (!index) index = buildIndex();
-    if (!index.re) return s;
-    return s.replace(index.re, (m) => {
-      const [entry, role] = index.map.get(m.toLowerCase());
+    const idx = index; // inventedFor() resets `index` the first time it meets a person: this replace keeps the one it started with
+    if (!idx.re) return s;
+    return s.replace(idx.re, (m) => {
+      const [entry, role] = idx.map.get(m.toLowerCase());
       const inv = inventedFor(entry);
       return role === 'first' ? inv.first : role === 'last' ? inv.last : role === 'local' ? inv.local : inv.name;
     });
   }
-  /** A link with a query string or a fragment is signed or expiring: it becomes a stable invented one that keeps the file name. */
+  /** A webhook URL is a secret in full; a link with a query string or a fragment is signed or expiring; an opaque path segment is a key. */
   function scrubUrls(s, parked) {
-    return s.replace(URL_IN_TEXT, (u) => {
-      if (!/[?#]/.test(u)) return u;
-      let base = 'file';
-      try { base = decodeURIComponent(new URL(u).pathname.split('/').filter(Boolean).pop() ?? 'file'); } catch { /* keep "file" */ }
-      return hold(parked, `https://${fakeHost}/signed/${h10(u)}/${safeSegment(scrubString(base))}`);
+    const stage = s.replace(WEBHOOK_URL, (u) => hold(parked, `https://${fakeHost}/webhook/${h10(u)}`));
+    return stage.replace(URL_IN_TEXT, (u) => {
+      let url = u;
+      if (/[?#]/.test(u)) {
+        let base = 'file';
+        try { base = decodeURIComponent(new URL(u).pathname.split('/').filter(Boolean).pop() ?? 'file'); } catch { /* keep "file" */ }
+        return hold(parked, `https://${fakeHost}/signed/${h10(u)}/${safeSegment(scrubString(base))}`);
+      }
+      url = u.replace(/(?<=\/)[^/\s]{16,}(?=\/|$)/g, (seg) => (looksOpaque(seg) || /^[A-Za-z0-9+=_-]{16,}$/.test(seg) && /\d/.test(seg) && /[A-Za-z]/.test(seg) ? redacted(seg) : seg));
+      return url === u ? u : hold(parked, url);
     });
   }
 
   /** The one string rule: every string a schema keeps goes through this. */
   function scrubString(s) {
     const parked = [];
-    const out = replaceNames(scrubEmails(scrubSecrets(scrubUrls(s, parked), parked), parked));
+    const withIds = norm(s).replace(UUID_IN_TEXT, (u) => hold(parked, u)); // an id is not a phone number or a secret
+    const out = replaceNames(scrubPhones(scrubEmails(scrubSecrets(scrubUrls(withIds, parked), parked), parked), parked));
     return out.replace(HOLD_RE, (_, i) => parked[Number(i)]);
   }
-  function personOut(raw, keys) {
-    const entry = register(raw) ?? { real: { ids: new Set(), names: new Set(), emails: new Set() }, inv: null };
+  /** What a schema's key map says about a raw person object, as a registry descriptor. */
+  function describe(raw, keys) {
+    const d = {};
+    for (const [src, kind] of Object.entries(keys)) if ((kind === 'id' || kind === 'username' || kind === 'name' || kind === 'email') && raw[src] !== null && raw[src] !== undefined) d[kind] = raw[src];
+    return d;
+  }
+  function personOut(raw, keys, who) {
+    const entry = register({ ...(who ?? {}), ...describe(raw, keys) }) ?? { real: { ids: new Set(), names: new Set(), emails: new Set() }, inv: null };
     const inv = inventedFor(entry);
     const out = {};
     for (const [src, kind] of Object.entries(keys)) {
@@ -272,7 +362,7 @@ export function createScrubber({ fakeHost = 'files.example.test', secrets = [] }
         return out;
       }
       case 'leafOr': return isPlain(v) ? walk(node.node, v, anc) : walk(S.leaf, v, anc);
-      case 'person': return isPlain(v) ? personOut(v, node.keys) : undefined;
+      case 'person': return isPlain(v) ? personOut(v, node.keys, asPerson(v)) : undefined;
       case 'fileUrl': {
         if (typeof v !== 'string') return v === null ? null : undefined;
         const objs = anc.filter(isPlain); // the objects above this one (arrays left out), nearest last
@@ -291,23 +381,50 @@ export function createScrubber({ fakeHost = 'files.example.test', secrets = [] }
     if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' || v === null) return walk(S.leaf, v, []);
     if (Array.isArray(v)) return v.map((x) => walkValue(x, depth + 1)).filter((x) => x !== undefined);
     if (!isPlain(v)) return undefined;
-    if (typeof v.email === 'string' || typeof v.username === 'string') return personOut(v, VALUE_PERSON);
+    const who = asPerson(v);
+    if (who) return personOut(v, VALUE_PERSON, who);
     const out = {};
     for (const k of VALUE_KEYS) { if (!Object.hasOwn(v, k)) continue; const r = walkValue(v[k], depth + 1); if (r !== undefined) out[k] = r; }
     return out;
   }
 
-  /** The text of a scrubbed file must hold nothing the scrubber promised to remove. Throws, and nothing is written. */
-  function assertClean(text, label = 'a recorded file') {
+  /** The text of a scrubbed file must hold nothing the scrubber promised to remove. Throws, and nothing is written. It normalises exactly as scrubString does, so it sees what the scrubber saw. */
+  function assertClean(rawText, label = 'a recorded file') {
     const bad = (what) => { throw new Error(`The scrubber left ${what} in ${label}. Nothing was written. This is a bug in the scrubber or in the source's allowlist: do not work around it.`); };
-    for (const k of knownSecrets) if (text.includes(k)) bad('the access token');
+    const whole = norm(rawText);
+    for (const k of knownSecrets) if (whole.includes(k)) bad('the access token');
+    // What the scrubber itself invents (redactions, @example.test, links on the fake host) is not a leak, and is not scanned for secret shapes.
+    const fakeUrl = new RegExp(`https?:\\/\\/${escapeRe(fakeHost)}[^\\s"'<>\\\\]*`, 'g');
+    const text = whole.replace(fakeUrl, ' ').replace(REDACTED, ' ').replace(UUID_IN_TEXT, ' ');
     for (const m of text.matchAll(EMAIL)) if (!m[0].toLowerCase().endsWith(`@${INVENTED_DOMAIN}`)) bad('an email address');
     for (const re of SECRET_PATTERNS) for (const m of text.matchAll(re)) if (!isUuid(m[0])) bad('a token-shaped string');
-    for (const m of text.matchAll(URL_IN_TEXT)) if (/[?#]/.test(m[0])) bad('a link with a query string');
-    // What the scrubber itself invents (@example.test, the fake file host) is not a leak even when a real person's name happens to be a word in it.
+    for (const m of text.matchAll(OPAQUE_RUN)) if (looksOpaque(m[0])) bad('a token-shaped string');
+    for (const m of text.matchAll(WEBHOOK_URL)) bad(`a webhook URL (${m[0].slice(0, 12)}...)`);
+    for (const m of text.matchAll(URL_IN_TEXT)) {
+      if (/[?#]/.test(m[0])) bad('a link with a query string');
+      for (const seg of m[0].split('/').slice(3)) if (seg.length >= 16 && /^[A-Za-z0-9+=_-]+$/.test(seg) && /\d/.test(seg) && /[A-Za-z]/.test(seg)) bad('an opaque path segment in a link');
+    }
+    for (const m of text.matchAll(PHONE)) if (isPhone(m[0])) bad('a phone number');
     const idx = buildIndex();
-    if (idx.re && text.split(`@${INVENTED_DOMAIN}`).join('@').split(fakeHost).join('').search(idx.re) !== -1) bad('the name of a real person');
+    if (idx.re && whole.split(`@${INVENTED_DOMAIN}`).join('@').split(fakeHost).join('').search(idx.re) !== -1) bad('the name of a real person');
   }
 
-  return { harvest, register, scrubString, scrub: (schema, value) => walk(schema, value, []), assertClean, inventedCount: () => invented };
+  /**
+   * The structural half of the safety net, run on the scrubbed VALUE: a string under a key that names a human or a way to reach one (email,
+   * phone, username, full name, avatar ...) must be a value this scrubber invented. A person the source did not declare (so the allowlist
+   * kept their real name under such a key) is an object it cannot classify, and the run fails closed instead of writing it.
+   */
+  function assertCleanValue(value, label = 'a recorded file') {
+    const walkIt = (v, key, depth) => {
+      if (depth > 60) throw new Error(`The scrubber could not classify ${label} (nested too deep). Nothing was written.`);
+      if (Array.isArray(v)) { for (const x of v) walkIt(x, key, depth + 1); return; }
+      if (isPlain(v)) { for (const [k, x] of Object.entries(v)) walkIt(x, k, depth + 1); return; }
+      if (typeof v !== 'string' || !key || v === '' || !PERSON_KEY.test(key)) return;
+      if (inventedValues.has(v) || v.toLowerCase().endsWith(`@${INVENTED_DOMAIN}`) || INVENTED_PHONE.test(v) || v.startsWith(`https://${fakeHost}/`)) return;
+      throw new Error(`The scrubber found a value under "${key}" in ${label} that it did not invent and cannot classify. Nothing was written. Declare that object as a person (S.person, or the source's isPerson) or drop the field.`);
+    };
+    walkIt(value, '', 0);
+  }
+
+  return { harvest, register, scrubString, assertCleanValue, scrub: (schema, value) => walk(schema, value, []), assertClean, inventedCount: () => invented };
 }

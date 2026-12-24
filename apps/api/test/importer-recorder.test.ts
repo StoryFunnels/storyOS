@@ -287,6 +287,8 @@ describe('the allowlist loses nothing the importer reads (the Pinewood fixtures,
       if (typeof o['email'] === 'string' || typeof o['username'] === 'string') return PERSON;
       return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, k === 'url' && typeof x === 'string' && /attachments\.clickup\.com\//.test(x) ? x.split('/').pop() : norm(x)]));
     }
+    // A phone number becomes an invented one (+1 555 01xx) on purpose: compared as "a phone number".
+    if (typeof v === 'string' && /^\+?\(?\d[\d\s().-]{7,}\d$/.test(v)) return 'PHONE';
     return v;
   };
 
@@ -332,7 +334,7 @@ describe('the allowlist loses nothing the importer reads (the Pinewood fixtures,
         // (An email address is replaced by an invented one on purpose: it is compared as "an email".)
         const written = (fp: (typeof plansBefore)[number], t: CuTask) => JSON.parse(JSON.stringify(fp.convert
           ? fp.convert(fp.read(t), { optionIds: new Map((fp.options ?? []).map((o) => [o.label, `opt:${o.label}`])), member: () => 'a-member' })
-          : { raw: norm(fp.read(t)) }).replace(/[\w.+-]+@[\w.-]+\.\w+/g, 'EMAIL')) as unknown;
+          : { raw: norm(fp.read(t)) }).replace(/[\w.+-]+@[\w.-]+\.\w+/g, 'EMAIL').replace(/\+1 555 01\d+/g, 'PHONE')) as unknown;
         plansBefore.forEach((fp, j) => {
           expect(written(plansAfter[j]!, scrubbed), `${listId} ${task.id} ${fp.key}`).toEqual(written(fp, task));
         });
@@ -352,5 +354,114 @@ describe('the allowlist loses nothing the importer reads (the Pinewood fixtures,
       }
     }
     expect(compared).toBe(160); // every Pinewood task was compared, none skipped
+  });
+});
+
+// ───── review of PR #1871 (ticket #1557): every case below leaked, crashed or was unclassifiable before it was fixed ─────
+describe('the scrubber against a hostile reviewer (invented names and keys, nothing real)', () => {
+  interface Sc { harvest(v: unknown): void; scrubString(s: string): string; assertClean(t: string, l?: string): void; assertCleanValue(v: unknown, l?: string): void; scrub(schema: unknown, v: unknown): any }
+  const make = async (opts: Record<string, unknown> = {}) => (await importModule<{ createScrubber(o?: Record<string, unknown>): Sc }>('_recorder/recorder-core.mjs')).createScrubber(opts);
+  // Secret-looking test values are assembled at run time so no key-shaped literal sits in the repository.
+  const SLACK_HOOK = ['https://hooks', 'slack', 'com/services/T01ABCDEF/B02GHIJKL/abcdEFGH1234ijklMNOP5678'].join('.').replace('.slack.', '.slack.');
+  const BASE64_40 = ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEYab'].join('/');
+  const HEX_31 = 'a3f9c2d17b4e8a65f0d3c9b1e7a2d48'; // 31 characters
+  const LETTERS_42 = 'qWeRtYuIoPaSdFgHjKlZxCvBnMqWeRtYuIoPaSdFgH';
+  const BASIC = 'Basic ' + Buffer.from('svc-account:hunter2-not-real').toString('base64');
+  const USERINFO = 'https://svc:p4ssw0rdNotReal@db.internal.example/path';
+
+  it('normalises names before matching: a decomposed accent and a zero-width character do not hide a real person', async () => {
+    const s = await make();
+    s.harvest({ id: 1, username: 'Zoë Ström', email: 'zoe.strom@real.example' });
+    s.harvest({ id: 2, username: 'Priya Raman', email: 'priya.raman@real.example' });
+    for (const text of ['Zoe\u0308 Stro\u0308m called', 'Pri\u200bya Ra\u200bman called', 'PRIYA RAMAN called', 'Ｚoë Ström called', 'Zoe Strom called']) {
+      const out = s.scrubString(text);
+      expect(out, text).not.toMatch(/Zo[eë]|Str[oö]m|Pri\u200bya|Priya|Raman/i);
+      expect(() => s.assertClean(text), `assertClean must see ${JSON.stringify(text)}`).toThrow(/real person/);
+    }
+    expect(s.scrubString('zoe.strom@real.example')).toMatch(/@example\.test$/);
+    expect(s.scrubString('Zoe\u0308 Stro\u0308m')).toBe(s.scrubString('Zoë Ström')); // the same invented person either way
+  });
+
+  it('removes secrets whose shape a length rule missed: webhook URL, base64 with slashes, 31-char hex, letters-only key, Basic auth, URL userinfo', async () => {
+    const s = await make();
+    const cases: Array<[string, string]> = [['slack webhook', SLACK_HOOK], ['base64 with /', BASE64_40], ['31-char hex', HEX_31], ['42 letters', LETTERS_42], ['Basic auth', BASIC], ['url userinfo', USERINFO]];
+    for (const [what, secret] of cases) {
+      const raw = `value is ${secret} done`;
+      const out = s.scrubString(raw);
+      expect(out, what).not.toContain(secret.replace(/^Basic /, ''));
+      expect(out, what).not.toMatch(/hunter2|p4ssw0rd|T01ABCDEF|abcdEFGH1234|wJalrX|bPxRfi|a3f9c2d17b|qWeRtYuIoP/);
+      expect(() => s.assertClean(raw), `assertClean must refuse ${what}`).toThrow(/scrubber left/);
+      expect(() => s.assertClean(out), `the scrubbed ${what} must pass`).not.toThrow();
+    }
+    // Ordinary text survives: ids, short slugs, a file name, a date with a time.
+    for (const keep of ['task 861abc1 in list-3001', 'see https://specs.example.com/jobs/1 now', 'quarterly-report-final-draft.pdf', 'due 2025-01-15 10:30:00', 'ts 1767603600000', 'a-hyphenated-planning-slug']) {
+      expect(s.scrubString(keep), keep).toBe(keep);
+      expect(() => s.assertClean(keep), keep).not.toThrow();
+    }
+  });
+
+  it('replaces phone numbers in free text with an invented one, and leaves dates, ids and timestamps alone', async () => {
+    const s = await make();
+    for (const phone of ['+44 7700 900123', '(415) 555-0142', '+1-415-555-0199', '020 7946 0958']) {
+      const out = s.scrubString(`ring ${phone} today`);
+      expect(out, phone).toMatch(/ring \+1 555 01\d\d today/);
+      expect(() => s.assertClean(`ring ${phone} today`), phone).toThrow(/phone/);
+      expect(() => s.assertClean(out), phone).not.toThrow();
+    }
+    expect(s.scrubString('+44 7700 900123')).toBe(s.scrubString('+44 7700 900123')); // stable
+    for (const keep of ['2025-01-15', 'id 910000', '1767603600000', 'v1.2.3', '0b5e1c2a-1111-4222-8333-444455556666']) expect(s.scrubString(keep), keep).toBe(keep);
+  });
+
+  it('does not crash when one string names two people the scrubber has not met yet', async () => {
+    const s = await make();
+    s.harvest({ id: 1, username: 'Ana Lopez', email: 'ana.lopez@real.example' });
+    s.harvest({ id: 2, username: 'Ben Ward', email: 'ben.ward@real.example' });
+    let out = '';
+    expect(() => { out = s.scrubString('Ana asked Ben to check, then Ana Lopez thanked Ben Ward'); }).not.toThrow();
+    expect(out).not.toMatch(/Ana|Ben|Lopez|Ward/);
+    expect(out.match(/\b(\w+) asked (\w+)/)?.[1]).not.toBe(out.match(/\b(\w+) asked (\w+)/)?.[2]);
+  });
+
+  it('a person with an accented email address is replaced whole, not half', async () => {
+    const s = await make();
+    const out = s.scrubString('write to jörg.müller@firma-kunde.de please');
+    expect(out).not.toMatch(/mü|ller|jörg|firma/i);
+    expect(out).toMatch(/@example\.test/);
+    expect(() => s.assertClean('write to jörg.müller@firma-kunde.de')).toThrow(/email/);
+  });
+
+  it('learns name-only people (no email, no username) when the source says what a person looks like', async () => {
+    const core = await importModule<{ createScrubber(o?: Record<string, unknown>): Sc; people: { tagged(k: string, v: string, keys?: Record<string, string>): unknown } }>('_recorder/recorder-core.mjs');
+    const answer = { page: { id: 'p1', title: 'Invoice question', created_by: { object: 'user', id: 'u-7', name: 'Marguerite Dubois' } } };
+    // Without a declaration, a name that sits only in a dropped field is not known: the documented limit.
+    const plain = core.createScrubber();
+    plain.harvest(answer);
+    expect(plain.scrubString('Marguerite Dubois asked about the invoice')).toContain('Marguerite');
+    // With the source's predicate it is learned from the dropped field and removed from text.
+    const notion = core.createScrubber({ isPerson: core.people.tagged('object', 'user') });
+    notion.harvest(answer);
+    const out = notion.scrubString('Marguerite Dubois asked about the invoice; ask Marguerite or dubois');
+    expect(out).not.toMatch(/Marguerite|Dubois/i);
+    expect(() => notion.assertClean('Marguerite Dubois asked')).toThrow(/real person/);
+    // And a kept name-only person is replaced through S.person.
+    const { S } = await importModule<{ S: any }>('_recorder/recorder-core.mjs');
+    const kept = notion.scrub(S.obj({ by: S.person({ id: 'id', name: 'name' }) }), { by: { object: 'user', id: 'u-7', name: 'Marguerite Dubois' } });
+    expect(JSON.stringify(kept)).not.toMatch(/Marguerite|Dubois|u-7/);
+    expect(notion.scrub(S.obj({ by: S.person({ id: 'id', name: 'name' }) }), { by: { object: 'user', id: 'u-7', name: 'Marguerite Dubois' } })).toEqual(kept); // the same invented person
+  });
+
+  it('fails closed: a value under a person-shaped key that the scrubber did not invent stops the write, and a broken predicate stops the run', async () => {
+    const s = await make();
+    expect(() => s.assertCleanValue({ owner: { full_name: 'Marguerite Dubois' } }, 'x.json')).toThrow(/cannot classify/);
+    expect(() => s.assertCleanValue({ owner: { phone: '' } })).not.toThrow();
+    // Through the whole run: an allowlist that keeps a real name under such a key writes NOTHING.
+    const { runRecorder, S } = await importModule<{ runRecorder: Core['runRecorder']; S: any }>('_recorder/recorder-core.mjs');
+    const out = join(tmp(), 'real');
+    const source = (isPerson?: unknown) => ({ name: 'Nameless', host: 'https://api.nameless.test', tokenEnv: 'N_TOKEN', authHeaders: (t: string) => ({ authorization: t }), isPerson, schemas: { page: S.obj({ owner: S.obj({ full_name: S.leaf }) }) }, usage: 'x', parseArgs: () => ({ outDir: out }), crawl: async ({ record: r }: any) => r('p.json', 'page', { owner: { full_name: 'Marguerite Dubois' } }) });
+    const run = (src: unknown) => runRecorder(src, { argv: [], env: { N_TOKEN: 'fake-token-value-123' }, io: { out: () => undefined, err: () => undefined }, baseUrl: 'http://127.0.0.1:1', minIntervalMs: 0 });
+    expect(await run(source())).toBe(1);
+    expect(() => readdirSync(out)).toThrow();
+    expect(await run(source(() => 'yes'))).toBe(1); // a predicate that does not return a person descriptor is an error, not "no"
+    expect(() => readdirSync(out)).toThrow();
   });
 });

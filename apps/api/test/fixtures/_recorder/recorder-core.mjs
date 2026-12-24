@@ -17,7 +17,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createScrubber } from './scrub.mjs';
 
-export { S, allowedKeys, createScrubber } from './scrub.mjs';
+export { S, allowedKeys, createScrubber, defaultIsPerson, people, norm } from './scrub.mjs';
 
 export class UsageError extends Error {}
 
@@ -102,8 +102,8 @@ export function createRecorder({ schemas, scrubber, outDir }) {
     },
     /** Scrub everything, check the result, then write. Returns the file names written. */
     finish() {
-      const files = queue.map((q) => ({ name: q.name, text: JSON.stringify(scrubber.scrub(schemas[q.kind], q.value) ?? null) + '\n' }));
-      for (const f of files) scrubber.assertClean(f.text, f.name);
+      const files = queue.map((q) => { const v = scrubber.scrub(schemas[q.kind], q.value) ?? null; return { name: q.name, value: v, text: JSON.stringify(v) + '\n' }; });
+      for (const f of files) { scrubber.assertClean(f.text, f.name); scrubber.assertCleanValue(f.value, f.name); }
       if (files.length === 0) return [];
       mkdirSync(outDir, { recursive: true });
       for (const f of files) writeFileSync(join(outDir, f.name), f.text);
@@ -134,7 +134,7 @@ export async function runRecorder(source, { argv = [], env = {}, io, baseUrl, fe
   const say = (s) => io.out(`${s}\n`);
   const token = env[source.tokenEnv];
   if (!token) { io.err(`Set ${source.tokenEnv} in the environment (not on the command line).\n`); return 2; }
-  const scrubber = createScrubber({ fakeHost: source.fakeFileHost, secrets: [token] });
+  const scrubber = createScrubber({ fakeHost: source.fakeFileHost, secrets: [token], isPerson: source.isPerson });
   // Everything this function prints goes through the scrubber: the token cannot reach the terminal by any path.
   const safe = (s) => scrubber.scrubString(String(s));
   const out = (s) => io.out(`${safe(s)}\n`);
