@@ -384,12 +384,12 @@ describe('the scrubber against a hostile reviewer (invented names and keys, noth
 
   it('removes secrets whose shape a length rule missed: webhook URL, base64 with slashes, 31-char hex, letters-only key, Basic auth, URL userinfo', async () => {
     const s = await make();
-    const cases: Array<[string, string]> = [['slack webhook', SLACK_HOOK], ['base64 with /', BASE64_40], ['31-char hex', HEX_31], ['42 letters', LETTERS_42], ['Basic auth', BASIC], ['url userinfo', USERINFO]];
+    const cases: Array<[string, string]> = [['slack webhook', SLACK_HOOK], ['base64 with /', BASE64_40], ['31-char hex', HEX_31], ['42 letters', LETTERS_42], ['Basic auth', BASIC], ['url userinfo', USERINFO], ['short Basic auth', 'Basic dTpwYXNzd29yZA=='], ['userinfo, dotless host', 'http://u:pw1234xyz@intranet/x']];
     for (const [what, secret] of cases) {
       const raw = `value is ${secret} done`;
       const out = s.scrubString(raw);
       expect(out, what).not.toContain(secret.replace(/^Basic /, ''));
-      expect(out, what).not.toMatch(/hunter2|p4ssw0rd|T01ABCDEF|abcdEFGH1234|wJalrX|bPxRfi|a3f9c2d17b|qWeRtYuIoP/);
+      expect(out, what).not.toMatch(/hunter2|p4ssw0rd|pw1234xyz|dTpwYXNz|T01ABCDEF|abcdEFGH1234|wJalrX|bPxRfi|a3f9c2d17b|qWeRtYuIoP/);
       expect(() => s.assertClean(raw), `assertClean must refuse ${what}`).toThrow(/scrubber left/);
       expect(() => s.assertClean(out), `the scrubbed ${what} must pass`).not.toThrow();
     }

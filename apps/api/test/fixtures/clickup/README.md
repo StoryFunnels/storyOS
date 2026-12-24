@@ -58,6 +58,8 @@ The script is `record_real_answers.mjs`: ClickUp's config (the allowlist and the
    If a check on the scrubbed text finds anything it should have removed, **nothing is written**.
 4. **What the scrubber cannot know.** A customer name, an address or a project name typed into a task **title**, a description or a custom
    text field is not a person field and is kept as typed; so is a secret in a shape it does not recognise (a short password in a text field).
+   Phone numbers are replaced by shape (a `+` or separators, 9 to 15 digits); a name typed without its accents, or a secret under 20 characters,
+   is not caught. The full list is in `../_recorder/README.md` ("What it cannot know").
    **Use a space with invented data anyway**, and read every file in `real/` before committing: the scrubber is a net under that, not a
    replacement for it. The comments recorder reads one page of 25 per task (the importer pages further; a task with more is recorded
    incompletely).
