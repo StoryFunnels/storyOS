@@ -1,0 +1,45 @@
+[
+  {
+    "object": "block",
+    "id": "b0000038-0000-4000-8000-000000000038",
+    "type": "paragraph",
+    "has_children": false,
+    "archived": false,
+    "created_time": "2026-03-01T09:00:00.000Z",
+    "last_edited_time": "2026-03-02T10:30:00.000Z",
+    "paragraph": {
+      "rich_text": [
+        {
+          "type": "text",
+          "text": {
+            "content": "Refit of the dining hall.",
+            "link": null
+          },
+          "annotations": {
+            "bold": false,
+            "italic": false,
+            "strikethrough": false,
+            "underline": false,
+            "code": false,
+            "color": "default"
+          },
+          "plain_text": "Refit of the dining hall.",
+          "href": null
+        }
+      ],
+      "color": "default"
+    }
+  },
+  {
+    "object": "block",
+    "id": "b0000039-0000-4000-8000-000000000039",
+    "type": "child_page",
+    "has_children": false,
+    "archived": false,
+    "created_time": "2026-03-01T09:00:00.000Z",
+    "last_edited_time": "2026-03-02T10:30:00.000Z",
+    "child_page": {
+      "title": "A page inside a row"
+    }
+  }
+]

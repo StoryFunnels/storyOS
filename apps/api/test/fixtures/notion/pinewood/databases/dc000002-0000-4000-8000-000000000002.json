@@ -1,0 +1,101 @@
+{
+  "object": "database",
+  "id": "dc000002-0000-4000-8000-000000000002",
+  "title": [
+    {
+      "type": "text",
+      "text": {
+        "content": "Projects",
+        "link": null
+      },
+      "annotations": {
+        "bold": false,
+        "italic": false,
+        "strikethrough": false,
+        "underline": false,
+        "code": false,
+        "color": "default"
+      },
+      "plain_text": "Projects",
+      "href": null
+    }
+  ],
+  "properties": {
+    "Name": {
+      "id": "title",
+      "name": "Name",
+      "type": "title",
+      "title": {}
+    },
+    "Client": {
+      "id": "p-client",
+      "name": "Client",
+      "type": "relation",
+      "relation": {
+        "database_id": "dc000001-0000-4000-8000-000000000001",
+        "type": "dual_property",
+        "dual_property": {
+          "synced_property_name": "Projects",
+          "synced_property_id": "p-projects"
+        }
+      }
+    },
+    "Status": {
+      "id": "p-status",
+      "name": "Status",
+      "type": "status",
+      "status": {
+        "options": [
+          {
+            "id": "o-Not started",
+            "name": "Not started",
+            "color": "gray"
+          },
+          {
+            "id": "o-In progress",
+            "name": "In progress",
+            "color": "blue"
+          },
+          {
+            "id": "o-Done",
+            "name": "Done",
+            "color": "green"
+          }
+        ],
+        "groups": []
+      }
+    },
+    "Due": {
+      "id": "p-due",
+      "name": "Due",
+      "type": "date",
+      "date": {}
+    },
+    "Budget": {
+      "id": "p-budget",
+      "name": "Budget",
+      "type": "number",
+      "number": {
+        "format": "number"
+      }
+    },
+    "Related": {
+      "id": "p-related",
+      "name": "Related",
+      "type": "relation",
+      "relation": {
+        "database_id": "dc000002-0000-4000-8000-000000000002",
+        "type": "single_property",
+        "single_property": {}
+      }
+    }
+  },
+  "parent": {
+    "type": "page_id",
+    "page_id": "a0000000-0000-4000-8000-0000000000aa"
+  },
+  "archived": false,
+  "url": "https://www.notion.so/dc000002000040008000000000000002",
+  "created_time": "2026-03-01T09:00:00.000Z",
+  "last_edited_time": "2026-03-02T10:30:00.000Z"
+}

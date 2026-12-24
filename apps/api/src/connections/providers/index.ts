@@ -3,6 +3,7 @@ import { apifyProvider } from './apify';
 import { googleProvider } from './google';
 import { googleCalendarProvider } from './google-calendar';
 import { httpProvider } from './http';
+import { notionProvider } from './notion';
 import { linkedinProvider } from './linkedin';
 import { metaProvider } from './meta';
 import { openaiProvider } from './openai';
@@ -19,6 +20,8 @@ export { availabilityFor } from './availability';
 export type { AvailabilityContext } from './availability';
 export { airtableProvider, AIRTABLE_API_HOST } from './airtable';
 export type { AirtableAuth } from './airtable';
+export { notionProvider, NOTION_API_HOST, NOTION_VERSION } from './notion';
+export type { NotionAuth } from './notion';
 export { apifyProvider } from './apify';
 export type { ApifyAuth } from './apify';
 export { resendProvider } from './resend';
@@ -54,6 +57,7 @@ export const PROVIDER_REGISTRY: ReadonlyMap<string, ProviderDescriptor> = new Ma
   [
     apifyProvider,
     airtableProvider,
+    notionProvider,
     resendProvider,
     googleProvider,
     googleCalendarProvider,

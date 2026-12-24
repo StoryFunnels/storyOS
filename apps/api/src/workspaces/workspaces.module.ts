@@ -54,6 +54,6 @@ import { WorkspacesService } from './workspaces.service';
   ],
   // ActivationService (#980): the ONE definition of "an AI client is connected", read by the checklist, the activation event and
   // the agent-run on-ramp step.
-  exports: [WorkspaceAccessGuard, SpacesService, WorkspacesService, ActivationService],
+  exports: [WorkspaceAccessGuard, SpacesService, WorkspacesService, ActivationService, FoldersService],
 })
 export class WorkspacesModule {}

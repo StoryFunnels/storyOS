@@ -1,0 +1,225 @@
+{
+  "object": "database",
+  "id": "dc000001-0000-4000-8000-000000000001",
+  "title": [
+    {
+      "type": "text",
+      "text": {
+        "content": "Clients",
+        "link": null
+      },
+      "annotations": {
+        "bold": false,
+        "italic": false,
+        "strikethrough": false,
+        "underline": false,
+        "code": false,
+        "color": "default"
+      },
+      "plain_text": "Clients",
+      "href": null
+    }
+  ],
+  "properties": {
+    "Name": {
+      "id": "title",
+      "name": "Name",
+      "type": "title",
+      "title": {}
+    },
+    "Industry": {
+      "id": "p-industry",
+      "name": "Industry",
+      "type": "select",
+      "select": {
+        "options": [
+          {
+            "id": "o-Timber",
+            "name": "Timber",
+            "color": "green"
+          },
+          {
+            "id": "o-Hospitality",
+            "name": "Hospitality",
+            "color": "orange"
+          },
+          {
+            "id": "o-Retail",
+            "name": "Retail",
+            "color": "yellow"
+          }
+        ]
+      }
+    },
+    "Tier": {
+      "id": "p-tier",
+      "name": "Tier",
+      "type": "status",
+      "status": {
+        "options": [
+          {
+            "id": "o-Prospect",
+            "name": "Prospect",
+            "color": "gray"
+          },
+          {
+            "id": "o-Active",
+            "name": "Active",
+            "color": "green"
+          },
+          {
+            "id": "o-Churned",
+            "name": "Churned",
+            "color": "red"
+          }
+        ],
+        "groups": []
+      }
+    },
+    "Tags": {
+      "id": "p-tags",
+      "name": "Tags",
+      "type": "multi_select",
+      "multi_select": {
+        "options": [
+          {
+            "id": "o-Priority",
+            "name": "Priority",
+            "color": "red"
+          },
+          {
+            "id": "o-Local",
+            "name": "Local",
+            "color": "blue"
+          },
+          {
+            "id": "o-Export",
+            "name": "Export",
+            "color": "purple"
+          }
+        ]
+      }
+    },
+    "Website": {
+      "id": "p-web",
+      "name": "Website",
+      "type": "url",
+      "url": {}
+    },
+    "Contact Email": {
+      "id": "p-mail",
+      "name": "Contact Email",
+      "type": "email",
+      "email": {}
+    },
+    "Phone": {
+      "id": "p-phone",
+      "name": "Phone",
+      "type": "phone_number",
+      "phone_number": {}
+    },
+    "Since": {
+      "id": "p-since",
+      "name": "Since",
+      "type": "date",
+      "date": {}
+    },
+    "Active": {
+      "id": "p-active",
+      "name": "Active",
+      "type": "checkbox",
+      "checkbox": {}
+    },
+    "Notes": {
+      "id": "p-notes",
+      "name": "Notes",
+      "type": "rich_text",
+      "rich_text": {}
+    },
+    "Account Owner": {
+      "id": "p-owner",
+      "name": "Account Owner",
+      "type": "people",
+      "people": {}
+    },
+    "Projects": {
+      "id": "p-projects",
+      "name": "Projects",
+      "type": "relation",
+      "relation": {
+        "database_id": "dc000002-0000-4000-8000-000000000002",
+        "type": "dual_property",
+        "dual_property": {
+          "synced_property_name": "Client",
+          "synced_property_id": "p-client"
+        }
+      }
+    },
+    "Logo": {
+      "id": "p-logo",
+      "name": "Logo",
+      "type": "files",
+      "files": {}
+    },
+    "Revenue": {
+      "id": "p-rev",
+      "name": "Revenue",
+      "type": "number",
+      "number": {
+        "format": "dollar"
+      }
+    },
+    "Total Budget": {
+      "id": "p-total",
+      "name": "Total Budget",
+      "type": "rollup",
+      "rollup": {
+        "rollup_property_name": "Budget",
+        "relation_property_name": "Projects",
+        "function": "sum"
+      }
+    },
+    "Label": {
+      "id": "p-label",
+      "name": "Label",
+      "type": "formula",
+      "formula": {
+        "expression": "prop(\"Name\") + \" (\" + prop(\"Industry\") + \")\""
+      }
+    },
+    "Created": {
+      "id": "p-created",
+      "name": "Created",
+      "type": "created_time",
+      "created_time": {}
+    },
+    "Edited": {
+      "id": "p-edited",
+      "name": "Edited",
+      "type": "last_edited_time",
+      "last_edited_time": {}
+    },
+    "Code": {
+      "id": "p-code",
+      "name": "Code",
+      "type": "unique_id",
+      "unique_id": {
+        "prefix": "CL"
+      }
+    },
+    "Created By": {
+      "id": "p-cby",
+      "name": "Created By",
+      "type": "created_by",
+      "created_by": {}
+    }
+  },
+  "parent": {
+    "type": "page_id",
+    "page_id": "a0000000-0000-4000-8000-0000000000aa"
+  },
+  "archived": false,
+  "url": "https://www.notion.so/dc000001000040008000000000000001",
+  "created_time": "2026-03-01T09:00:00.000Z",
+  "last_edited_time": "2026-03-02T10:30:00.000Z"
+}
