@@ -17,7 +17,7 @@ The whole product, on your machine, free to self-host. Five containers start by 
 
 ```bash
 git clone https://github.com/StoryFunnels/storyOS.git storyos && cd storyos
-cp .env.example .env
+cp example.env .env
 # one-time: generate the two secrets the stack requires (keep this file; back it up)
 printf 'BETTER_AUTH_SECRET=%s\nCONNECTIONS_MASTER_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> .env
 docker compose up -d --build
