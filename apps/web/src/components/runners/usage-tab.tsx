@@ -24,7 +24,12 @@ import {
   tokensText,
   tokensTotal,
   totalCostText,
-  verdict,
+  beforePeriodNote,
+  chartWeeks,
+  modelsNullLast,
+  trendVerdict,
+  usedBy,
+  usedByText,
   weekBars,
 } from '@/lib/runners/usage';
 import type { AgentUsage, UsageAgentRow, UsageModelRow, UsagePeriodKey, WeekBar } from '@/lib/runners/usage';
@@ -52,8 +57,9 @@ export function UsageTab({ ws, now = new Date() }: { ws: string; now?: Date }) {
   const [view, setView] = useState<View>('agent');
   const usage = useAgentUsage(ws, period);
 
+  // On a phone the app's round + button floats over the bottom-right corner: the room under the footnote keeps it from covering it (ticket #1523).
   return (
-    <div className="flex flex-col gap-[18px]" data-testid="usage-tab">
+    <div className="flex flex-col gap-[18px] max-[700px]:pb-20" data-testid="usage-tab">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <Segmented label="Period" options={USAGE_PERIOD_OPTIONS} value={period} onChange={setPeriod} />
         <Segmented
@@ -154,19 +160,22 @@ export function OwnAccountBlock() {
 }
 
 function Weekly({ usage, now }: { usage: AgentUsage; now: Date }) {
-  const bars = weekBars(usage.by_week, now);
+  const bars = weekBars(chartWeeks(usage), now);
   if (bars.length === 0) return null;
   const costs = bars.map((b) => b.cost ?? 0);
   const max = Math.max(...costs, 0);
-  const said = verdict(bars);
+  const said = usage.trend_weeks ? trendVerdict(usage.trend_weeks, now) : null;
   const partialCost = usage.totals.runs_without_cost > 0;
+  const reach = beforePeriodNote(usage);
   return (
     <section className="rounded-[var(--radius-card)] border border-border-default bg-card px-4 py-3.5" data-testid="usage-weekly">
       <h2 className="m-0 mb-3 flex flex-wrap items-baseline gap-x-2 text-body font-semibold text-ink">
         Is it going up?
-        <span className="text-label font-normal text-muted">estimated cost per week, all agents{partialCost ? ', runs that reported a cost' : ''}</span>
+        <span className="text-label font-normal text-muted">
+          estimated cost per week, all agents, last {bars.length} weeks{partialCost ? ', runs that reported a cost' : ''}
+        </span>
       </h2>
-      <div className="flex h-[120px] items-end gap-2" role="img" aria-label={`Estimated cost per week: ${bars.map((b) => `${b.label} ${b.cost === null ? 'no cost reported' : costText(b.cost)}`).join(', ')}`}>
+      <div className="flex h-[132px] items-end gap-2" role="img" aria-label={`Estimated cost per week: ${bars.map((b) => `${b.label} ${b.cost === null ? 'no cost' : costText(b.cost)}`).join(', ')}`}>
         {bars.map((b) => (
           <Bar key={b.weekStart} bar={b} max={max} />
         ))}
@@ -175,6 +184,11 @@ function Weekly({ usage, now }: { usage: AgentUsage; now: Date }) {
         <p className="m-0 mt-3 text-body text-ink" data-testid="usage-verdict">
           <b className="font-semibold">{said.sentence.split('.')[0]}.</b>
           {said.sentence.slice(said.sentence.indexOf('.') + 1)}
+        </p>
+      )}
+      {reach && (
+        <p className="m-0 mt-1.5 text-label text-muted" data-testid="usage-reach">
+          {reach}
         </p>
       )}
     </section>
@@ -194,12 +208,17 @@ function Bar({ bar, max }: { bar: WeekBar; max: number }) {
           ...(bar.partial ? { backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 4px, var(--bg-card, #fff) 4px 7px)' } : {}),
         }}
       />
-      <span className="text-label text-muted">{bar.label}</span>
+      {/* One fixed two-line slot, so a week with no cost keeps its label on the same line as the others. */}
+      <span className="flex h-[2.4em] flex-col items-center whitespace-nowrap text-label text-muted">
+        {bar.label}
+        {bar.cost === null && <span>no cost</span>}
+      </span>
     </div>
   );
 }
 
-const TABLE_COLS = 'grid items-start gap-x-2 px-3 min-[701px]:gap-x-3 grid-cols-[minmax(0,1fr)_34px_52px_66px] min-[701px]:grid-cols-[minmax(0,1.5fr)_56px_72px_84px_minmax(0,1.1fr)]';
+/** On a phone a row is the name (with `runs · tokens` and the budget chip under it) and the cost; the columns come back from 701px. */
+const TABLE_COLS = 'grid items-start gap-x-2 px-3 min-[701px]:gap-x-3 grid-cols-[minmax(0,1fr)_72px] min-[701px]:grid-cols-[minmax(0,1.5fr)_56px_72px_84px_minmax(0,1.1fr)]';
 
 function AgentTable({ ws, usage }: { ws: string; usage: AgentUsage }) {
   const { agents } = useAgents(ws);
@@ -209,8 +228,8 @@ function AgentTable({ ws, usage }: { ws: string; usage: AgentUsage }) {
     <section className="overflow-hidden rounded-[var(--radius-card)] border border-border-default bg-card" data-testid="usage-agents">
       <div className={cn(TABLE_COLS, 'py-2.5 text-label font-semibold text-muted')} role="presentation">
         <span>Agent</span>
-        <span className="text-right">Runs</span>
-        <span className="text-right">Tokens</span>
+        <span className="text-right max-[700px]:hidden">Runs</span>
+        <span className="text-right max-[700px]:hidden">Tokens</span>
         <span className="text-right">Est. cost</span>
         <span className="max-[700px]:hidden">Budget this month</span>
       </div>
@@ -219,8 +238,8 @@ function AgentTable({ ws, usage }: { ws: string; usage: AgentUsage }) {
       ))}
       <div className={cn(TABLE_COLS, 'border-t border-border-default bg-hover py-2.5 text-body font-semibold text-ink')}>
         <span>All {usage.by_agent.length} agents</span>
-        <span className="text-right tabular-nums">{countText(usage.totals.runs)}</span>
-        <span className="text-right tabular-nums">{tokensText(tokensTotal(usage.totals))}</span>
+        <span className="text-right tabular-nums max-[700px]:hidden">{countText(usage.totals.runs)}</span>
+        <span className="text-right tabular-nums max-[700px]:hidden">{tokensText(tokensTotal(usage.totals))}</span>
         <span className="text-right tabular-nums">{totalCostText(usage.totals)}</span>
         <span className="max-[700px]:hidden" />
       </div>
@@ -253,17 +272,22 @@ function AgentRow({ ws, row, job, usedTheMost, period }: { ws: string; row: Usag
             <b className="block font-bold">{name}</b>
             {usedTheMost && <span className="mr-1 inline-block whitespace-nowrap rounded-[4px] bg-active px-1.5 text-label font-medium text-ink-secondary">Used the most</span>}
             {job && <small className="text-label text-muted">{job}</small>}
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-label text-muted min-[701px]:hidden" data-testid="usage-phone-line">
+              {countText(row.runs)} {row.runs === 1 ? 'run' : 'runs'}
+              {tokens !== null && ` · ${tokensText(tokens)} tokens`}
+              {id && <BudgetChip ws={ws} agentId={id} />}
+            </span>
           </span>
         </span>
-        <span className="text-right tabular-nums">{countText(row.runs)}</span>
-        <span className="text-right tabular-nums">{tokensText(tokens)}</span>
+        <span className="text-right tabular-nums max-[700px]:hidden">{countText(row.runs)}</span>
+        <span className="text-right tabular-nums max-[700px]:hidden">{tokensText(tokens)}</span>
         <span className="text-right tabular-nums">
           {costText(row.estimated_cost_usd)}
           {sub && <small className="block text-label font-normal text-muted">{sub}</small>}
         </span>
         <span className="min-w-0 max-[700px]:hidden">{id ? <BudgetCell ws={ws} agentId={id} /> : null}</span>
       </button>
-      {open && id && <OpenedAgent ws={ws} agentId={id} name={name} period={period} />}
+      {open && id && <OpenedAgent ws={ws} agentId={id} name={name} period={period} models={row.by_model} />}
     </div>
   );
 }
@@ -287,7 +311,16 @@ export function budgetMetric(b: BudgetDto): { label: 'Runs' | 'Tokens'; view: Me
   return b.limits.runs !== null ? runs : tokens;
 }
 
-export function BudgetCellView({ budget }: { budget: BudgetDto }) {
+/** The state chip alone (phone, closed row): Over 80% or Paused, nothing for a budget in good standing or none. */
+export function BudgetChip({ ws, agentId }: { ws: string; agentId: string }) {
+  const budget = useAgentBudget(ws, agentId);
+  const state = budget.data?.state;
+  if (state === 'warning') return <span className="whitespace-nowrap rounded-[4px] border border-warning px-1.5 font-medium text-warning-text">Over 80%</span>;
+  if (state === 'paused') return <span className="whitespace-nowrap rounded-[4px] border border-border-default px-1.5 font-medium text-muted">Paused</span>;
+  return null;
+}
+
+export function BudgetCellView({ budget, chip = true }: { budget: BudgetDto; chip?: boolean }) {
   const metric = budgetMetric(budget);
   if (!metric) return <span className="text-label text-muted">No budget</span>;
   const { label, view } = metric;
@@ -297,8 +330,8 @@ export function BudgetCellView({ budget }: { budget: BudgetDto }) {
       <span className={cn(view.state === 'warning' ? 'text-warning-text' : 'text-muted')}>
         {paused ? `Paused: used its ${label === 'Runs' ? `${countText(budget.limits.runs ?? 0)} runs` : 'tokens'}` : `${label} ${view.text}`}
       </span>
-      {budget.state === 'warning' && <span className="ml-1.5 rounded-[4px] border border-warning px-1.5 font-medium text-warning-text">Over 80%</span>}
-      {paused && <span className="ml-1.5 rounded-[4px] border border-border-default px-1.5 font-medium text-muted">Paused</span>}
+      {chip && budget.state === 'warning' && <span className="ml-1.5 whitespace-nowrap rounded-[4px] border border-warning px-1.5 font-medium text-warning-text">Over 80%</span>}
+      {chip && paused && <span className="ml-1.5 whitespace-nowrap rounded-[4px] border border-border-default px-1.5 font-medium text-muted">Paused</span>}
       {view.barPercent !== null && (
         <span aria-hidden className="mt-1 block h-1.5 overflow-hidden rounded-full bg-hover">
           <span className={cn('block h-full rounded-full', view.state === 'warning' ? 'bg-warning' : view.state === 'paused' ? 'bg-muted' : 'bg-primary')} style={{ width: `${view.barPercent}%` }} />
@@ -308,30 +341,47 @@ export function BudgetCellView({ budget }: { budget: BudgetDto }) {
   );
 }
 
-/** An opened agent: its runs split by model, and the way to its own page, where its budget is set. */
-function OpenedAgent({ ws, agentId, name, period }: { ws: string; agentId: string; name: string; period: UsagePeriodKey }) {
-  const usage = useAgentUsage(ws, period, agentId);
+/**
+ * An opened agent: its runs split by model (from the row's own `by_model`; "Model not reported" last), on a phone its budget with the
+ * same text and bar as the desktop column (no chip again: the closed row has it), and the way to its own page, where its budget is set.
+ */
+function OpenedAgent({ ws, agentId, name, period, models }: { ws: string; agentId: string; name: string; period: UsagePeriodKey; models: UsageModelRow[] | undefined }) {
+  // An API that predates ticket #1522 sends no per-agent models: then they are read for this agent alone, as before.
+  const usage = useAgentUsage(ws, period, agentId, models === undefined);
   const budget = useAgentBudget(ws, agentId);
+  const list = models ?? usage.data?.by_model;
   return (
     <div className="border-t border-border-default bg-hover" data-testid="usage-agent-open">
-      {usage.isPending ? (
+      {list === undefined && usage.isPending ? (
         <p role="status" className="m-0 px-3 py-2.5 text-label text-muted">
           Loading…
         </p>
-      ) : usage.isError || !usage.data ? (
+      ) : list === undefined ? (
         <p role="alert" className="m-0 px-3 py-2.5 text-label text-error">
           Could not load {name}’s models.
         </p>
       ) : (
-        usage.data.by_model.map((m) => (
+        modelsNullLast(list).map((m) => (
           <div key={m.model ?? 'unreported'} className={cn(TABLE_COLS, 'py-2.5 text-body text-ink')} data-testid="usage-model-row">
-            <span className="pl-[22px] min-[701px]:pl-[52px]">{modelName(m.model)}</span>
-            <span className="text-right tabular-nums">{countText(m.runs)}</span>
-            <span className="text-right tabular-nums">{tokensText(tokensTotal(m))}</span>
+            <span className="pl-[22px] min-[701px]:pl-[52px]">
+              {modelName(m.model)}
+              <span className="ml-2 text-label text-muted min-[701px]:hidden">
+                {countText(m.runs)} {m.runs === 1 ? 'run' : 'runs'}
+                {tokensTotal(m) !== null && ` · ${tokensText(tokensTotal(m))}`}
+              </span>
+            </span>
+            <span className="text-right tabular-nums max-[700px]:hidden">{countText(m.runs)}</span>
+            <span className="text-right tabular-nums max-[700px]:hidden">{tokensText(tokensTotal(m))}</span>
             <span className="text-right tabular-nums">{costText(m.estimated_cost_usd)}</span>
             <span className="max-[700px]:hidden" />
           </div>
         ))
+      )}
+      {budget.data && budget.data.state !== 'none' && (
+        <div className="border-t border-border-default px-3 py-2.5 pl-[22px] min-[701px]:hidden" data-testid="usage-phone-budget">
+          <div className="mb-1 text-label font-semibold text-ink">Budget this month</div>
+          <BudgetCellView budget={budget.data} chip={false} />
+        </div>
       )}
       <p className="m-0 border-t border-border-default px-3 py-2.5 pl-[22px] text-label text-ink-secondary min-[701px]:pl-[52px]">
         {budget.data?.state === 'paused' ? `It is paused until ${shortDate(budget.data.resumes_at ?? '', { timeZone: 'UTC' })}. ` : ''}
@@ -345,7 +395,6 @@ function OpenedAgent({ ws, agentId, name, period }: { ws: string; agentId: strin
 }
 
 function ModelTable({ usage }: { usage: AgentUsage }) {
-  // The design's "Used by" column needs models split by agent, which the one read does not send: it is left out, not guessed.
   const top = usage.by_model.find((m) => m.estimated_cost_usd !== null);
   const share = top ? costShare(top, usage.totals) : null;
   return (
@@ -355,15 +404,17 @@ function ModelTable({ usage }: { usage: AgentUsage }) {
         <span className="text-right">Runs</span>
         <span className="text-right">Tokens</span>
         <span className="text-right">Est. cost</span>
+        <span className="max-[700px]:hidden">Used by</span>
       </div>
-      {usage.by_model.map((m) => (
-        <ModelRow key={m.model ?? 'unreported'} row={m} />
+      {modelsNullLast(usage.by_model).map((m) => (
+        <ModelRow key={m.model ?? 'unreported'} row={m} usedBy={usedByText(usedBy(usage, m.model))} />
       ))}
       <div className={cn(MODEL_COLS, 'border-t border-border-default bg-hover py-2.5 text-body font-semibold text-ink')}>
         <span>All models</span>
         <span className="text-right tabular-nums">{countText(usage.totals.runs)}</span>
         <span className="text-right tabular-nums">{tokensText(tokensTotal(usage.totals))}</span>
         <span className="text-right tabular-nums">{totalCostText(usage.totals)}</span>
+        <span className="max-[700px]:hidden" />
       </div>
       <p className="m-0 border-t border-border-default px-3 py-2.5 text-label text-muted">
         {top && share !== null && usage.by_model.length > 1 ? `${modelName(top.model)} has the largest share of the estimate: ${share}% of it. ` : ''}
@@ -373,9 +424,9 @@ function ModelTable({ usage }: { usage: AgentUsage }) {
   );
 }
 
-const MODEL_COLS = 'grid items-start gap-x-3 px-3 grid-cols-[minmax(0,1fr)_56px_72px_84px]';
+const MODEL_COLS = 'grid items-start gap-x-3 px-3 grid-cols-[minmax(0,1fr)_56px_72px_84px] min-[701px]:grid-cols-[minmax(0,1.3fr)_56px_72px_84px_minmax(0,1.4fr)]';
 
-function ModelRow({ row }: { row: UsageModelRow }) {
+function ModelRow({ row, usedBy }: { row: UsageModelRow; usedBy: string }) {
   const name = modelName(row.model);
   const sub = rowCostSub(row);
   return (
@@ -388,6 +439,9 @@ function ModelRow({ row }: { row: UsageModelRow }) {
       <span className="text-right tabular-nums">
         {costText(row.estimated_cost_usd)}
         {sub && <small className="block text-label font-normal text-muted">{sub}</small>}
+      </span>
+      <span className="min-w-0 text-label text-ink-secondary max-[700px]:hidden" data-testid="usage-used-by">
+        {usedBy}
       </span>
     </div>
   );

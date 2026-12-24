@@ -10,10 +10,16 @@ import {
   tokensText,
   tokensTotal,
   totalCostText,
-  verdict,
+  beforePeriodNote,
+  modelsNullLast,
+  timesWords,
+  trendVerdict,
+  usedBy,
+  usedByText,
   weekBars,
+  weekRange,
 } from './usage';
-import type { AgentUsage, UsageBucket, UsageWeekRow } from './usage';
+import type { AgentUsage, UsageAgentRow, UsageBucket, UsageTrendWeek, UsageWeekRow } from './usage';
 
 const b = (o: Partial<UsageBucket> = {}): UsageBucket => ({ runs: 10, tokens_in: 100, tokens_out: 50, estimated_cost_usd: 5, runs_without_cost: 0, runs_without_tokens: 0, runs_unfinished: 0, ...o });
 const week = (week_start: string, cost: number | null): UsageWeekRow => ({ ...b({ estimated_cost_usd: cost }), week_start });
@@ -88,29 +94,75 @@ describe('period words', () => {
   });
 });
 
-describe('"Is it going up?" is worked out from the weeks drawn, and only when it can be', () => {
-  // Weeks start on Monday: 15 Dec is complete on Tuesday 22 Dec, the week of 21 Dec is the part-week.
-  const weeks = [week('2026-11-16', 10), week('2026-11-23', 10), week('2026-11-30', 10), week('2026-12-07', 10), week('2026-12-14', 30), week('2026-12-21', 7)];
-  it('marks the week still going as partial and never compares it', () => {
+const ag = (id: string, name: string, cost: number | null): UsageAgentRow => ({ ...b({ estimated_cost_usd: cost }), agent: { id, name, deleted: false } });
+const tw = (week_start: string, cost: number | null, by: UsageAgentRow[] = []): UsageTrendWeek => ({ ...week(week_start, cost), by_agent: by });
+
+describe('"Is it going up?" (ticket #1523): the last whole week against the four before it, naming the agent that rose', () => {
+  // Weeks start on Monday: 14 Dec is whole on Tuesday 22 Dec; the week of 21 Dec is the part-week.
+  const quiet = (d: string) => tw(d, 10, [ag('a', 'LinkedIn drafter', 4), ag('b', 'Triage agent', 6)]);
+  const weeks = [quiet('2026-11-16'), quiet('2026-11-23'), quiet('2026-11-30'), quiet('2026-12-07'), tw('2026-12-14', 25, [ag('a', 'LinkedIn drafter', 19), ag('b', 'Triage agent', 6)]), tw('2026-12-21', 3)];
+  it('Yes, in words, naming the agent whose cost rose the most, and never comparing the week still going', () => {
+    const v = trendVerdict(weeks, NOW);
+    expect(v?.kind).toBe('yes');
+    expect(v?.sentence).toBe('Yes. Last week (14–20 Dec) cost about two and a half times the average of the four weeks before it, and most of the rise was LinkedIn drafter. This week has only had 2 days so far (striped).');
+  });
+  it('says "the biggest rise" when no one agent is most of it', () => {
+    const spread = [quiet('2026-11-16'), quiet('2026-11-23'), quiet('2026-11-30'), quiet('2026-12-07'), tw('2026-12-14', 18, [ag('a', 'LinkedIn drafter', 7), ag('b', 'Triage agent', 8), ag('c', 'Reddit scout', 3)])];
+    expect(trendVerdict(spread, NOW)?.sentence).toContain('the biggest rise was LinkedIn drafter');
+  });
+  it('never names an agent whose cost that week is null', () => {
+    const nulls = [quiet('2026-11-16'), quiet('2026-11-23'), quiet('2026-11-30'), quiet('2026-12-07'), tw('2026-12-14', 25, [ag('a', 'LinkedIn drafter', null), ag('b', 'Triage agent', 6)])];
+    expect(trendVerdict(nulls, NOW)?.sentence).not.toContain('LinkedIn drafter');
+  });
+  it('says nothing for a last week with no cost, and nothing when there is nothing to compare', () => {
+    expect(trendVerdict([quiet('2026-12-07'), tw('2026-12-14', null)], NOW)).toBeNull();
+    expect(trendVerdict([tw('2026-12-14', 30)], NOW)).toBeNull();
+    expect(trendVerdict([tw('2026-12-07', 0), tw('2026-12-14', 5)], NOW)).toBeNull();
+  });
+  it('No when nothing rose, in the design\'s words, and a fall says how much', () => {
+    const flat = [quiet('2026-11-16'), quiet('2026-11-23'), quiet('2026-11-30'), quiet('2026-12-07'), tw('2026-12-14', 11)];
+    expect(trendVerdict(flat, NOW)?.sentence).toBe('No. Last week was about the same as the four weeks before it.');
+    const fell = [quiet('2026-11-16'), quiet('2026-11-23'), quiet('2026-11-30'), quiet('2026-12-07'), tw('2026-12-14', 5)];
+    expect(trendVerdict(fell, NOW)?.sentence).toBe('No. Last week (14–20 Dec) cost about 50% of the average of the four weeks before it.');
+  });
+  it('marks the week still going as partial', () => {
     const bars = weekBars(weeks, NOW);
     expect(bars.at(-1)?.partial).toBe(true);
     expect(bars.at(-2)?.partial).toBe(false);
-    expect(bars.at(-1)?.daysSoFar).toBe(2);
-    const v = verdict(bars);
-    expect(v?.kind).toBe('yes');
-    expect(v?.sentence).toContain('about 3 times the average of the 4 weeks before it');
-    expect(v?.sentence).toContain('This week has only had 2 days so far (striped).');
   });
-  it('says no when the last full week fell, and "about the same" when it did not move', () => {
-    const down = verdict(weekBars([week('2026-11-23', 20), week('2026-11-30', 20), week('2026-12-07', 20), week('2026-12-14', 5)], NOW));
-    expect(down?.kind).toBe('no');
-    const flat = verdict(weekBars([week('2026-11-30', 10), week('2026-12-07', 10), week('2026-12-14', 11)], NOW));
-    expect(flat?.kind).toBe('same');
+  it('words the ratio to the nearest half, and the week across a month', () => {
+    expect(timesWords(2.5)).toBe('two and a half times');
+    expect(timesWords(2)).toBe('twice');
+    expect(timesWords(1.5)).toBe('one and a half times');
+    expect(weekRange('2026-12-28')).toBe('28 Dec – 3 Jan');
   });
-  it('says nothing when there is nothing honest to compare', () => {
-    expect(verdict(weekBars([week('2026-12-14', 30)], NOW))).toBeNull();
-    expect(verdict(weekBars([week('2026-12-07', 10), week('2026-12-14', null)], NOW))).toBeNull();
-    expect(verdict(weekBars([week('2026-12-07', 0), week('2026-12-14', 5)], NOW))).toBeNull();
+});
+
+describe('the chart reaches back, and says the totals do not (ticket #1523)', () => {
+  const base = { totals: b(), by_agent: [], by_model: [], by_week: [] };
+  const mk = (key: AgentUsage['period']['key'], from: string, trend: UsageTrendWeek[] | undefined): AgentUsage => ({ ...base, period: { key, from, to: '2027-01-01T00:00:00Z', timezone: 'UTC', week_starts_on: 'monday' }, trend_weeks: trend });
+  it('this month: the bars go back into November, the totals are December only', () => {
+    expect(beforePeriodNote(mk('this_month', '2026-12-01T00:00:00Z', [tw('2026-11-02', 1)]))).toBe('The bars go back into November; the totals above are December only.');
+  });
+  it('says nothing when the first bar is inside the period, or the API sends no trend', () => {
+    expect(beforePeriodNote(mk('this_month', '2026-12-01T00:00:00Z', [tw('2026-12-01', 1)]))).toBeNull();
+    expect(beforePeriodNote(mk('this_month', '2026-12-01T00:00:00Z', undefined))).toBeNull();
+  });
+});
+
+describe('models per agent and "Used by" (ticket #1523)', () => {
+  const m = (model: string | null) => ({ ...b(), model });
+  const usage = { by_agent: [{ ...ag('a', 'LinkedIn drafter', 9), by_model: [m('s'), m(null)] }, { ...ag('b', 'Triage agent', 5), by_model: [m('h')] }, { ...ag('c', 'Lead researcher', 3), by_model: [m('s')] }] };
+  it('lists the agents that used a model, in the agent table order', () => {
+    expect(usedBy(usage, 's')).toEqual(['LinkedIn drafter', 'Lead researcher']);
+    expect(usedBy(usage, null)).toEqual(['LinkedIn drafter']);
+  });
+  it('shows four names and counts the rest', () => {
+    expect(usedByText(['A', 'B', 'C', 'D', 'E', 'F'])).toBe('A, B, C, D and 2 more');
+    expect(usedByText(['A', 'B'])).toBe('A, B');
+  });
+  it('puts "Model not reported" last and never drops it', () => {
+    expect(modelsNullLast([m(null), m('s'), m('h')]).map((x) => x.model)).toEqual(['s', 'h', null]);
   });
 });
 
