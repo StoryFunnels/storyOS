@@ -12,6 +12,8 @@ export interface DueItem {
   due: { value: string; day: string; has_time: boolean };
   database: { id: string; name: string; icon: string | null; color: string | null };
   space: { id: string; name: string };
+  /** `finished: null` means the database has no finished state, so there is nothing a tick could set. */
+  state: { current: { id: string; label: string; category: string } | null; finished: { id: string; label: string } | null } | null;
   can_tick: boolean;
   tick: { values: Record<string, string | null> } | null;
   undo: { values: Record<string, string | null> } | null;
@@ -55,6 +57,11 @@ export function dueRows(data: HomeDue, ticked: ReadonlySet<string>, shown = DUE_
   const rows = now.slice(0, shown);
   const dueNow = data.counts.overdue + data.counts.today - [...ticked].filter((id) => data.items.some((i) => i.id === id && i.bucket !== 'this_week')).length;
   return { rows, more: Math.max(0, dueNow - rows.length), later: data.counts.this_week, dueNow: Math.max(0, dueNow) };
+}
+
+/** A circle is drawn only where a tick has somewhere to go. A row the person cannot edit still has one (disabled, with the reason). */
+export function hasTickTarget(i: Pick<DueItem, 'state'>): boolean {
+  return Boolean(i.state?.finished);
 }
 
 /** "3 days overdue", "Today", "Due 1 Jan" is drawn by the caller; this is the overdue wording only. */

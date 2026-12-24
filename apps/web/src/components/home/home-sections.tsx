@@ -18,7 +18,7 @@ import { actionKindLabel } from '@/lib/run-labels';
 import type { DatabaseSummary, Space } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/empty-state';
-import { ambiguousNames, dueRows, overdueWords, recentHref, RECENT_SHOWN, type HomeDue, type RecentOpened } from '@/lib/home-due';
+import { ambiguousNames, dueRows, hasTickTarget, overdueWords, recentHref, RECENT_SHOWN, type HomeDue, type RecentOpened } from '@/lib/home-due';
 import { recordHref, recordSegment } from '@/lib/records';
 import { browserTimeZone } from '@/lib/my-work-email';
 
@@ -318,6 +318,7 @@ export function DueToday({ ws }: { ws: string }) {
         <div className="divide-y divide-border-default">
           {rows.map((i) => (
             <div key={i.id} className="flex items-center gap-2 py-1.5">
+              {hasTickTarget(i) ? (
               <button
                 type="button"
                 aria-label={`Mark ${i.title || 'Untitled'} done`}
@@ -328,6 +329,9 @@ export function DueToday({ ws }: { ws: string }) {
               >
                 <Check className="h-3.5 w-3.5" aria-hidden />
               </button>
+              ) : (
+                <span className="h-5 w-5 shrink-0" aria-hidden />
+              )}
               <Link href={recordHref(ws, i.database.id, i)} className="min-w-0 flex-1">
                 <span className="block truncate text-body text-ink">{i.title || 'Untitled'}</span>
                 <span className="block truncate text-label text-muted">
