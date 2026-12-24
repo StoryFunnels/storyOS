@@ -72,3 +72,18 @@ export function isShowingToday(
   if (mode === 'week') return week.some((d) => sameDay(d, today));
   return sameDay(anchor, today);
 }
+
+/** Ticket #1553: on a phone the week shows three days at once, starting with the anchor (today at first); a swipe moves it on. */
+export const PHONE_WEEK_DAYS = 3;
+export function phoneWeekDays(anchor: Date): Date[] {
+  return Array.from({ length: PHONE_WEEK_DAYS }, (_, i) => new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + i));
+}
+
+/** One short line for the range: "Dec 24 – 26", or "Dec 30 – Jan 1" across a month. `label` is the page's own short day label. */
+export function phoneRangeLabel(days: Date[], label: (d: Date) => string): string {
+  const first = days[0]!;
+  const last = days[days.length - 1]!;
+  if (days.length === 1) return label(first);
+  const sameMonth = first.getFullYear() === last.getFullYear() && first.getMonth() === last.getMonth();
+  return `${label(first)} – ${sameMonth ? String(last.getDate()) : label(last)}`;
+}
