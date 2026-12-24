@@ -18,7 +18,7 @@ import { actionKindLabel } from '@/lib/run-labels';
 import type { DatabaseSummary, Space } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/empty-state';
-import { ambiguousNames, dueRows, hasTickTarget, overdueWords, recentHref, RECENT_SHOWN, type HomeDue, type RecentOpened } from '@/lib/home-due';
+import { dueSections, DUE_FETCH, hasTickTarget, overdueWords, recentHref, recentMeta, RECENT_SHOWN, type DueItem, type HomeDue, type RecentOpened } from '@/lib/home-due';
 import { recordHref, recordSegment } from '@/lib/records';
 import { browserTimeZone } from '@/lib/my-work-email';
 
@@ -232,6 +232,34 @@ export function WhoIsOut({ ws }: { ws: string }) {
   );
 }
 
+function DueRow({ item: i, ws, fmt, pending, onTick }: { item: DueItem; ws: string; fmt: ReturnType<typeof useDateFormat>; pending: boolean; onTick: () => void }) {
+  return (
+    <div className="flex items-center gap-2 py-1.5">
+      {hasTickTarget(i) ? (
+        <button
+          type="button"
+          aria-label={`Mark ${i.title || 'Untitled'} done`}
+          title={i.can_tick ? 'Mark done' : 'Cannot be marked done from here: open it to change its state'}
+          disabled={!i.can_tick || !i.tick || pending}
+          onClick={onTick}
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border-strong text-transparent hover:text-muted disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Check className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      ) : (
+        <span className="h-5 w-5 shrink-0" aria-hidden />
+      )}
+      <Link href={recordHref(ws, i.database.id, i)} className="min-w-0 flex-1">
+        <span className="block truncate text-body text-ink">{i.title || 'Untitled'}</span>
+        <span className="block truncate text-label text-muted">
+          {i.database.name}
+          {i.bucket === 'overdue' ? ` · ${overdueWords(i.days_from_today)} · ${fmt.date(i.due.day)}` : ''}
+        </span>
+      </Link>
+    </div>
+  );
+}
+
 /**
  * "Due": my open assigned records that are overdue or due today, across every database (ticket #1550's `my-work/home`). Counts are the
  * server's exact ones. A tick PATCHes the exact body the API handed out and offers Undo with the other one; the server keeps no undo
@@ -247,7 +275,7 @@ export function DueToday({ ws }: { ws: string }) {
     queryKey: ['home-due', ws, tz],
     queryFn: async () => {
       const { data, error } = await api.GET('/api/v1/workspaces/{ws}/my-work/home' as never, {
-        params: { path: { ws }, query: { tz, limit: 20 } },
+        params: { path: { ws }, query: { tz, limit: DUE_FETCH } },
       } as never);
       if (error) throw error;
       return data as unknown as HomeDue;
@@ -264,7 +292,7 @@ export function DueToday({ ws }: { ws: string }) {
     },
   });
   if (!due.data) return null;
-  const { rows, more, later, dueNow } = dueRows(due.data, ticked);
+  const { overdue, today, later, dueNow } = dueSections(due.data, ticked);
   const flag = (id: string, on: boolean) =>
     setTicked((prev) => {
       const next = new Set(prev);
@@ -272,7 +300,7 @@ export function DueToday({ ws }: { ws: string }) {
       else next.delete(id);
       return next;
     });
-  const tick = (item: (typeof rows)[number]) => {
+  const tick = (item: DueItem) => {
     if (!item.tick || !item.undo) return;
     flag(item.id, true);
     patch.mutate(
@@ -312,44 +340,32 @@ export function DueToday({ ws }: { ws: string }) {
           My work
         </Link>
       </div>
-      {rows.length === 0 ? (
+      {dueNow === 0 ? (
         <EmptyState variant="list" title={`All clear for today.${later > 0 ? ` ${later} due later this week.` : ''}`} />
       ) : (
-        <div className="divide-y divide-border-default">
-          {rows.map((i) => (
-            <div key={i.id} className="flex items-center gap-2 py-1.5">
-              {hasTickTarget(i) ? (
-              <button
-                type="button"
-                aria-label={`Mark ${i.title || 'Untitled'} done`}
-                title={i.can_tick ? 'Mark done' : 'Cannot be marked done from here: open it to change its state'}
-                disabled={!i.can_tick || !i.tick || patch.isPending}
-                onClick={() => tick(i)}
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border-strong text-transparent hover:text-muted disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Check className="h-3.5 w-3.5" aria-hidden />
-              </button>
-              ) : (
-                <span className="h-5 w-5 shrink-0" aria-hidden />
-              )}
-              <Link href={recordHref(ws, i.database.id, i)} className="min-w-0 flex-1">
-                <span className="block truncate text-body text-ink">{i.title || 'Untitled'}</span>
-                <span className="block truncate text-label text-muted">
-                  {i.database.name} · {i.bucket === 'overdue' ? overdueWords(i.days_from_today) : 'due today'}
-                  {i.bucket === 'overdue' ? ` · ${fmt.date(i.due.day)}` : ''}
-                </span>
-              </Link>
-            </div>
-          ))}
+        <div className="flex flex-col gap-2">
+          {[overdue, today].map((sec) =>
+            sec.count === 0 ? null : (
+              <div key={sec.bucket} data-testid={`home-due-${sec.bucket}`}>
+                <h3 className="m-0 mb-0.5 text-label font-semibold text-muted">
+                  {sec.bucket === 'overdue' ? 'Overdue' : 'Today'} · {sec.count}
+                </h3>
+                <div className="divide-y divide-border-default">
+                  {sec.rows.map((i) => (
+                    <DueRow key={i.id} item={i} ws={ws} fmt={fmt} pending={patch.isPending} onTick={() => tick(i)} />
+                  ))}
+                </div>
+                {sec.more > 0 && (
+                  <p className="m-0 mt-0.5 text-label text-muted">
+                    {sec.rows.length === 0 ? `${sec.more} ${sec.bucket === 'overdue' ? 'overdue' : 'due today'}: open My work to see them` : `${sec.more} more`}
+                  </p>
+                )}
+              </div>
+            ),
+          )}
         </div>
       )}
-      {(more > 0 || (rows.length > 0 && later > 0)) && (
-        <p className="m-0 mt-1 text-label text-muted">
-          {more > 0 ? `${more} more overdue or due today` : ''}
-          {more > 0 && later > 0 ? ' · ' : ''}
-          {later > 0 ? `${later} due later this week` : ''}
-        </p>
-      )}
+      {dueNow > 0 && later > 0 && <p className="m-0 mt-2 text-label text-muted">{later} due later this week</p>}
     </section>
   );
 }
@@ -373,13 +389,11 @@ export function RecentlyUsed({ ws }: { ws: string }) {
   });
   const items = (recent.data ?? []).slice(0, RECENT_SHOWN);
   if (items.length === 0) return null;
-  const dup = ambiguousNames(items);
   return (
     <section className={BLOCK_CARD} data-testid="home-recent">
       <h2 className={cn(BLOCK_TITLE, 'mb-1')}>Recently used</h2>
       <div className="divide-y divide-border-default">
         {items.map((r) => {
-          const where = [r.database && r.kind !== 'database' ? r.database.name : null, r.space?.name].filter(Boolean).join(' · ');
           return (
             <Link
               key={`${r.kind}:${r.id}`}
@@ -395,9 +409,7 @@ export function RecentlyUsed({ ws }: { ws: string }) {
               )}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-body text-ink">{r.name || 'Untitled'}</span>
-                {(dup.has(r.name) || r.kind === 'record' || r.kind === 'view') && where && (
-                  <span className="block truncate text-label text-muted">{where}</span>
-                )}
+                <span className="block truncate text-label text-muted">{recentMeta(r)}</span>
               </span>
             </Link>
           );
