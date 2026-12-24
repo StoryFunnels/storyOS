@@ -6,6 +6,7 @@ import { googleCalendarProvider } from './google-calendar';
 import { httpProvider } from './http';
 import { linkedinProvider } from './linkedin';
 import { metaProvider } from './meta';
+import { mondayProvider } from './monday';
 import { openaiProvider } from './openai';
 import { resendProvider } from './resend';
 import { shopifyProvider } from './shopify';
@@ -22,6 +23,8 @@ export { airtableProvider, AIRTABLE_API_HOST } from './airtable';
 export type { AirtableAuth } from './airtable';
 export { clickupProvider, CLICKUP_API_HOST } from './clickup';
 export type { ClickUpAuth } from './clickup';
+export { mondayProvider, MONDAY_API_HOST, MONDAY_API_VERSION } from './monday';
+export type { MondayAuth } from './monday';
 export { apifyProvider } from './apify';
 export type { ApifyAuth } from './apify';
 export { resendProvider } from './resend';
@@ -58,6 +61,7 @@ export const PROVIDER_REGISTRY: ReadonlyMap<string, ProviderDescriptor> = new Ma
     apifyProvider,
     airtableProvider,
     clickupProvider,
+    mondayProvider,
     resendProvider,
     googleProvider,
     googleCalendarProvider,

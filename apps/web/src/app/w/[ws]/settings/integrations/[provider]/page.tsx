@@ -12,6 +12,7 @@ const AFTER_CONNECT: Record<string, string> = {
   email: 'Choose this connection in a Send email button or automation action.',
   'custom-api': 'Choose this connection in an HTTP request button or automation action.',
   apify: 'Open the destination database, choose Sources, then add an Apify source.',
+  monday: 'Open Import from another tool, choose monday.com, then pick the workspaces or boards to bring across. Preview first: nothing is written until you start the import.',
   openai: 'Tyron uses this key for its answers once it is connected.',
 };
 

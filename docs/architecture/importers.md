@@ -13,10 +13,10 @@ What exists, so a new source builds on it rather than around it:
 | Shell | `imports/` | `ImportSource`: the contract that makes an importer drivable from a person's AI: is it connected, what can be imported, a preview, a start, progress, a report. Plus the routes and the rules below. |
 | Linear | `integrations/linear-import-source.ts` | The first `ImportSource`, a thin wrapper over `LinearService` (`dryRun`, `startSync`, `getConfig`): admin only, imports the teams its settings choose (`selection: 'all_configured'`). |
 
-Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below) and **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below).
+Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below), **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below) and **monday.com** (ticket #1506, `monday-import/`, designed in the Monday.com section below).
 
 Not yet on the shell (follow-ups): **CSV** (it is a file upload, which an AI cannot attach; it keeps its own route), **Trello** (ticket #1490),
-Notion, Asana, monday.com.
+Notion, Asana.
 
 ### The interface
 
@@ -285,24 +285,63 @@ The fixtures README says how to record real answers once, read-only, with the to
 
 ## Monday.com
 
-- **API:** **GraphQL only** (`api.monday.com/v2`); token or OAuth. **Rate limiting is
-  a complexity-point budget**, not req/s — read `complexity` in responses and back
-  off. Query `boards → groups, columns, items_page(limit:500, cursor)` (cursor
-  pagination; legacy `items(page:)` deprecated). Column schema from
-  `columns{id title type settings_str}`; values from `column_values` (typed
-  fragments e.g. `... on StatusValue`).
-- **Map:** Monday workspace → space; board → database; **groups** have no equivalent →
-  materialize as a select/workflow "Group" field. text/long_text→text, numbers→number,
-  status→**workflow-state**, dropdown/tags→multi-select, date/timeline→date (timeline
-  is a range → two dates, lossy), people→user, checkbox, link/email/phone/location→text,
-  connect_boards→relation, mirror→lookup/rollup. Subitems = a hidden sub-board →
-  import as a separate database + relation.
-- **Relations:** `connect_boards` + its separate reverse column → one paired relation
-  (`settings_str` names the target board); `dependency` → relation.
-- **Gotchas:** **formula column values are historically NOT returned by the API ⚠** —
-  import the definition or recompute; **mirror values also unreliable via API ⚠**;
-  assets `public_url` → download+rehost. Stable numeric item/board ids + string
-  column ids.
+**On the shell since ticket #1506** (`apps/api/src/monday-import/`; provider `monday`, tier `api_key`). What follows was checked
+against monday.com's developer documentation on 2026-12-24, and says where it could not be. **It was NOT run against a real
+monday.com account: the importer is tested against a fake generated from the public documentation
+(`apps/api/test/helpers/monday-fake.ts`), so every shape marked "unverified" below is a documented-but-unproven assumption.**
+`apps/api/test/fixtures/monday/README.md` lists the answers most likely to differ, and the exact fields the importer reads.
+
+### The API (verified against the docs)
+
+- **GraphQL only**, `POST https://api.monday.com/v2`. The personal API token goes bare in the `Authorization` header (no `Bearer`).
+  The **`API-Version` header is required**; the importer pins `2026-10` (current at the time; `2026-07` is in maintenance, `2027-01` a
+  release candidate). The token is sent to `api.monday.com` and nowhere else.
+- **Errors come as HTTP 200 with an `errors` array**, not as an HTTP status. The importer reads both.
+- **Limits.** Complexity: **5,000,000 points for one query**, and **10,000,000 points a minute per personal token** (1,000,000 on free,
+  trial and non-profit accounts), a sliding window that resets 60 seconds after its first call. Daily calls by plan: **Free 200,
+  Standard/Basic 1,000, Pro/Trial 10,000, Enterprise 25,000**, resetting at midnight UTC. A query can ask what it costs
+  (`complexity { query before after }`), which is how the importer paces itself and how the preview estimates.
+- **Error codes the importer acts on:** `COMPLEXITY_BUDGET_EXHAUSTED` (also HTTP 429) and the concurrency and per-minute messages
+  (wait, then ask again), `REQUEST_MAX_COMPLEXITY_EXCEEDED` (called `maxComplexityExceeded` up to API version 2025-07: a smaller page),
+  `DAILY_LIMIT_EXCEEDED` (stop, say when it resets), `IP_RATE_LIMIT_EXCEEDED` (wait), `UserUnauthorizedException`,
+  `ResourceNotFoundException`. **Unverified:** where the retry delay (`retry_in_seconds`) sits in the answer. The client looks in the
+  error's `extensions`, on the error and at the body's top level, honours a `Retry-After` header, and otherwise waits 60 seconds.
+- **Paging.** Items: `items_page(limit, cursor)` under `boards`, then `next_items_page(cursor, limit)`. Updates are page-numbered
+  (`limit` up to 100, `page` from 1) with `replies` nested. Subitems are nested under their item. **Unverified:** how long a cursor
+  lives (the importer restarts a board from its first page when monday.com says a cursor is no longer good, twice at most; writes are
+  idempotent, so nothing is written twice), and whether a board's item count (`items_count`) is reliable: it is checked, and a
+  difference is reported, never hidden.
+- **Files.** An asset's `public_url` is **valid for one hour**. The importer fetches each file in the same run it reads the address,
+  never stores an address, and asks monday.com for a fresh one once when a file's address was refused. The file host never receives
+  the token. **Unverified:** the file host names; the importer allows only `https` on port 443 to a short list of monday.com and
+  its storage hosts, and reports any other address as not copied rather than requesting it.
+
+### The mapping (what the importer does)
+
+- workspace → **space** (the main workspace, which monday.com lists as no workspace, becomes "Main workspace"); board → **database**;
+  a hidden unique **"monday ID"** field on every database makes a second run update, never duplicate.
+- **Groups** have no equivalent: a **select "Group"** field carries each item's group (collapsed state and order are reported as not carried).
+- Columns: text, long text, numbers, checkbox, link, email, phone, rating → their own field types. The **first status column becomes the
+  workflow field** (a label with monday.com's "done" colour is finished, every other label in progress); other status columns become
+  selects. Dropdown and tags → multi-select (one-choice dropdown → select). Date → date (a time of day is cut and counted). Timeline →
+  **two date fields** (start, end). People → user, **by email, to an existing member; nobody is invited**. Formula and mirror →
+  plain text copied once from `display_value`, flagged in the report as not recalculating. Files → attachments, **copied, not linked**.
+- **Subitems** → a second database per board ("<board> subitems") linked by a one-to-many relation. **Connect-boards** columns →
+  relations (two columns that point at each other become ONE paired relation; a column into a board that is not part of the import is
+  reported and left out). **Dependency** → a relation to the same board.
+- **Updates** → comments with author and date; a reply is its own comment; files on an update go in a "Files from updates" field.
+- **No description is written**, so a re-run cannot overwrite one a person wrote in StoryOS.
+- **Not imported, and said so in every preview and report (a standing list):** automations, dashboards and widgets, docs (WorkDocs) and
+  doc columns, forms, views and their filters, board and workspace permissions, the activity log, creation-log, last-updated,
+  auto-number, progress, button, vote, integration and team columns, archived and deleted things, subitems below the first level,
+  teams and people who are not members, and any column type the importer does not know (named, with its type).
+
+### Running it
+
+Run state lives in `workspaces.settings.monday_imports` (one key, merged atomically; admin only). A run takes a lock with a heartbeat
+(stale after 5 minutes), checkpoints after every page of items, and a 60-second timer resumes a run whose process died. The preview
+shows the API calls and query complexity the import needs, measured by reading ten items of the biggest board, against the daily limits
+by plan; `max_api_calls` stops a run before it passes a number and it carries on when started again.
 
 ## Fibery
 

@@ -90,6 +90,7 @@ describe('connections registry (MN-252)', () => {
     expect(byId('apify').tier).toBe('api_key');
     expect(byId('airtable').tier).toBe('api_key'); // ticket #548: a personal access token the person owns
     expect(byId('clickup').tier).toBe('api_key'); // ticket #1504: a personal API token the person owns
+    expect(byId('monday').tier).toBe('api_key'); // ticket #1506: a personal API token the person owns
     expect(byId('resend').tier).toBe('api_key');
     expect(byId('smtp').tier).toBe('api_key');
     expect(byId('http').tier).toBe('api_key');
@@ -106,6 +107,7 @@ describe('connections registry (MN-252)', () => {
     expect(byId('apify').availability).toBe('connectable');
     expect(byId('airtable').availability).toBe('connectable');
     expect(byId('clickup').availability).toBe('connectable');
+    expect(byId('monday').availability).toBe('connectable');
     expect(byId('http').availability).toBe('connectable');
     expect(byId('google').availability).toBe('operator_config');
     expect(byId('google-calendar').availability).toBe('operator_config');
