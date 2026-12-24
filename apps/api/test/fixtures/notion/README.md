@@ -14,16 +14,31 @@ Run `node generate_fixtures.mjs` to rewrite `pinewood/` after changing the gener
   contents, an embedded database, a link to a page, a breadcrumb and a block type from the future), so the drop-and-report rule is tested,
 - two files "uploaded to Notion" (served by the fake file host, with a signed-looking address) and two linked from other sites.
 
-## Recording real answers (once, by a person)
+## Recording real answers (deferred)
 
-`record_real_answers.mjs` reads ONE database or page tree from the real API and writes the same file layout the fake serves. **Nobody has run it.**
+There is **no recording script in this change.** Ticket #1557 builds ONE shared recorder core that scrubs people, emails, URLs and tokens in
+memory before anything is written. The Notion recording step will use that shared recorder with a Notion allowlist, **to be added after it merges**.
+Until then the claim "verified against a real connected Notion workspace" is **not** made for this importer.
 
-1. In Notion, make an internal integration for a workspace that holds only invented data, and share one database or page with it.
-2. `NOTION_TOKEN=<the token> node record_real_answers.mjs database <id> ./real-recording` (or `page <id>`).
-3. Read what it wrote, remove anything private, and point the fake at the folder (`makeNotionFake({ set })`).
+### Which answer shapes most likely differ from the docs (check these first)
 
-It is read-only, sends the token to `api.notion.com` only, takes it from the environment variable only (never an argument, never printed, never
-written), makes no request to a file host, waits 400 ms between calls (under Notion's average of three a second), and stops at 400 calls.
-Put the files the pages name in `<output>/files/` by hand.
+- `POST /v1/search`: the `filter` for databases vs pages, and what `parent` a top-level page carries (`workspace: true`).
+- `GET /v1/databases/{id}`: `properties.<name>.{id,type}` and the per-type config (`select.options`, `status.options`, `relation.type` /
+  `dual_property.synced_property_id`, `number.format`); under newer API versions a database holds data sources instead.
+- Page `properties.<name>`: the value object per type, especially `date` (`start`/`end`/`time_zone`), `formula` (nested result type), `rollup`,
+  `people` (`person.email` only when the capability is granted), `files` (`file.url`/`external.url`), `unique_id`.
+- A relation longer than 25: `has_more` and the property-item endpoint `GET /v1/pages/{id}/properties/{prop}` (`results[].relation.id`).
+- Blocks: `has_children`, `rich_text` runs (`plain_text`, `href`, `annotations`), `to_do.checked`, `code.language`, `table.has_column_header`,
+  `table_row.cells`, `synced_block.synced_from`, `child_page.title`, and `image`/`file` with `type: file` vs `external`.
+- The file host's address shape and what it answers (403 vs 410) once expired.
 
-Until that is done, the claim "verified against a real connected Notion workspace" is **not** made for this importer.
+### The exact fields the importer reads (this becomes the allowlist)
+
+- Every object: `id`, `object`, `type`, `created_time`, `last_edited_time`, `archived`, `in_trash`, `url`, `parent`.
+- List envelopes: `results`, `has_more`, `next_cursor`.
+- Database: `title[].plain_text`, `properties.<name>.{id,name,type,<type config>}`.
+- Page: `properties.<name>.{id,type,<type value>}`; `properties` of a standalone page: its `title`.
+- Block: `has_children`, `type`, and `<type>` data: `rich_text`, `checked`, `language`, `icon`, `url`, `caption`, `file|external.url`, `name`, `expression`,
+  `cells`, `has_column_header`, `synced_from`, `title`.
+- Rich text run: `plain_text`, `href`, `annotations.{bold,italic,strikethrough,underline,code,color}`.
+- `GET /v1/users/me`: status only.

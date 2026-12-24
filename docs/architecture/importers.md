@@ -316,8 +316,8 @@ it. The block-by-block mapping is in [notion-block-mapping.md](notion-block-mapp
 
 **What the tests prove, and what they cannot.** The suite drives the real routes and the real MCP tool against a FAKE Notion
 (`apps/api/test/helpers/notion-fake.ts`) served from hand-written fixtures (`apps/api/test/fixtures/notion/pinewood/`), written from Notion's published
-developer documentation. **They are not recordings: nothing in them proves the live API answers with those shapes.** The fixtures README says how to
-record real answers once, read-only, with the token from an environment variable only; nobody has run that script. The acceptance criterion
+developer documentation. **They are not recordings: nothing in them proves the live API answers with those shapes.** There is no recording script yet: it is deferred to a
+follow-up on top of the shared scrubbing recorder (ticket #1557); the fixtures README lists the answer shapes most likely to differ and the exact fields the importer reads. The acceptance criterion
 "verified against a real connected Notion workspace" is NOT met by this work.
 
 ## Monday.com
