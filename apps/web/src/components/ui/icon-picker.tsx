@@ -283,7 +283,7 @@ export function EntityIconChip({
  * tintable, monochrome rendering path. An explicit pixel `size`, or `1em`,
  * makes it scale with the surrounding icon slot.
  */
-function BrandIcon({ slug, size, className }: { slug: string; size?: number; className?: string }) {
+export function BrandIcon({ slug, size, className }: { slug: string; size?: number; className?: string }) {
   const dimension = size ? `${size}px` : '1em';
   const source = `url("${brandIconSrc(slug)}")`;
   return (

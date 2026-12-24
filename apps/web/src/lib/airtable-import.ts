@@ -98,7 +98,7 @@ export function previewBlocker(input: { connected: boolean; chosen: number; busy
   return null;
 }
 
-export function startBlocker(input: { preview: AirtablePreview | null; stale: boolean; now: number; busy: boolean; liveRun: boolean }): string | null {
+export function startBlocker(input: { preview: Pick<AirtablePreview, 'expires_at'> | null; stale: boolean; now: number; busy: boolean; liveRun: boolean }): string | null {
   if (input.liveRun) return 'An import is already running in this workspace. Wait for it to finish.';
   if (!input.preview) return 'Preview first. Nothing is written until you have seen what will happen.';
   if (input.stale) return 'You changed the choice after previewing. Preview again.';
