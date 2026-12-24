@@ -90,6 +90,7 @@ describe('connections registry (MN-252)', () => {
     expect(byId('apify').tier).toBe('api_key');
     expect(byId('airtable').tier).toBe('api_key'); // ticket #548: a personal access token the person owns
     expect(byId('clickup').tier).toBe('api_key'); // ticket #1504: a personal API token the person owns
+    expect(byId('asana').tier).toBe('api_key'); // ticket #1505: a personal access token the person owns
     expect(byId('notion').tier).toBe('api_key'); // ticket #258: an internal integration token the person owns
     expect(byId('resend').tier).toBe('api_key');
     expect(byId('smtp').tier).toBe('api_key');
@@ -107,6 +108,7 @@ describe('connections registry (MN-252)', () => {
     expect(byId('apify').availability).toBe('connectable');
     expect(byId('airtable').availability).toBe('connectable');
     expect(byId('clickup').availability).toBe('connectable');
+    expect(byId('asana').availability).toBe('connectable');
     expect(byId('notion').availability).toBe('connectable');
     expect(byId('http').availability).toBe('connectable');
     expect(byId('google').availability).toBe('operator_config');

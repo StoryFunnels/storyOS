@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'airtable' | 'clickup' | 'notion' | 'openai'
+  | 'apify' | 'airtable' | 'clickup' | 'notion' | 'asana' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -267,6 +267,13 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'An internal integration token, to import databases and pages',
     backing: { kind: 'connections', providers: ['notion'], connect: [{ providerId: 'notion', label: 'Connect Notion' }] },
     disconnectEffect: 'The Notion import stops being able to read your databases and pages. Everything already imported stays.',
+  },
+  {
+    id: 'asana',
+    label: 'Asana',
+    blurb: 'A personal access token, to import workspaces, teams and projects',
+    backing: { kind: 'connections', providers: ['asana'], connect: [{ providerId: 'asana', label: 'Connect Asana' }] },
+    disconnectEffect: 'The Asana import stops being able to read your projects. Everything already imported stays.',
   },
   {
     id: 'openai',
