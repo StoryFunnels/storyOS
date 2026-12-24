@@ -96,7 +96,6 @@ function optionsOf(config: Json): PlannedOption[] {
 const finite = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Number(v.toPrecision(12)) : null);
 const textOf = (v: unknown): string => plainOf(v);
 
-const toTitleText: ValueConverter = (p) => ({ value: clip(textOf(p?.['title']).trim(), 500) || 'Untitled' });
 const toText: ValueConverter = (p) => {
   const s = textOf(p?.['rich_text']);
   return { value: s === '' ? null : clip(s, 20000) };

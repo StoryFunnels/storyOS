@@ -13,10 +13,10 @@ What exists, so a new source builds on it rather than around it:
 | Shell | `imports/` | `ImportSource`: the contract that makes an importer drivable from a person's AI: is it connected, what can be imported, a preview, a start, progress, a report. Plus the routes and the rules below. |
 | Linear | `integrations/linear-import-source.ts` | The first `ImportSource`, a thin wrapper over `LinearService` (`dryRun`, `startSync`, `getConfig`): admin only, imports the teams its settings choose (`selection: 'all_configured'`). |
 
-Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below) and **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below).
+Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below) **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below) and **Notion** (ticket #258, `notion-import/`, designed in the Notion section below).
 
 Not yet on the shell (follow-ups): **CSV** (it is a file upload, which an AI cannot attach; it keeps its own route), **Trello** (ticket #1490),
-Notion, Asana, monday.com.
+Asana, monday.com.
 
 ### The interface
 
@@ -276,6 +276,49 @@ The fixtures README says how to record real answers once, read-only, with the to
 - **Gotchas:** **page content is blocks, not a field** — flatten to markdown into a
   body field (toggles/tables/columns/synced/child-pages are lossy). **Notion-hosted
   file URLs expire ~1h ⚠**; external files permanent. UUIDs stable → good keys.
+
+### What ticket #258 built (the Notion importer, page bodies included)
+
+`apps/api/src/notion-import/`. An `ImportSource` (`notion`, admin only, `selection: 'items'`, nobody invitable) on the shared routes and the one MCP
+tool: **no new route, no new MCP tool, no migration**. Run state lives in `workspaces.settings.notion_imports`, built like the Airtable importer's
+(a lock with a heartbeat, a 60-second resume timer, the last ten runs). The screen is built against the generic contract; the Notion-specific facts are
+the item ids and the options below.
+
+**Sign-in: an internal integration token, not OAuth.** The ticket asked for OAuth; this ships the integration token (provider `notion`, tier `api_key`,
+Tier A: nothing for an operator to configure, it works the same on hosted and self-managed). Notion's OAuth needs a registered public integration with
+its own review, which is an operator/vendor step the ticket did not scope; it is a follow-up and does not change the importer, only where the token
+comes from. The token is entered ONLY on the StoryOS connection page, read from the sealed connection by `notion-token.ts` and held only by
+`notion-client.ts`, which builds every URL on `api.notion.com` (ids are shape-checked, a redirect is never followed) and puts nothing Notion answered into
+an error. The file host gets NO credential (`notion-files.ts`: https only, Notion's file hosts only, no authorization branch at all). `secret_...` and
+`ntn_...` values are credential shapes the shared guard refuses in any request body and scrubs from any answer.
+The pinned API version is `2022-06-28`; Notion's newer split of a database into data sources is NOT covered (see "What is not verified").
+
+**What can be chosen.** `items` are `database:<uuid>` and `page:<uuid>` (from the list action: every database the integration can see, and the ROOT
+pages only, that is pages whose parent is the workspace or something the integration cannot see; sub-pages come with their root). Options:
+`count_rows` (false previews the schema alone), `page_bodies` (false brings the properties without the bodies), `max_api_calls` (default 10,000; the run
+stops BEFORE passing it, says so, and carries on when started again) and `max_pages` (default 500, bounds a page tree).
+
+**Where it lands.** ONE space, "Notion". A database becomes a database with its rows; **each row's page body is the record's document**. A page tree
+becomes space documents with one sidebar folder per page that has sub-pages (folders are flat, named "Root / Child"); a leaf page sits in its parent's
+folder. Hidden unique text fields hold the Notion id ("Notion ID") and a fingerprint of the body written ("Notion body hash").
+
+**Preview first.** The preview writes nothing: counts per database and tree, the Notion API calls the import needs as a MINIMUM (a row's body is not
+read in a preview, so its blocks are not counted: the number says "at least") and the minutes that is at Notion's average of 3 requests a second, every
+property that will not come across, every block in a page tree that will not come across (page, position, block id), and the standing list (comments,
+history, icons, covers, permissions, views, templates, automations, a page inside a row). Reading a page tree to preview it costs what importing it costs.
+
+**The re-import rule (decided on the ticket before building).** A run again never duplicates (a row is an upsert on its Notion id; a page is found by
+its id in the run state). **Fields are rewritten from Notion every time** (source wins; an empty value in Notion clears it). **A body edited in StoryOS is
+never overwritten**: the importer stores the hash of the body it wrote, and before reading any block compares it with the body as stored now; equal means
+nobody touched it, so it is refreshed; different means "kept your edit", reported and listed in the report's problems. A kept body costs no Notion
+calls. The cost is that a body changed in Notion AND here is not merged; the person's edit wins and Notion's change is not imported until they restore
+it. The block-by-block mapping is in [notion-block-mapping.md](notion-block-mapping.md); a test keeps that page and the code's table equal.
+
+**What the tests prove, and what they cannot.** The suite drives the real routes and the real MCP tool against a FAKE Notion
+(`apps/api/test/helpers/notion-fake.ts`) served from hand-written fixtures (`apps/api/test/fixtures/notion/pinewood/`), written from Notion's published
+developer documentation. **They are not recordings: nothing in them proves the live API answers with those shapes.** The fixtures README says how to
+record real answers once, read-only, with the token from an environment variable only; nobody has run that script. The acceptance criterion
+"verified against a real connected Notion workspace" is NOT met by this work.
 
 ## Monday.com
 
