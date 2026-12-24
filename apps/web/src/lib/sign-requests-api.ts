@@ -5,7 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreateSignRequestInput, RemindSignRequestInput, SignRequestView } from '@storyos/schemas';
 import { api } from '@/lib/api';
-import { SIGN_REFRESH_MS, awaitsSigners, signErrorMessage } from '@/components/sign/model';
+import { SIGN_REFRESH_MS, awaitsSigners, signErrorMessage, signListIsNotForYou } from '@/components/sign/model';
 
 const REC = '/api/v1/workspaces/{ws}/databases/{db}/records/{rec}/sign-requests';
 const ONE = '/api/v1/workspaces/{ws}/sign-requests/{id}';
@@ -19,7 +19,8 @@ export const useSignRequests = (ws: string, db: string, rec: string, enabled = t
     // pauses an interval in a background tab by default and refetches on focus, so a hidden record page costs nothing.
     refetchInterval: (q) => (q.state.status !== 'error' && awaitsSigners(q.state.data) ? SIGN_REFRESH_MS : false),
     queryFn: async () => {
-      const { data, error } = await api.GET(REC as never, { params: { path: { ws, db, rec } } } as never);
+      const { data, error, response } = await api.GET(REC as never, { params: { path: { ws, db, rec } } } as never);
+      if (signListIsNotForYou(response?.status)) return [];
       if (error) throw new Error(signErrorMessage(error, 'Could not load the signature requests'));
       return (data as unknown as { data: SignRequestView[] }).data;
     },

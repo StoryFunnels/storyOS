@@ -138,6 +138,15 @@ const ERROR_WORDS: Record<string, string> = {
   sign_request_state_changed: 'This request just changed. Reload and look again.',
   sign_request_illegal_transition: 'That cannot be done to a request in this state.',
 };
+/**
+ * Ticket #1531: the list of a record's signature requests is a MEMBER route; a guest or viewer who can read the record is answered 403.
+ * That is "you are not part of this", not a failure: the card shows nothing, as it does for a record never sent for signature, and the
+ * record page does not draw a red error for a person who could do nothing about it. Any other refusal is still an error.
+ */
+export function signListIsNotForYou(status: number | undefined): boolean {
+  return status === 403;
+}
+
 export function signErrorMessage(error: unknown, fallback: string): string {
   const e = (error ?? {}) as { error?: { code?: string; message?: string; details?: Array<{ message?: string }> } };
   const code = e.error?.code;

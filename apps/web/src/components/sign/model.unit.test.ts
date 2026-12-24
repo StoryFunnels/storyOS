@@ -3,7 +3,7 @@ import type { SignSignerView } from '@storyos/schemas';
 import { classify } from '@/app/sign/[token]/sign-api';
 import { confirmRevokeSignRequest } from '@/lib/settings-confirmations';
 import { requestProblems, rowFields } from './request-dialog';
-import { awaitsSigners, fieldChipLabel, hasInk, orderSentence, requestActions, signErrorMessage, signerTrail, termsParagraphs } from './model';
+import { awaitsSigners, fieldChipLabel, hasInk, orderSentence, requestActions, signErrorMessage, signListIsNotForYou, signerTrail, termsParagraphs } from './model';
 
 const signer = (over: Partial<SignSignerView>): SignSignerView => ({
   id: 'a', position: 0, name: 'Tomás Reyes', email: 'tomas@harborbakery.example', status: 'sent', fields: [], invited_at: null, opened_at: null,
@@ -136,5 +136,14 @@ describe('the Signatures card refreshes only while it can still change (ticket #
     for (const status of ['draft', 'declined', 'revoked', 'voided', 'expired'] as const) expect(awaitsSigners([{ status, seal_status: null }]), status).toBe(false);
     expect(awaitsSigners([])).toBe(false);
     expect(awaitsSigners(undefined)).toBe(false);
+  });
+});
+
+describe('the signature list for someone who may not see it (ticket #1531)', () => {
+  it('a 403 is not an error: the card shows nothing', () => {
+    expect(signListIsNotForYou(403)).toBe(true);
+  });
+  it('every other refusal is still an error', () => {
+    for (const s of [401, 404, 429, 500, undefined]) expect(signListIsNotForYou(s)).toBe(false);
   });
 });
