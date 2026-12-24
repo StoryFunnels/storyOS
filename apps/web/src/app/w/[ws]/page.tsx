@@ -22,7 +22,7 @@ import { takePendingShare } from '@/lib/pending-share';
 import { useSession } from '@/lib/auth-client';
 import { greeting, homeSubLine } from '@/lib/greeting';
 import { ShareWorkspaceCard } from '@/components/onboarding/share-workspace-card';
-import { AllPlaces, BLOCK_CARD, BLOCK_TITLE, FavouritesRow, HomeLinks, NeedsYou } from '@/components/home/home-sections';
+import { AllPlaces, BLOCK_CARD, BLOCK_TITLE, FavouritesRow, HomeLinks, NeedsYou, WhoIsOut } from '@/components/home/home-sections';
 
 export default function WorkspaceHome() {
   const { ws } = useParams<{ ws: string }>();
@@ -102,7 +102,8 @@ export default function WorkspaceHome() {
   const firstDb = databases.data?.[0];
   const gs = onboarding.data;
   const steps = gs ? buildActivationSteps(gs, { ws, firstDbId: firstDb?.id }) : [];
-  const showChecklist = shouldShowChecklist(steps, dismissed);
+  // A guest cannot invite, connect an AI or install a pack: Getting started is not shown to one (the design's guest state).
+  const showChecklist = Boolean(workspace.data) && canInstall && shouldShowChecklist(steps, dismissed);
 
   return (
     /* #663 — LEFT-ALIGNED, and no longer capped at 672px. `mx-auto max-w-2xl`
@@ -178,9 +179,11 @@ export default function WorkspaceHome() {
       <div className="flex flex-col gap-4" data-testid="home-blocks">
         <FavouritesRow ws={ws} newWorkspace={showChecklist} />
         <NeedsYou ws={ws} />
+        {canInstall && <WhoIsOut ws={ws} />}
         <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
         <HomeLinks
           ws={ws}
+          guest={!canInstall}
           onStartNew={
             canInstall
               ? () => {

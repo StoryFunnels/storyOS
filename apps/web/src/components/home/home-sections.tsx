@@ -9,6 +9,9 @@ import { useFavorites } from '@/components/sidebar';
 import { api } from '@/lib/api';
 import { groupPlaces } from '@/lib/home-places';
 import { reviewState } from '@/lib/home-blocks';
+import { whoIsOut } from '@/lib/home-out';
+import { useTimeOffCalendar } from '@/components/time-off/time-off-data';
+import { TODAY } from '@/components/time-off/model';
 import { useDateFormat } from '@/lib/preferences';
 import { actionKindLabel } from '@/lib/run-labels';
 import type { DatabaseSummary, Space } from '@/lib/queries';
@@ -166,7 +169,7 @@ export function AllPlaces({ ws, databases, spaces }: { ws: string; databases: Pl
 }
 
 /** Start something new, and the two links that replace the Automation runs block: its own page, and Agents. */
-export function HomeLinks({ ws, onStartNew }: { ws: string; onStartNew?: () => void }) {
+export function HomeLinks({ ws, onStartNew, guest = false }: { ws: string; onStartNew?: () => void; guest?: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2" data-testid="home-links">
       {onStartNew && (
@@ -174,12 +177,52 @@ export function HomeLinks({ ws, onStartNew }: { ws: string; onStartNew?: () => v
           Start something new →
         </button>
       )}
-      <Link href={`/w/${ws}/runs`} className="text-body text-muted hover:text-ink">
-        Automation runs
-      </Link>
-      <Link href={`/w/${ws}/agents`} className="text-body text-muted hover:text-ink">
-        Agents
-      </Link>
+      {!guest && (
+        <>
+          <Link href={`/w/${ws}/runs`} className="text-body text-muted hover:text-ink">
+            Automation runs
+          </Link>
+          <Link href={`/w/${ws}/agents`} className="text-body text-muted hover:text-ink">
+            Agents
+          </Link>
+        </>
+      )}
     </div>
+  );
+}
+
+const addDays = (iso: string, n: number): string => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * "Who is out": names and days only, from the existing time-off read. Not shown while it loads, when Time off is not switched on here
+ * (404), to a guest (403), or when the read fails: a card that says "everyone is in" about a calendar that did not load would be a lie.
+ */
+export function WhoIsOut({ ws }: { ws: string }) {
+  const fmt = useDateFormat();
+  const cal = useTimeOffCalendar(ws, Number(TODAY.slice(0, 4)), TODAY, addDays(TODAY, 90));
+  if (!cal.data) return null;
+  const out = whoIsOut(cal.data, TODAY);
+  return (
+    <section className={BLOCK_CARD} data-testid="home-who-is-out">
+      <h2 className={cn(BLOCK_TITLE, 'mb-1')}>Who is out</h2>
+      {out.today.length === 0 ? (
+        <p className="m-0 text-body text-muted">
+          Everyone is in.{out.next ? ` ${out.next.name} is off from ${fmt.date(out.next.from)}.` : ''}
+        </p>
+      ) : (
+        <div className="flex flex-col">
+          {out.today.map((o) => (
+            <p key={o.name} className="m-0 flex items-baseline justify-between gap-2 py-1 text-body text-ink">
+              <span className="truncate">{o.name}</span>
+              <span className="shrink-0 text-label text-muted">back after {fmt.date(addDays(o.until, 1))}</span>
+            </p>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
