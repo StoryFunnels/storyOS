@@ -46,8 +46,8 @@ function unwrap(result: { data?: unknown; error?: unknown }): unknown {
  * is `executeHire` (`lib/runners/hire.ts`) and then, when a picture or a personality was set, one personality save: if a step after the
  * agent exists fails, the toast names exactly which settings did not apply.
  *
- * Pick (choosing a candidate) and Sign (the contract) come with their own APIs (tickets #1526 and #1517); until they exist people come
- * straight here, and hiring ends as it always did.
+ * Pick (choosing a candidate, `pick-page.tsx`) is the page before this one; "start from blank" is this page, at `/agents/hire/blank`.
+ * A picked candidate has its own page (`candidate-hire-page.tsx`), because hiring one goes through `candidates/{key}/hire`.
  */
 export function HirePage({ ws }: { ws: string }) {
   const role = useWorkspace(ws).data?.role;

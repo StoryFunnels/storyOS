@@ -17,6 +17,7 @@ export function Dial({
   onChange,
   disabled,
   valueText,
+  compact,
 }: {
   low: string;
   high: string;
@@ -26,10 +27,12 @@ export function Dial({
   onChange: (v: number) => void;
   disabled?: boolean;
   valueText: string;
+  /** Narrower word columns, for a dial inside a card (the Pick cards) where the track would otherwise be a few pixels. */
+  compact?: boolean;
 }) {
   const set = value !== undefined;
   return (
-    <div className="grid grid-cols-[84px_1fr_84px] items-center gap-2.5 text-label text-ink max-[760px]:grid-cols-[64px_1fr_64px]" data-testid={`dial-${label.toLowerCase()}`}>
+    <div className={cn('grid items-center gap-2.5 text-label text-ink', compact ? 'grid-cols-[56px_1fr_64px]' : 'grid-cols-[84px_1fr_84px] max-[760px]:grid-cols-[64px_1fr_64px]')} data-testid={`dial-${label.toLowerCase()}`}>
       <span>{low}</span>
       <span className={cn('relative block h-6', disabled ? 'opacity-70' : '')}>
         <span aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-gradient-to-r from-hover to-active" />
