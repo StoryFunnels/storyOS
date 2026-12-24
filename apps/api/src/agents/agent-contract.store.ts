@@ -3,9 +3,10 @@ import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { agentContractSnapshotSchema, agentPersonalitySchema, EMPTY_AGENT_PERSONALITY, type AgentContractSnapshot } from '@storyos/schemas';
 import type { Db } from '../db/client';
 import { DB } from '../db/db.module';
-import { agentContracts, agentPersonalities, databases, fields, records, selectOptions } from '../db/schema';
+import { agentContracts, agentPersonalities, databases, fields, recordFieldChanges, records, selectOptions } from '../db/schema';
 import { BUDGET_RUN_FIELD, BUDGET_TOKEN_FIELD } from '../runners/agent-budget';
 import { snapshotHash, type LiveSettings } from './agent-contract.logic';
+import { SETTING_FIELD_NAMES, type FieldEvidence } from './agent-contract.attribution';
 
 /**
  * ticket #1517 - the database half of the agent contract: the agent's LIVE settings, its signed versions, and the one write (a
@@ -104,12 +105,56 @@ export async function readLiveSettings(db: Db, workspaceId: string, agentId: str
   };
 }
 
+/**
+ * Ticket #1543 - for each field a contract setting is read from: the NEWEST history row of the agent's record for it (who, what made it,
+ * when, and the value it wrote), and the value the field holds now. Evidence only; attribution.ts decides what it proves.
+ */
+export async function readSettingEvidence(db: Db, workspaceId: string, agentId: string): Promise<Map<string, FieldEvidence>> {
+  const out = new Map<string, FieldEvidence>();
+  const agentsDb = await db.query.databases.findFirst({
+    where: and(eq(databases.workspaceId, workspaceId), eq(databases.isSystem, true), eq(databases.systemKey, 'agents'), isNull(databases.deletedAt)),
+    columns: { id: true },
+  });
+  if (!agentsDb) return out;
+  const rec = await db.query.records.findFirst({ where: and(eq(records.id, agentId), eq(records.databaseId, agentsDb.id), isNull(records.deletedAt)), columns: { values: true } });
+  if (!rec) return out;
+  const fieldRows = await db.query.fields.findMany({ where: and(eq(fields.databaseId, agentsDb.id), inArray(fields.apiName, [...SETTING_FIELD_NAMES])), columns: { id: true, apiName: true } });
+  if (fieldRows.length === 0) return out;
+  const values = (rec.values ?? {}) as Record<string, unknown>;
+  const latest = await db
+    .selectDistinctOn([recordFieldChanges.fieldId], {
+      fieldId: recordFieldChanges.fieldId,
+      source: recordFieldChanges.source,
+      actorUserId: recordFieldChanges.actorUserId,
+      agentId: recordFieldChanges.agentId,
+      agentName: recordFieldChanges.agentName,
+      createdAt: recordFieldChanges.createdAt,
+      newValue: recordFieldChanges.newValue,
+    })
+    .from(recordFieldChanges)
+    .where(and(eq(recordFieldChanges.workspaceId, workspaceId), eq(recordFieldChanges.recordId, agentId), inArray(recordFieldChanges.fieldId, fieldRows.map((f) => f.id))))
+    .orderBy(recordFieldChanges.fieldId, desc(recordFieldChanges.createdAt), desc(recordFieldChanges.id));
+  const byField = new Map(latest.map((r) => [r.fieldId, r]));
+  for (const f of fieldRows) {
+    const r = byField.get(f.id);
+    out.set(f.apiName, {
+      current: values[f.id],
+      latest: r ? { source: r.source, actorUserId: r.actorUserId, agentId: r.agentId, agentName: r.agentName, createdAt: r.createdAt, newValue: r.newValue } : null,
+    });
+  }
+  return out;
+}
+
 @Injectable()
 export class AgentContractStore {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   liveSettings(workspaceId: string, agentId: string): Promise<LiveSettings | null> {
     return readLiveSettings(this.db, workspaceId, agentId);
+  }
+
+  settingEvidence(workspaceId: string, agentId: string): Promise<Map<string, FieldEvidence>> {
+    return readSettingEvidence(this.db, workspaceId, agentId);
   }
 
   signedSnapshot(workspaceId: string, agentId: string): Promise<AgentContractSnapshot | null> {

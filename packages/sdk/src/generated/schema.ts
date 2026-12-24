@@ -9735,6 +9735,15 @@ export interface components {
                 removed?: string[];
                 in_force: unknown;
                 needs_signature: boolean;
+                changed_by: {
+                    /** @enum {string} */
+                    kind: "member" | "agent" | "automation";
+                    id: string | null;
+                    name: string | null;
+                    /** @enum {string} */
+                    source: "human" | "mcp" | "agent" | "automation";
+                } | null;
+                changed_at: string | null;
             }[];
             needs_signature: boolean;
             signable: boolean;
