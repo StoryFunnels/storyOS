@@ -8993,21 +8993,31 @@ export function registerTools(server: McpServer, ctx: Ctx, effective: EffectiveS
     {
       title: 'What I am working on',
       short:
-        "The surfaces a person opens, for this token's identity, as `kind`: assigned (default), created, assigned_by_me, waiting (approvals they can decide, unanswered mentions), recent, favorites. At most 50 rows per database, with an exact `total` and `truncated: true` when cut. Your own surfaces only.",
+        "Your own surfaces, as `kind`: assigned (default), created, assigned_by_me, waiting (approvals they can decide, unanswered mentions), recent, favorites, due (overdue, today, this week, exact counts). At most 50 rows per database, with an exact `total` and `truncated: true` when cut.",
       description:
         'The surfaces a person actually opens, for the identity this token belongs to. kind:"assigned" (default) = open records assigned to them, each with `assigned_by` ({id, name, kind: "user"|"agent"}) and `assigned_at` = who LAST set them into a person field and when (both null when no change ever did: the record was created with them set, or imported); kind:"created" = open records they made (assigned_by is null there); kind:"assigned_by_me" = open records whose current assignee THEY set to someone else, with `assigned_at` (what they are waiting on from others); kind:"waiting" = what waits on THEM: `approvals` they can decide (pending, not expired) and `mentions` of them they have neither replied to nor read, each list with its own exact `total`; kind:"recent" = what they touched most recently; kind:"favorites" = what they starred. ' +
         'Finished records (a completed or canceled state) are never returned. Record lists come per database, ordered overdue, due within a week, in progress, then the rest, each by most recently changed, at most 50 rows per database; every group and the top level carry the exact `total`, and `truncated: true` when rows were cut, so a count is never the size of one page. ' +
         'Each waiting approval carries `rule_label`: the asking rule\'s name if you may read that database\'s automations, else "A rule in <database>". ' +
+        'kind:"due" (ticket #1550) = the short list Home shows: your open assigned records that are overdue, due today, or due later this week, across ALL databases, with exact `counts` ({overdue, today, this_week, total}), each row\'s database and space, and `tick` / `undo` = the update_record values that finish it and put it back (null when its database has no completed state or you cannot edit it). "Today" is the day in `tz` (an IANA zone such as "Europe/Kyiv"); without it, your saved "Email me my work" zone, else the workspace\'s, else UTC, and the answer names the one it used (`tz`, `tz_source`). ' +
         'Worth calling at the START of a session: list_databases tells you what exists, this tells you what matters, and the two answer different questions. Reads YOUR surfaces only — there is no argument for another person.',
       inputSchema: {
         workspace: z.string(),
-        kind: z.enum(['assigned', 'created', 'assigned_by_me', 'waiting', 'recent', 'favorites']).optional().describe('Default "assigned" = open records assigned to them; created = open records they made; assigned_by_me = open records they set someone else on; waiting = approvals they can decide and unanswered mentions of them; recent = what they touched most recently; favorites = what they starred.'),
+        kind: z.enum(['assigned', 'created', 'assigned_by_me', 'waiting', 'recent', 'favorites', 'due']).optional().describe('Default "assigned" = open records assigned to them; created = open records they made; assigned_by_me = open records they set someone else on; waiting = approvals they can decide and unanswered mentions of them; recent = what they touched most recently; favorites = what they starred; due = overdue, today and this week across all databases.'),
+        tz: z.string().optional().describe('kind "due" only: IANA zone.'),
       },
     },
-    handle<{ workspace: string; kind?: 'assigned' | 'created' | 'assigned_by_me' | 'waiting' | 'recent' | 'favorites' }>(
-      async ({ workspace, kind }) => {
+    handle<{ workspace: string; kind?: 'assigned' | 'created' | 'assigned_by_me' | 'waiting' | 'recent' | 'favorites' | 'due'; tz?: string }>(
+      async ({ workspace, kind, tz }) => {
         const ws = await resolveWorkspace(client, workspace);
         const which = kind ?? 'assigned';
+        if (which === 'due') {
+          const res = await unwrap<unknown>(
+            client.GET('/api/v1/workspaces/{ws}/my-work/home', {
+              params: { path: { ws: ws.id }, query: tz ? { tz } : {} } as never,
+            }),
+          );
+          return text({ kind: which, ...(res as Record<string, unknown>) });
+        }
         if (which === 'favorites') {
           const res = await unwrap<unknown>(
             client.GET('/api/v1/workspaces/{ws}/favorites', { params: { path: { ws: ws.id } } as never }),

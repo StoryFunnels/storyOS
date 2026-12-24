@@ -39,6 +39,11 @@ export const EXCLUDED: CoverageRule[] = [
       "ticket #1517 - signing an agent's contract is a person's act in the app, the whole point of it: a contract is only worth something because the owner or an admin looked at what it says and agreed. The route refuses every token (personal, agent, connected AI, MCP session, Runner run credential) with 'needs a signed-in session', so a tool for it could only ever be refused. MCP reads the contract and its versions with get_agent_contract and prepares a draft with update_record or set_agent_personality; the person then signs in the app.",
   },
   {
+    match: '/api/v1/workspaces/{ws}/recent/opened',
+    reason:
+      "ticket #1550 - the places a PERSON opened last (Home's \"recently used\"): a private browsing history of one signed-in person in their own browser, kept so their Home screen can put them back where they were. It is private from everyone else, admins included, and both routes refuse every token (personal, agent, connected AI, MCP session, Runner run credential) with 'needs a signed-in session', so a tool could only ever be refused. An agent has no browsing: what it did is in the audit and activity trail, and what matters to a person is get_my_work (assigned, waiting, due, recent = what they CHANGED, favorites).",
+  },
+  {
     match: '/api/v1/public/sign/',
     reason:
       "ticket #1439 - the signer's own surface. A person signs in their own browser with a link and a six-digit code mailed to them, and that is the whole point of the product: an electronic signature with an audit trail is only worth anything because a person did it. No tool may ever read the terms as the signer, confirm the code, sign or decline for them, so none is offered, and the routes sit under the anonymous public prefix that no workspace credential can reach in any case (the link and the mailed code are the credential, and a workspace agent never holds either). A sender's agent starts and reads a request with request_signature and list_sign_requests (ticket #1441), which call the sender routes and never these.",

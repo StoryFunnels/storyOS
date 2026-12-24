@@ -12036,6 +12036,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "tz",
+            "required": false,
+            "in": "query",
+            "description": "An IANA time zone (Europe/Kyiv). Overdue and due-this-week are then measured in that zone's calendar (a date with a time is converted into it; a date without one is that calendar day). Absent = the UTC day, as before.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12044,6 +12053,40 @@
           }
         },
         "summary": "My work: records assigned to me, created by me, assigned BY me, or waiting on me (approvals + unanswered mentions). Finished rows are dropped; every total is exact (MN-049, #36, #1250)",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{ws}/my-work/home": {
+      "get": {
+        "operationId": "SearchController_myWorkHome",
+        "parameters": [
+          {
+            "name": "tz",
+            "required": false,
+            "in": "query",
+            "description": "The person's IANA time zone (Europe/Kyiv): \"today\" is that zone's day. Absent = the zone saved for their \"Email me my work\" digest, else the workspace's, else UTC. The answer says which in `tz` and `tz_source`. An unknown zone is a 422.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Rows returned, most overdue first (default 20, at most 100). The counts are always exact.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Home: my open assigned records that are overdue, due today or due later this week, across every database, with exact counts, where each one lives, and the state a tick sets (ticket #1550)",
         "tags": [
           "search"
         ]
@@ -15078,6 +15121,54 @@
         "summary": "Unstar",
         "tags": [
           "favorites"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{ws}/recent/opened": {
+      "get": {
+        "operationId": "RecentOpensController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "How many to return (default 10, at most 50).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The places I opened last (databases, views, documents, records), newest first, one entry per place, each resolved against what I can read now. Only mine: nobody else can read this list, admins included (ticket #1550)",
+        "tags": [
+          "recent"
+        ]
+      },
+      "post": {
+        "operationId": "RecentOpensController_opened",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenedDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "I opened this place: put it first in my recently opened list. Opening the newest place again within a few minutes writes nothing (`recorded: false`). 404 for a place I cannot read (ticket #1550)",
+        "tags": [
+          "recent"
         ]
       }
     },
@@ -30344,6 +30435,29 @@
         "required": [
           "target_type",
           "target_id"
+        ]
+      },
+      "OpenedDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "database",
+              "view",
+              "document",
+              "record"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
         ]
       },
       "PublicSubmitDto": {

@@ -1433,6 +1433,38 @@ export const favorites = pgTable(
   ],
 );
 
+/**
+ * Ticket #1550 - the places a person OPENED last (Home's "recently used"), one row per person + place.
+ *
+ * PRIVATE to `user_id`, admins included: nothing reads this table except the signed-in person's own routes (`RecentOpensService`,
+ * every route `@SessionOnly`), it is never written to the audit log or the activity feed, and it is not part of any export. It is
+ * deleted with the membership (members.service `remove`, gdpr `removeWorkspaceFootprint`), like `favorites` and `viewer_state`.
+ *
+ * `user_id` is text with no FK to the auth tables (the favorites / viewer_state precedent: removal is an explicit delete). `target_id`
+ * is polymorphic, so it has no FK either: a place that is gone is dropped from the answer at read time (the target is resolved against the
+ * viewer's CURRENT access every time) and a row whose target no longer exists at all is deleted on read. Only the latest opening is kept
+ * (the primary key makes a second opening an UPDATE of `opened_at`), and at most RECENT_OPENS_KEEP rows per person and workspace.
+ *
+ * No name or title is stored: a rename, or losing access, can never show a stale one.
+ */
+export const recentOpens = pgTable(
+  'recent_opens',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    kind: text('kind').notNull(), // 'database' | 'view' | 'document' | 'record'
+    targetId: uuid('target_id').notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.userId, t.kind, t.targetId] }),
+    index('recent_opens_user_recent_idx').on(t.workspaceId, t.userId, t.openedAt.desc()),
+    check('recent_opens_kind_valid', sql`${t.kind} IN ('database', 'view', 'document', 'record')`),
+  ],
+);
+
 export const activityEvents = pgTable(
   'activity_events',
   {
