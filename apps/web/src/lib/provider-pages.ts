@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'airtable' | 'openai'
+  | 'apify' | 'airtable' | 'clickup' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -253,6 +253,13 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'A personal access token, to import a base',
     backing: { kind: 'connections', providers: ['airtable'], connect: [{ providerId: 'airtable', label: 'Connect Airtable' }] },
     disconnectEffect: 'The Airtable import stops being able to read your bases. Everything already imported stays.',
+  },
+  {
+    id: 'clickup',
+    label: 'ClickUp',
+    blurb: 'A personal API token, to import spaces, folders and lists',
+    backing: { kind: 'connections', providers: ['clickup'], connect: [{ providerId: 'clickup', label: 'Connect ClickUp' }] },
+    disconnectEffect: 'The ClickUp import stops being able to read your spaces. Everything already imported stays.',
   },
   {
     id: 'openai',

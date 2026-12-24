@@ -33,6 +33,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { ImportModule } from './import/import.module';
 import { ImportsModule } from './imports/imports.module';
 import { AirtableImportModule } from './airtable-import/airtable-import.module';
+import { ClickUpImportModule } from './clickup-import/clickup-import.module';
 import { CopyRecordModule } from './copy-record/copy-record.module';
 import { AutomationsModule } from './automations/automations.module';
 import { ConnectionsModule } from './connections/connections.module';
@@ -115,6 +116,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     ImportModule,
     ImportsModule,
     AirtableImportModule,
+    ClickUpImportModule,
     CopyRecordModule,
     AutomationsModule,
     ConnectionsModule,

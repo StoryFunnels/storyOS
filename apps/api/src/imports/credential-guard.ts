@@ -19,6 +19,7 @@ const CREDENTIAL_VALUE = [
   /\bsk-[A-Za-z0-9_-]{16,}/, // API-key style
   /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{32,}/, // Airtable personal access token
   /\bATTA[A-Za-z0-9]{20,}/, // Trello (Atlassian) API token
+  /\bpk_\d{4,}_[A-Za-z0-9]{16,}/, // ClickUp personal API token (pk_<user id>_<32 characters>)
   /\bgh[pousr]_[A-Za-z0-9]{20,}/, // GitHub
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/, // Slack
   /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/i,

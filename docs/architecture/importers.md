@@ -13,10 +13,10 @@ What exists, so a new source builds on it rather than around it:
 | Shell | `imports/` | `ImportSource`: the contract that makes an importer drivable from a person's AI: is it connected, what can be imported, a preview, a start, progress, a report. Plus the routes and the rules below. |
 | Linear | `integrations/linear-import-source.ts` | The first `ImportSource`, a thin wrapper over `LinearService` (`dryRun`, `startSync`, `getConfig`): admin only, imports the teams its settings choose (`selection: 'all_configured'`). |
 
-Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below).
+Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below) and **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below).
 
 Not yet on the shell (follow-ups): **CSV** (it is a file upload, which an AI cannot attach; it keeps its own route), **Trello** (ticket #1490),
-Notion, ClickUp, Asana, monday.com.
+Notion, Asana, monday.com.
 
 ### The interface
 
@@ -165,6 +165,96 @@ says so every time.
 (`apps/api/test/helpers/airtable-fake.ts`) served from hand-written fixtures (`apps/api/test/fixtures/airtable/pinewood/`), written from
 Airtable's published Web API documentation. They are not recordings: nothing in them proves the live API answers with those shapes. The fixtures
 README says how to record real answers once, read-only, with the token from an environment variable only.
+
+## ClickUp
+
+### What ticket #1504 built (the ClickUp importer)
+
+`apps/api/src/clickup-import/`. An `ImportSource` (`clickup`, admin only, `selection: 'items'`, nobody invitable) on the shared routes and the
+one MCP tool: **no new route, no new MCP tool, no migration**. Run state lives in `workspaces.settings.clickup_imports`, like the Airtable
+importer's. The contract the screen is built against is the generic one (`/imports/sources`, `/imports/sources/clickup/items`, `/imports/previews`,
+`/imports`, `/imports/runs/clickup/{run}`, `.../report`); the only ClickUp-specific facts are the item ids and the options below.
+
+**Sign-in.** A personal API token (`pk_...`), entered ONLY on the StoryOS connection page (provider `clickup`, tier `api_key`, Tier A: it works
+on every deployment and there is nothing for an operator to configure). ClickUp wants it bare in `Authorization`, with no `Bearer`. It is read from
+the sealed connection by `clickup-token.ts` and held only by `clickup-client.ts`, which builds every URL on `api.clickup.com` (ids are
+shape-checked, a redirect is never followed) and puts nothing ClickUp answered into an error. The attachment host gets NO credential:
+`clickup-files.ts`' `headersFor` has no authorization branch at all, and `allowFirst` admits only https on ClickUp's attachment hosts. A
+`pk_<digits>_<32 characters>` value is now one of the credential shapes the shared guard refuses in any request body and scrubs from any answer.
+
+**What can be chosen.** `items` are `space:<id>`, `folder:<id>` or `list:<id>` (from the list action, which walks Workspaces > Spaces > Folders >
+Lists with ClickUp's own task counts). A space or folder stands for every list under it. At most 100 lists in one import. Options:
+`comments` (default true; false skips the one-call-per-task comment reads) and `max_api_calls` (default 5,000).
+
+**The hierarchy.** A ClickUp space becomes a StoryOS space; a folder becomes a sidebar folder in that space; a list becomes a database (a list
+in no folder sits at the top of its space). A task is a record; a subtask is a record too, linked to its parent.
+
+**The run, and what it costs.** Per list: one call for its custom fields, one call per 100 tasks (`include_closed`, `subtasks`, markdown
+descriptions; read to ClickUp's own `last_page`), and, unless `comments` is off, one call per task for its comments (more when a task has over
+25). Plus the hierarchy: 3 calls for a space, 1 for a folder or a list. The preview costs the hierarchy and one call per list for its fields,
+**and reads no task**: its task counts are ClickUp's own `task_count` of each list. The shell's start-time check (is the source bigger than the
+preview showed?) spends 2 calls a space and 1 a folder or list, and is not counted in the run's own total. The fake Pinewood workspace (4 lists,
+160 tasks, one task with 30 comments) costs 10 calls to preview, 4 for the start check and 176 to import. ClickUp allows 100 calls a minute per
+token: requests are at least 650 ms apart, and a 429 waits until the `X-RateLimit-Reset` the answer names (1 to 120 seconds; 60 when it names
+none) and asks again, up to six times. Every call is counted, a refused one included; `max_api_calls` stops the run BEFORE the call that would
+pass it, and starting again carries on from the checkpoint.
+
+**The count check.** After a list is read to its last page, the number of tasks read is compared with the `task_count` ClickUp gave for the
+list, and a difference is a line in the report's problems ("ClickUp says it holds N tasks and the import read M"). Archived tasks are not read
+and are a known cause of a difference.
+
+**Safe to run again.** Every list's database gets a hidden unique text field "ClickUp ID" holding the task id; a task is an upsert on it, so a
+second run updates and never duplicates (and a field cleared in ClickUp is cleared here). What was made (spaces, folders, databases, fields,
+option ids, relations) is remembered by ClickUp id in the run state, so a second run finds it, and a made thing a person deleted is put back, with a
+line in the report. The description is written only into a record that has none, so an edit made in StoryOS is never overwritten. A run is
+checkpointed after every page; a run whose process died is taken over by the next start for the same items and finished, and ends where a clean
+run ends (compared record for record and link for link in the tests).
+
+**How each type maps** (the tables are data in `clickup-mapping.ts`, so a recorded real answer needs no code change):
+
+| ClickUp | StoryOS | Note |
+|---|---|---|
+| Space | space | |
+| Folder | folder in that space | |
+| List | database | named after the list |
+| Task, subtask | record | the name is the title; an empty name becomes "Untitled" |
+| Status | workflow field "Status" | the list's OWN statuses, in ClickUp's order; ClickUp's status TYPE decides the meaning (open = not started, custom = in progress, done and closed = finished), never the name. A status a task has that the list never declared is added when it is met |
+| Priority | select | Urgent, High, Normal, Low |
+| Assignees | user (several) | matched to an EXISTING member by email; anyone else is reported and left empty. **Nobody is ever invited** |
+| Tags | multi-select | options made as they are met; the colour hue is kept |
+| Start date, due date | date | the DAY only (UTC): a time of day is dropped and counted in the report |
+| Date closed | date with time | |
+| Time estimate, time tracked | number (hours) | the total only, not the time entries |
+| Points, ClickUp link | number, url | |
+| Description | the record's description | markdown to blocks; written only when the record has none |
+| Checklists | checkbox items under a heading in the description | nested items kept |
+| Comments | comments on the record | the original author when they are a member (else named in a header), the original date, no notification, a closing link "Original comment in ClickUp" that is also the idempotency key |
+| Attachments, "files" custom fields | attachment | FETCHED while the address is fresh, never linked; a file that is too large, of a type StoryOS does not accept, or whose address has gone is reported |
+| Subtasks | one-to-many relation "Parent task" / "Subtasks" in the same database | made only for a list that has subtasks; a parent that is not in the import is counted and left out |
+| Task links | many-to-many relation "Linked tasks" | between two lists when the link crosses lists |
+| Dependencies | many-to-many relation "Blocked by" / "Blocking" | only the task's own "depends on" side is read, so the echo is not a second link |
+| "Relationship" and "tasks" custom fields | many-to-many relation named after the field | into a list that is not part of the import: dropped and reported. **A relation is never offered as a plain column destination** (ticket #477) |
+| short text, long text, phone, email, url, checkbox | text, text (multiline), text, email, url, checkbox | |
+| number, currency | number, number shown as money | the currency code and precision are kept when ClickUp gives them |
+| dropdown, labels | select, multi-select | options made with their OWN ids; ClickUp's answer is the option's position or id, resolved to the NAME, then to StoryOS's id |
+| date | date | the day only |
+| rating (emoji) | number | the emoji and the scale are lost, reported |
+| users | user (several) | as Assignees |
+| location | text (the address) | the map position is lost, reported |
+| formula, rollup, progress | the value as a plain copy | **does not recalculate**; reported per field |
+| button, voting, custom task type, any type nobody listed | not imported | reported per field |
+
+Not imported, and said in every preview and report: Docs, whiteboards, views, automations, goals, dashboards, chat and forms, individual time
+entries, watchers, the creator and the history, archived tasks and lists, task types, custom task ids, templates, permissions, and comment
+reactions, attachments and threaded replies.
+
+**What the tests prove, and what they cannot.** The suite drives the real routes and the real MCP tool against a FAKE ClickUp
+(`apps/api/test/helpers/clickup-fake.ts`) served from hand-written fixtures (`apps/api/test/fixtures/clickup/pinewood/`), written from ClickUp's
+published API documentation. They are not recordings: no real token was ever used, so **nothing proves the live API answers with those shapes**.
+Places where a real answer most likely differs and the importer should be re-checked first: the exact value shape of each custom field type
+(dropdown as position or id, labels, location, progress), whether the list of tasks nests subtasks as separate entries when asked for them, the
+`task_count` ClickUp gives for a list (it may omit it), how date-only versus date-and-time is flagged, and the hosts attachments are served from.
+The fixtures README says how to record real answers once, read-only, with the token from an environment variable only.
 
 ## Notion
 
