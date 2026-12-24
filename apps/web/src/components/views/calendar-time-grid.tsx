@@ -62,7 +62,15 @@ export function CalendarTimeGrid({
   onOpen,
   onCreate,
   onReschedule,
+  maxLanes,
+  onMoreDay,
+  onSwipe,
 }: {
+  /** Ticket #1553 (phone week): at most this many side-by-side lanes per day; the rest are counted as "+N", which opens that day. */
+  maxLanes?: number;
+  onMoreDay?: (day: Date) => void;
+  /** A horizontal swipe on the grid: +1 forward, -1 back. */
+  onSwipe?: (delta: number) => void;
   /** 1 day (day mode) or 7 days (week mode), in display order. */
   days: Date[];
   rows: RecordRow[];
@@ -96,6 +104,7 @@ export function CalendarTimeGrid({
   );
 
   const dayKeys = useMemo(() => days.map((d) => fmtDate(d)), [days]);
+  const swipeFrom = useRef<{ x: number; y: number } | null>(null);
 
   // #470 AC5 — split into all-day (no time component) vs timed, per day.
   // #471 AC2 — a multi-day timed event gets a PositionedEvent on every day it
@@ -177,7 +186,21 @@ export function CalendarTimeGrid({
 
   return (
     <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div
+        className="flex flex-1 flex-col overflow-hidden"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          if (t) swipeFrom.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const from = swipeFrom.current;
+          const t = e.changedTouches[0];
+          swipeFrom.current = null;
+          if (!onSwipe || !from || !t) return;
+          const dx = t.clientX - from.x;
+          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(t.clientY - from.y) * 1.5) onSwipe(dx < 0 ? 1 : -1);
+        }}
+      >
         {/* Day headers */}
         <div className="flex border-b border-border-default">
           <div className="w-12 shrink-0" />
@@ -185,7 +208,7 @@ export function CalendarTimeGrid({
             const iso = dayKeys[i]!;
             const isToday = iso === fmtDate(new Date());
             return (
-              <div key={iso} className="flex-1 border-l border-border-default px-2 py-1.5 text-center">
+              <div key={iso} className="min-w-0 flex-1 border-l border-border-default px-2 py-1.5 text-center">
                 <div className="text-micro uppercase text-faint">
                   {formatDayLabel(d, 'weekdayShort')}
                 </div>
@@ -219,6 +242,8 @@ export function CalendarTimeGrid({
                   if (Date.now() - lastDragEnd.current < 200) return;
                   onOpen(id);
                 }}
+                maxShown={maxLanes}
+                onMore={onMoreDay ? () => onMoreDay(days[i]!) : undefined}
               />
             );
           })}
@@ -257,6 +282,8 @@ export function CalendarTimeGrid({
                 colorField={colorField}
                 memberNames={memberNames}
                 readOnly={readOnly}
+                maxLanes={maxLanes}
+                onMore={onMoreDay ? () => onMoreDay(days[i]!) : undefined}
                 windowStartMin={windowStartMin}
                 windowEndMin={windowEndMin}
                 onOpen={(id) => {
@@ -283,7 +310,11 @@ function AllDayCell({
   colorField,
   readOnly,
   onOpen,
+  maxShown,
+  onMore,
 }: {
+  maxShown?: number;
+  onMore?: () => void;
   iso: string;
   rows: RecordRow[];
   colorField: Field | undefined;
@@ -292,10 +323,11 @@ function AllDayCell({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `col:${iso}` });
   return (
-    <div ref={setNodeRef} className={cn('min-h-6 flex-1 flex-wrap gap-0.5 border-l border-border-default p-0.5', isOver && 'bg-active')}>
-      {rows.map((row) => (
+    <div ref={setNodeRef} className={cn('min-h-6 min-w-0 flex-1 flex-wrap gap-0.5 overflow-hidden border-l border-border-default p-0.5', isOver && 'bg-active')}>
+      {(maxShown === undefined ? rows : rows.slice(0, maxShown)).map((row) => (
         <EventChip key={row.id} row={row} colorField={colorField} disabled={readOnly} onOpen={() => onOpen(row.id)} compact />
       ))}
+      {maxShown !== undefined && rows.length > maxShown && <MoreChip n={rows.length - maxShown} onClick={onMore} />}
     </div>
   );
 }
@@ -312,7 +344,11 @@ function DayColumn({
   windowEndMin,
   onOpen,
   onCreate,
+  maxLanes,
+  onMore,
 }: {
+  maxLanes?: number;
+  onMore?: () => void;
   iso: string;
   events: PositionedEvent[];
   layout: Map<string, { col: number; cols: number }>;
@@ -330,10 +366,16 @@ function DayColumn({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `col:${iso}` });
   const hours = (windowEndMin - windowStartMin) / 60;
+  // Phone week: lanes beyond `maxLanes` are not drawn; they are counted ("+N"), so nothing spills into the next day.
+  const isHidden = (id: string) => maxLanes !== undefined && (layout.get(id)?.col ?? 0) >= maxLanes;
+  const shownEvents = events.filter((e) => !isHidden(e.row.id));
+  const hidden = events.filter((e) => isHidden(e.row.id));
+  const hiddenCount = hidden.length;
+  const firstHiddenTop = hidden.length ? ((Math.min(...hidden.map((e) => e.startMinutes)) - windowStartMin) / 60) * HOUR_HEIGHT : null;
   return (
     <div
       ref={setNodeRef}
-      className={cn('relative flex-1 border-l border-border-default', isOver && 'bg-active')}
+      className={cn('relative min-w-0 flex-1 overflow-hidden border-l border-border-default', isOver && 'bg-active')}
       style={{ height: hours * HOUR_HEIGHT }}
       onClick={(e) => {
         if (readOnly || e.target !== e.currentTarget) return;
@@ -345,11 +387,16 @@ function DayColumn({
       {Array.from({ length: hours }, (_, h) => (
         <div key={h} style={{ top: h * HOUR_HEIGHT, height: HOUR_HEIGHT }} className="pointer-events-none absolute inset-x-0 border-b border-border-default" />
       ))}
-      {events.map(({ row, startMinutes, endMinutes }) => {
+      {maxLanes !== undefined && hiddenCount > 0 && firstHiddenTop !== null && (
+        <div className="absolute right-0.5 z-10" style={{ top: firstHiddenTop }}>
+          <MoreChip n={hiddenCount} onClick={onMore} />
+        </div>
+      )}
+      {shownEvents.map(({ row, startMinutes, endMinutes }) => {
         const pos = layout.get(row.id) ?? { col: 0, cols: 1 };
         const top = ((startMinutes - windowStartMin) / 60) * HOUR_HEIGHT;
         const height = ((endMinutes - startMinutes) / 60) * HOUR_HEIGHT;
-        const widthPct = 100 / pos.cols;
+        const widthPct = 100 / (maxLanes !== undefined ? Math.min(pos.cols, maxLanes) : pos.cols);
         return (
           <div
             key={row.id}
@@ -442,4 +489,13 @@ export function dayRangeFilter(days: Date[], dateFieldApiName: string): { and: u
       { field: dateFieldApiName, op: 'before', value: fmtDate(after) },
     ],
   };
+}
+
+/** "+N" for what a crowded day cannot show: it opens that day on its own. */
+function MoreChip({ n, onClick }: { n: number; onClick?: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="rounded border border-border-default bg-card px-1 text-micro font-medium text-ink-secondary hover:border-border-strong" data-testid="calendar-more">
+      +{n}
+    </button>
+  );
 }
