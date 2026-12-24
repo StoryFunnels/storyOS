@@ -38,12 +38,16 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { token } = await params;
   const def = await getView(token);
-  if (!def) return { title: 'Page not found' };
+  // A shared view is kept out of search results unless the person who shared it allowed that (the "indexable" choice in the share
+  // dialog). A missing, expired or unshared token is never listed either way.
+  const closed = { index: false, follow: false, nocache: true } as const;
+  if (!def) return { title: 'Page not found', robots: closed };
   const title = `${def.view.name} — ${def.database.name}`;
   const description = `A shared view from "${def.database.name}", published with StoryOS.`;
   return {
     title,
     description,
+    robots: def.indexable ? { index: true, follow: true } : closed,
     // #566 AC1 — `openGraph`/`twitter` REPLACE the root layout's object rather
     // than merging field-by-field, so omitting `images` here would silently
     // drop the site's og:image entirely rather than inheriting it. No
