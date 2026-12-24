@@ -1,6 +1,6 @@
 # Self-hosting StoryOS
 
-The whole product, on your machine, free forever. One Postgres, two containers, one command.
+The whole product, on your machine, free to self-host. Five containers start by default, from one command.
 
 ## Requirements
 
@@ -15,10 +15,10 @@ git clone https://github.com/StoryFunnels/storyOS.git storyos && cd storyos
 cp .env.example .env
 # one-time: generate the two secrets the stack requires (keep this file; back it up)
 printf 'BETTER_AUTH_SECRET=%s\nCONNECTIONS_MASTER_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> .env
-docker compose up -d
+docker compose up -d --build
 ```
 
-**The first run builds three images from source** (api, web, mcp): expect 15 to 20 minutes on a laptop-class machine. Later starts take seconds. Follow the build with `docker compose logs -f`. The product needs only `api` and `web`; `docker compose up -d caddy` builds and starts just postgres, api, web and the proxy, and skips the MCP image. (`mcp` is not behind a profile: `docker compose up -d` starts it, and the production override runs it.)
+**The first run builds three images from source** (api, web, mcp): expect 15 to 20 minutes on a laptop-class machine. Later starts take seconds. Follow the build with `docker compose logs -f`. The product needs only `api` and `web`; `docker compose up -d --build caddy` builds and starts just postgres, api, web and the proxy, and skips the MCP image. (`mcp` is not behind a profile: `docker compose up -d --build` starts it, and the production override runs it.)
 
 Open http://localhost and sign up. Sign-up signs you straight in and leads to a **Create your workspace** step (a name, then the Business Pack or **Start empty**); that step is where the workspace is made, sign-up only creates your account. Migrations run automatically when the API boots.
 
@@ -228,13 +228,13 @@ With `PDF_RENDERER_URL` unset, PDF export reports "unavailable" rather than fail
 
 ```bash
 git pull
-docker compose build && docker compose up -d   # migrations run on api boot, idempotently
+docker compose up -d --build   # migrations run on api boot, idempotently
 ```
 
 > **Low-memory hosts:** building `api`, `web`, and `mcp` at once can exhaust RAM
 > on a small VM; the OOM killer may then take down running containers too. Build
 > one at a time instead — `docker compose build api && docker compose build web
-> && docker compose build mcp && docker compose up -d` — or use prebuilt images
+> && docker compose build mcp && docker compose up -d --build` — or use prebuilt images
 > (below) so the host never compiles.
 
 ### Deploy from prebuilt images (no on-host build)
