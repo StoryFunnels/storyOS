@@ -11,7 +11,7 @@ import { Dial } from '@/components/ui/dial';
 import { Input } from '@/components/ui/input';
 import { apiErrorMessage } from '@/lib/api';
 import { canHireAgents } from '@/lib/runners/access';
-import { addsSummary, chosenDatabaseIds, personLines } from '@/lib/runners/candidates';
+import { addsSummary, chosenDatabaseIds, personLines, whereItWorksEmpty } from '@/lib/runners/candidates';
 import { useCandidates, useHireCandidate, usePrepareHire } from '@/lib/runners/candidates-queries';
 import { DIALS, dialWord } from '@/lib/runners/personality';
 import { useWorkspace } from '@/lib/queries';
@@ -73,7 +73,9 @@ export function CandidateHirePage({ ws, candidateKey }: { ws: string; candidateK
   const colour = candidateColour(c);
   const p = prep.data;
   const needsPack = c.status === 'needs_pack' && c.pack !== null;
-  const blocking = personLines(p?.blocking ?? [], { packSection: needsPack });
+  const apiBlocking = personLines(p?.blocking ?? [], { packSection: needsPack });
+  const empty = c.needs.length === 0 ? whereItWorksEmpty({ needsPack, blocking: apiBlocking }) : null;
+  const blocking = empty ? empty.blocking : apiBlocking;
   const warnings = personLines(p?.warnings ?? [], { packSection: needsPack });
   const canHire = Boolean(p?.can_hire) && !hire.isPending;
   const adds = c.pack ? addsSummary(c.pack.adds) : null;
@@ -136,7 +138,7 @@ export function CandidateHirePage({ ws, candidateKey }: { ws: string; candidateK
         <p className="m-0 text-label text-muted">Changes to records ({c.writes_held.join(' and ')}) wait for your approval.</p>
       )}
       <Section title="Where it works" testid="candidate-needs">
-        {c.needs.length === 0 && <EmptyState variant="list" title="It does not need a database chosen." />}
+        {empty && <EmptyState variant="list" data-testid="needs-empty" title={empty.title} />}
         {c.needs.map((n) => (
           <fieldset key={n.id} className="m-0 flex flex-col gap-1 border-0 p-0">
             <legend className="mb-1 p-0 text-body font-semibold text-ink">{n.say}</legend>
