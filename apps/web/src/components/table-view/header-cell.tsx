@@ -6,16 +6,19 @@ import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpDown,
+  Check,
   EyeOff,
   FilterX,
   Link2,
   ListFilter,
   MoreHorizontal,
+  MoveHorizontal,
   Pencil,
   Snowflake,
   Trash2,
 } from 'lucide-react';
 import { headerMenuSeparators } from './header-menu-groups';
+import { COLUMN_WIDTH_PRESETS } from './phone-table';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { toast } from 'sonner';
@@ -24,6 +27,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -334,6 +338,15 @@ export function HeaderCell({
               </DropdownMenuItem>
             )}
             {menuSeparators.afterEdit && <DropdownMenuSeparator />}
+            {/* A second way to set a width: dragging a column's edge is fiddly on a phone. */}
+            <DropdownMenuLabel>Column width</DropdownMenuLabel>
+            {COLUMN_WIDTH_PRESETS.map((p) => (
+              <DropdownMenuItem key={p.label} onSelect={() => onResize(p.width)}>
+                <MoveHorizontal className="mr-2 h-3.5 w-3.5" /> {p.label}
+                {Math.round(width) === p.width && <Check className="ml-auto h-3.5 w-3.5" />}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
             {canFilter && (
               <DropdownMenuItem onSelect={filterByField}>
                 <ListFilter className="mr-2 h-3.5 w-3.5" /> Filter by this field
@@ -386,7 +399,10 @@ export function HeaderCell({
         )}
       </Dialog>
       <div
-        className="absolute -right-0.5 top-0 z-40 h-full w-1.5 cursor-col-resize hover:bg-border-strong"
+        // A finger needs more than a 6px edge: on touch the handle is 20px wide (centred on the column's edge), and `touch-none`
+        // stops the browser scrolling the table sideways instead of resizing. Cancel and lost capture end the drag like a release.
+        className="absolute -right-0.5 top-0 z-40 h-full w-1.5 cursor-col-resize touch-none hover:bg-border-strong [@media(hover:none)]:-right-2.5 [@media(hover:none)]:w-5"
+        data-testid="column-resize-handle"
         onPointerDown={(e) => {
           // Keep the resize gesture off the reorder sensor and any header-level
           // click/sort handler — a drag on the handle is only ever a resize (MN-225).
@@ -400,6 +416,12 @@ export function HeaderCell({
           onResize(Math.max(48, startRef.current.width + (e.clientX - startRef.current.x)));
         }}
         onPointerUp={() => {
+          startRef.current = null;
+        }}
+        onPointerCancel={() => {
+          startRef.current = null;
+        }}
+        onLostPointerCapture={() => {
           startRef.current = null;
         }}
       />

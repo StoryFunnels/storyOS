@@ -49,6 +49,8 @@ import { withSystemFields } from '../views/system-fields';
 import { atLeast } from '@/lib/access';
 import { gutterShowsPosition } from './number-column';
 import { cn } from '@/lib/utils';
+import { useMediaQuery } from '@/lib/use-media-query';
+import { columnWidthPhoneKey, gutterWidth, phoneFrozenTitleCap, readPhoneWidths, stickyLeftFor, isStickyColumn } from './phone-table';
 import { DragPreview, useDragPresentation } from '@/components/ui/drag-presentation';
 import { ViewQueryError } from '../views/query-error';
 import { useSortableSensors } from '@/components/ui/drag-presentation';
@@ -330,6 +332,23 @@ export function TableView({
   const childCounts = useHierarchyChildCounts(ws, db, hierarchyField, hierarchyCountIds, queryBody?.['filter']);
 
   const [widths, setWidths] = useState<Record<string, number>>({});
+  // Phone: below md a width set with a finger is this device's own (localStorage), never the view's shared config, so it cannot
+  // change what the desktop shows, and the desktop's widths are only the starting point on a phone.
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const isTouch = useMediaQuery('(hover: none)');
+  const gutterW = gutterWidth(isTouch);
+  const phoneKey = columnWidthPhoneKey(viewId ?? db);
+  const [phoneWidths, setPhoneWidths] = useState<Record<string, number>>({});
+  const [viewportW, setViewportW] = useState(390);
+  useEffect(() => {
+    setPhoneWidths(readPhoneWidths(window.localStorage.getItem(phoneKey)));
+  }, [phoneKey]);
+  useEffect(() => {
+    const on = () => setViewportW(window.innerWidth);
+    on();
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
   const [cursor, setCursor] = useState<Cursor | null>(null);
   // MN-285: the far corner of a shift-click/shift-arrow cell range, anchored at
   // `cursor`. Null means "just the one cell" — the pre-existing behavior.
@@ -443,13 +462,31 @@ export function TableView({
   }, [virtualItems, rows.length, records]);
 
   const widthOf = useCallback(
-    (field: Field) =>
-      widths[field.id] ??
-      columnWidths?.[field.id] ??
-      // The id column starts narrow (a compact number gutter) but is resizable (MN-087).
-      (field.type === 'id' ? ID_COLUMN_WIDTH : field.type === 'title' ? TITLE_WIDTH : DEFAULT_WIDTH),
-    [widths, columnWidths],
+    (field: Field) => {
+      const base =
+        (isPhone ? phoneWidths[field.id] : undefined) ??
+        widths[field.id] ??
+        columnWidths?.[field.id] ??
+        // The id column starts narrow (a compact number gutter) but is resizable (MN-087).
+        (field.type === 'id' ? ID_COLUMN_WIDTH : field.type === 'title' ? TITLE_WIDTH : DEFAULT_WIDTH);
+      // Phone: the pinned title (with the row gutter) takes at most about half the screen, so another column is readable beside it.
+      return isPhone && pinned && field.type === 'title' ? Math.min(base, phoneFrozenTitleCap(viewportW, gutterW)) : base;
+    },
+    [widths, columnWidths, phoneWidths, isPhone, pinned, viewportW, gutterW],
   );
+  /** One resize path for both header blocks: a phone keeps its width to itself, everything else saves to the view. */
+  const resizeColumn = (fieldId: string, w: number) => {
+    if (isPhone) {
+      setPhoneWidths((prev) => {
+        const next = { ...prev, [fieldId]: Math.round(w) };
+        window.localStorage.setItem(phoneKey, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    setWidths((prev) => ({ ...prev, [fieldId]: w }));
+    onColumnResize?.(fieldId, w);
+  };
 
   const valueOf = (row: RecordRow, field: Field): unknown =>
     fieldValue(row, field);
@@ -467,8 +504,8 @@ export function TableView({
   }, [fields]);
   // Cumulative left offset (after the 56px gutter) for each frozen column.
   const frozenLeft = useCallback(
-    (colIndex: number) => 56 + fields.slice(0, colIndex).reduce((sum, f) => sum + widthOf(f), 0),
-    [fields, widthOf],
+    (colIndex: number) => stickyLeftFor({ isPhone, gutterW, colIndex, offset: fields.slice(0, colIndex).reduce((sum, f) => sum + widthOf(f), 0) }),
+    [fields, widthOf, isPhone, gutterW],
   );
 
   // #251 Column virtualization — only render non-frozen columns visible in the
@@ -478,8 +515,8 @@ export function TableView({
     [fields, frozenCount],
   );
   const frozenTotalWidth = useMemo(
-    () => 56 + fields.slice(0, frozenCount).reduce((sum, f) => sum + widthOf(f), 0),
-    [fields, frozenCount, widthOf],
+    () => gutterW + fields.slice(0, frozenCount).reduce((sum, f) => sum + widthOf(f), 0),
+    [fields, frozenCount, widthOf, gutterW],
   );
   const columnVirtualizer = useVirtualizer({
     horizontal: true,
@@ -871,7 +908,7 @@ export function TableView({
   if (database.isLoading) return <p className="p-6 text-sm text-muted">Loading…</p>;
 
   const totalWidth =
-    fields.reduce((sum, f) => sum + widthOf(f), 0) + 56 + (schemaEditable ? 110 : 0);
+    fields.reduce((sum, f) => sum + widthOf(f), 0) + gutterW + (schemaEditable ? 110 : 0);
 
   // #251 Column virtualization: which non-frozen columns to render this frame.
   // During a column drag, dnd-kit needs every item mounted, so skip windowing.
@@ -952,14 +989,17 @@ export function TableView({
         data-col={colIndex}
         style={{
           width: widthOf(field),
-          ...(pinned && colIndex < frozenCount
+          ...(isStickyColumn({ pinned, isPhone, colIndex, frozenCount })
             ? { left: frozenLeft(colIndex) }
             : {}),
         }}
         className={cn(
           'group/cell relative flex shrink-0 items-center overflow-visible border-r border-border-default px-2',
+          // On touch the open button is always showing over the cell's right edge: keep the title's text out from under it,
+          // so a long name ends in an ellipsis instead of being cut mid-letter.
+          field.type === 'title' && '[@media(hover:none)]:pr-9',
           isCursor && 'z-20 ring-2 ring-inset ring-[var(--focus-ring-color)]',
-          pinned && colIndex < frozenCount
+          isStickyColumn({ pinned, isPhone, colIndex, frozenCount })
             ? cn(
                 'sticky z-10',
                 colIndex === frozenCount - 1 &&
@@ -1210,7 +1250,9 @@ export function TableView({
               // #1018 — the gutter header holds nothing: the count is the toolbar's "N of M", never a noun
               // squeezed into 56px ("1 / agent trigg…"). (#930 put it here; #659's "always on screen" is the
               // toolbar's, which is above the table and never scrolls.)
-              className={cn('flex w-14 shrink-0 items-center justify-center overflow-hidden bg-app', pinned && 'sticky left-0 z-30')}
+              // The row gutter always stays in place (not only when a column is pinned): it is the row's number and its selection.
+              className="sticky left-0 z-30 flex shrink-0 items-center justify-center overflow-hidden bg-app"
+              style={{ width: gutterW }}
             />
             {fields.slice(0, frozenCount).map((field, i) => (
               <HeaderCell
@@ -1221,7 +1263,7 @@ export function TableView({
                 fields={fields}
                 width={widthOf(field)}
                 readOnly={!schemaEditable}
-                sticky={pinned}
+                sticky={isStickyColumn({ pinned, isPhone, colIndex: i, frozenCount })}
                 stickyLeft={frozenLeft(i)}
                 stickyZ={30 + (frozenCount - i)}
                 isFirst={i === 0}
@@ -1229,10 +1271,7 @@ export function TableView({
                 onTogglePin={i === 0 ? togglePinned : undefined}
                 config={config}
                 onPatch={onPatch}
-                onResize={(w) => {
-                  setWidths((prev) => ({ ...prev, [field.id]: w }));
-                  onColumnResize?.(field.id, w);
-                }}
+                onResize={(w) => resizeColumn(field.id, w)}
               />
             ))}
             <DndContext
@@ -1268,10 +1307,7 @@ export function TableView({
                     config={config}
                     onPatch={onPatch}
                     onAddLookup={(id) => setAddingField({ type: 'lookup', relationId: id })}
-                    onResize={(w) => {
-                      setWidths((prev) => ({ ...prev, [field.id]: w }));
-                      onColumnResize?.(field.id, w);
-                    }}
+                    onResize={(w) => resizeColumn(field.id, w)}
                   />
                 ))}
                 {colRightSpacer > 0 && <div key="__hdr-r" style={{ width: colRightSpacer, flexShrink: 0 }} />}
@@ -1323,9 +1359,10 @@ export function TableView({
                   style={{ top: item.start, height: rowHeight }}
                 >
                   <div
+                    style={{ width: gutterW }}
                     className={cn(
-                      'relative flex w-14 shrink-0 items-center justify-center',
-                      pinned && 'sticky left-0 z-10',
+                      // Always sticky, like the header's gutter: the row number and its checkbox stay put while the row scrolls.
+                      'sticky left-0 z-10 flex shrink-0 items-center justify-center',
                       selected.has(row.id) ? 'bg-active' : 'bg-card group-hover:bg-hover',
                       agencyEdge?.className,
                     )}
