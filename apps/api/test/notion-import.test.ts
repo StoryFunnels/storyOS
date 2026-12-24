@@ -529,6 +529,25 @@ describe('what cannot come across is reported, not hidden', () => {
     expect(r.report.detail.blocks.dropped_where.some((d: { type: string; why: string }) => d.type === 'image' && d.why.includes('could not be copied'))).toBe(true);
   });
 
+  it('a file whose address is NOT a Notion file host is never requested, never gets the token, and is reported as not copied (not silently dropped)', async () => {
+    const { ws, member } = await freshWorkspace('foreign file host');
+    const f = makeFake(member);
+    const photo = flat(f.blocks[NT.riverside]).find((b) => b['type'] === 'image' && b['image'].type === 'file')!;
+    photo['image'].file.url = 'https://evil.example.org/uploads/site-photo.png?sig=1';
+    svc.seams = { transport: f.transport, sleep: async () => undefined };
+    const r = await runImport(ws, undefined, [`database:${NT.clients}`]);
+    expect(r.status.state).toBe('done');
+    expect(f.requests.filter((x) => x.host === 'evil.example.org')).toHaveLength(0); // the host was not asked for anything
+    expect(f.otherCalls()).toHaveLength(0);
+    for (const req of f.requests.filter((x) => x.host !== 'api.notion.com')) expect(JSON.stringify(req.headers) + (req.authorization ?? '')).not.toContain(TOKEN);
+    const rid = (await recordIdOf(ws, NT.riverside))!;
+    expect(JSON.stringify(await bodyOf(rid))).not.toContain('evil.example.org'); // never left linked
+    const named = r.report.did_not_come_across.find((x: { what: string }) => x.what.startsWith('File site-photo.png'));
+    expect(named?.why).toContain('not one of Notion');
+    expect(r.report.detail.blocks.dropped_where.some((d: { type: string; why: string }) => d.type === 'image' && d.why.includes('could not be copied'))).toBe(true);
+    expect(r.report.detail.files.failed).toBeGreaterThanOrEqual(1);
+  });
+
   it('a file whose bytes are not what its name says, and one over the limit, are reported and leave nothing behind', async () => {
     const { ws, member } = await freshWorkspace('badfiles');
     const f = makeFake(member);
