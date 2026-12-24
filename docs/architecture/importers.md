@@ -125,6 +125,14 @@ put back, and the report says so. A run is chunked and checkpointed after every 
 heartbeat gone stale) is taken over by the next start for the same bases and finished. The lock is per workspace and a second start while
 the heartbeat is fresh is a 409. The resumed run ends where a clean one ends (compared record for record and link for link in the tests).
 
+**Where it landed (ticket #1533).** Each base becomes its own space, and the report's `detail.spaces` names them: `[{ id, name }]`, one per base
+that has made its space, in the run's base order (a partial run lists the spaces made so far). The ids come from the run state's `bases[...].space_id`,
+and the list goes through `SpacesService.list`, the sidebar's own door (`visibleSpaceIds`, another member's personal space excluded, deleted spaces
+excluded), never `assertSpace`: a space the caller's sidebar would not show is not named, and a space deleted since the import is left out rather than
+an error. The name is the space's current name. It is additive: `detail` gains a last key and nothing else in the report moves
+(`test/fixtures/airtable/report-before-ticket-1533.json` is the report as it was before, compared byte for byte). A second source that makes
+spaces should do the same through this path, not through its own check.
+
 **How each type maps** (the table is data in `airtable-mapping.ts`, so a recorded real answer needs no code change):
 
 | Airtable | StoryOS | Note |
