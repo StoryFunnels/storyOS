@@ -2,6 +2,7 @@ import { cva } from 'class-variance-authority';
 import type { VariantProps } from 'class-variance-authority';
 import { useRef } from 'react';
 import { cn } from '@/lib/utils';
+import { TOUCH_Y } from '@/lib/touch-target';
 
 /**
  * #738 — the one primitive the redesign prototypes needed that did not exist.
@@ -51,7 +52,7 @@ import { cn } from '@/lib/utils';
  * nothing announced the group or which member was chosen.
  */
 const segmentedItemVariants = cva(
-  'rounded-[calc(var(--radius-control)-2px)] transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-50',
+  `rounded-[calc(var(--radius-control)-2px)] transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-50 ${TOUCH_Y}`,
   {
     variants: {
       size: {
