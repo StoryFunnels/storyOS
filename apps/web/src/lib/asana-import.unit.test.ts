@@ -59,7 +59,8 @@ describe('the Asana chooser (ticket #1505)', () => {
     const p = { preview_id: 'p', expires_at: '', total: null, counts: {}, mapping: [], will_not_come_across: [], detail: { projects: [{ id: '100', name: 'Roadmap', workspace: 'Pinewood Co', team: 'Product', tasks: 40, sections: [], fields: 3 }, { id: '101', name: 'Bugs', workspace: 'Pinewood Co', team: 'Product', tasks: null, sections: [], fields: 2 }] } } as AsanaPreview;
     expect(sizeWords(items[2]!, p)).toBe('40 tasks');
     expect(sizeWords(items[3]!, p)).toBe('task count not known');
-    expect(sizeWords(items[4]!, p)).toBe('tasks counted in the preview');
+    expect(sizeWords(items[4]!, p, false)).toBe('not chosen');
+    expect(sizeWords(items[4]!, p, true)).toBe('tasks counted in the preview');
   });
 });
 
@@ -99,9 +100,9 @@ describe('the options and the preview (ticket #1505)', () => {
     expect(asanaHeadline({ ...base, total: null, counts: { workspaces: 1, teams: 1, projects: 1 } })).toEqual(['1 space', '1 team folder', '1 project', 'task count not known yet']);
   });
   it('says a task in several projects arrives once, before the list and in the preview', () => {
-    expect(SEVERAL_PROJECTS_NOTE).toMatch(/arrives once, with a Projects relation to all of them/);
+    expect(SEVERAL_PROJECTS_NOTE).toMatch(/arrives once, in the chosen project with the lowest Asana id.*Projects relation to all of them/);
     const src = read('../components/settings/asana-import.tsx');
-    expect(src.match(/SEVERAL_PROJECTS_NOTE/g)!.length).toBeGreaterThanOrEqual(3);
+    expect(src.match(/SEVERAL_PROJECTS_NOTE/g)!.length).toBe(2);
     expect(src.indexOf('data-testid="asana-items"')).toBeLessThan(src.indexOf('<PreviewView preview'));
   });
 });
@@ -121,9 +122,9 @@ describe('the run and the report (ticket #1505)', () => {
     expect(sectionsNote(report())).toBeNull();
     expect(sectionsNote(report({ detail: { sections_not_used_as_status: { count: 0, examples: [] } } }))).toBeNull();
     const n = sectionsNote(report({ detail: { sections_not_used_as_status: { count: 2, examples: [{ task: 'Book venue', project: 'Roadmap', section: 'Later' }, { task: 'Pay rent', project: 'Office moves', section: 'Done' }] } } }))!;
-    expect(n.line).toMatch(/^2 sections were not used as Status: a task in several projects takes its Status from the project it lives in/);
+    expect(n.line).toMatch(/^2 sections were not used as Status: they belong to tasks in several projects/);
     expect(n.line).toMatch(/kept as text/);
-    expect(n.examples).toEqual(['Book venue, in Roadmap: Later', 'Pay rent, in Office moves: Done']);
+    expect(n.examples).toEqual(['Book venue: "Later" in Roadmap', 'Pay rent: "Done" in Office moves']);
     expect(sectionsNote(report({ detail: { sections_not_used_as_status: { count: 1, examples: [] } } }))!.line).toMatch(/^1 section was not used/);
   });
   it('reads comments, files, people and calls as facts, only from what the run gave', () => {
