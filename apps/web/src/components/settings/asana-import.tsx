@@ -172,7 +172,7 @@ export function AsanaImport({ ws }: { ws: string }) {
                       <span className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
                         <span className={r.depth === 0 ? 'font-semibold' : undefined}>{r.label}</span>
                         <span className="text-label text-muted">
-                          {r.item.kind === 'workspace' ? 'Workspace' : r.item.kind === 'team' ? 'Team' : 'Project'} · {sizeWords(r.item, preview)}
+                          {r.item.kind === 'workspace' ? 'Workspace' : r.item.kind === 'team' ? 'Team' : 'Project'} · {sizeWords(r.item, preview, covered || chosen.includes(r.item.id))}
                           {bringsBelow ? ' · everything below it comes too' : ''}
                         </span>
                       </span>
@@ -251,7 +251,6 @@ function PreviewView({ preview, stale, now }: { preview: AsanaPreview; stale: bo
         <strong className="font-semibold">Would create:</strong> {asanaHeadline(preview).join(' · ')}
       </p>
       {preview.detail?.task_counts && <p className="text-label text-muted">{preview.detail.task_counts}</p>}
-      <p className="text-body text-ink-secondary">{SEVERAL_PROJECTS_NOTE}</p>
       {calls && (
         <div className="flex flex-col gap-1" data-testid="asana-call-limit">
           {callLimitWords(calls).map((line, i) => (

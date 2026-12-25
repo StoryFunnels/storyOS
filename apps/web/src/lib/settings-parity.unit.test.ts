@@ -304,6 +304,7 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/export/page.tsx": { link: 1 },
   "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, switch: 1, disclosure: 1 }, // ticket #1404: the Time off switch (admins only)
   "app/w/[ws]/settings/integrations/[provider]/page.tsx": { link: 1 },
+  "app/w/[ws]/settings/integrations/asana/page.tsx": { link: 1 }, // ticket #1505: the link to Asana's help for making a token
   "app/w/[ws]/settings/integrations/delegate-agent/page.tsx": { button: 1, link: 1 },
   "app/w/[ws]/settings/integrations/github/page.tsx": { button: 5, link: 1, field: 3, choice: 3, switch: 4, disclosure: 1 }, // ticket #1285: the review settings sit in the shared AdvancedSection; ticket #1348: their three native selects are MenuSelects
   "app/w/[ws]/settings/integrations/google-calendar/page.tsx": { button: 8, link: 1, field: 2, nativeSelect: 8, confirm: 1 },

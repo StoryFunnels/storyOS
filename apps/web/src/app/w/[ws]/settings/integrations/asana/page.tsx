@@ -38,7 +38,7 @@ export default function AsanaIntegrationPage() {
           steps={[
             {
               label: 'Make a personal access token in Asana',
-              description: 'In Asana, open your profile photo, My settings, then Apps, and make a personal access token. It can read whatever you can read. It is only read, never written.',
+              description: 'Make a personal access token in Asana (the link under these steps shows how). It can read whatever you can read. It is only read, never written.',
               complete: connected,
             },
             {
@@ -53,6 +53,9 @@ export default function AsanaIntegrationPage() {
             },
           ]}
         />
+        <p className="mt-2 text-label text-muted">
+          <a href="https://developers.asana.com/docs/personal-access-token" target="_blank" rel="noreferrer" className="text-ink underline underline-offset-2">Asana&apos;s help</a> shows how to make a token.
+        </p>
       </SetupDisclosure>
       <AsanaImport ws={ws} />
     </div>

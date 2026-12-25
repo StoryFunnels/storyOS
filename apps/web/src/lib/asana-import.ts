@@ -64,7 +64,7 @@ export interface AsanaReport {
 }
 
 /** What every preview says about a task that sits in several of the chosen projects (the rule is the API's; the words are the screen's). */
-export const SEVERAL_PROJECTS_NOTE = 'A task that is in several of the projects you choose arrives once, with a Projects relation to all of them.';
+export const SEVERAL_PROJECTS_NOTE = 'A task that is in several of the projects you choose arrives once, in the chosen project with the lowest Asana id (or the one an earlier import already put it in), with a Projects relation to all of them. Its Status comes from its section in that project.';
 
 export interface ChooserRow {
   item: AsanaItem;
@@ -105,14 +105,15 @@ export function coveredByChoice(row: ChooserRow, chosen: readonly string[]): boo
 }
 
 /** What a row says about its size: the projects it holds, and a task count only when a preview gave one (the list never has them). */
-export function sizeWords(item: AsanaItem, preview: AsanaPreview | null): string {
+export function sizeWords(item: AsanaItem, preview: AsanaPreview | null, selected = true): string {
   const parts: string[] = [];
   const p = item.counts?.projects;
   if (item.kind !== 'project' && typeof p === 'number') parts.push(`${p.toLocaleString('en-US')} ${p === 1 ? 'project' : 'projects'}`);
   if (item.kind === 'project') {
     const d = preview?.detail?.projects?.find((x) => x.id === item.id.replace(/^project:/, '') || x.id === item.id);
     if (d) parts.push(d.tasks === null ? 'task count not known' : `${d.tasks.toLocaleString('en-US')} ${d.tasks === 1 ? 'task' : 'tasks'}`);
-    else parts.push('tasks counted in the preview');
+    // A previewed project the preview did not cover: say it was not chosen, rather than promise a count that will not come.
+    else parts.push(preview && !selected ? 'not chosen' : 'tasks counted in the preview');
   }
   return parts.join(' · ');
 }
@@ -216,7 +217,7 @@ export function sectionsNote(report: AsanaReport): { line: string; examples: str
   if (!s || s.count === 0) return null;
   const n = s.count.toLocaleString('en-US');
   return {
-    line: `${n} ${s.count === 1 ? 'section was' : 'sections were'} not used as Status: a task in several projects takes its Status from the project it lives in, and its sections in the others are kept as text in "Sections in other projects".`,
-    examples: s.examples.map((e) => `${e.task}, in ${e.project}: ${e.section}`),
+    line: `${n} ${s.count === 1 ? 'section was' : 'sections were'} not used as Status: they belong to tasks in several projects, and only the section in the project the task was placed in sets its Status. The others are kept as text in "Sections in other projects".`,
+    examples: s.examples.map((e) => `${e.task}: "${e.section}" in ${e.project}`),
   };
 }
