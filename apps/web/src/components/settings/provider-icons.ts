@@ -38,6 +38,7 @@ export const PROVIDER_ICONS: Record<ProviderPageId, LucideIcon> = {
   apify: Workflow,
   airtable: Workflow,
   clickup: Workflow,
+  monday: Workflow,
   asana: Workflow,
   notion: Workflow,
   openai: Sparkles,

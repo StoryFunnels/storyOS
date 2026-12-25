@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'airtable' | 'clickup' | 'notion' | 'asana' | 'openai'
+  | 'apify' | 'airtable' | 'clickup' | 'monday' | 'notion' | 'asana' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -260,6 +260,13 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'A personal API token, to import spaces, folders and lists',
     backing: { kind: 'connections', providers: ['clickup'], connect: [{ providerId: 'clickup', label: 'Connect ClickUp' }] },
     disconnectEffect: 'The ClickUp import stops being able to read your spaces. Everything already imported stays.',
+  },
+  {
+    id: 'monday',
+    label: 'monday.com',
+    blurb: 'A personal API token, to import boards, items and updates',
+    backing: { kind: 'connections', providers: ['monday'], connect: [{ providerId: 'monday', label: 'Connect monday.com' }] },
+    disconnectEffect: 'The monday.com import stops being able to read your boards. Everything already imported stays.',
   },
   {
     id: 'notion',

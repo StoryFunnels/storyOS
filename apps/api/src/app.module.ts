@@ -35,6 +35,7 @@ import { ImportsModule } from './imports/imports.module';
 import { AirtableImportModule } from './airtable-import/airtable-import.module';
 import { AsanaImportModule } from './asana-import/asana-import.module';
 import { ClickUpImportModule } from './clickup-import/clickup-import.module';
+import { MondayImportModule } from './monday-import/monday-import.module';
 import { NotionImportModule } from './notion-import/notion-import.module';
 import { CopyRecordModule } from './copy-record/copy-record.module';
 import { AutomationsModule } from './automations/automations.module';
@@ -120,6 +121,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     AirtableImportModule,
     AsanaImportModule,
     ClickUpImportModule,
+    MondayImportModule,
     NotionImportModule,
     CopyRecordModule,
     AutomationsModule,

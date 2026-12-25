@@ -276,6 +276,7 @@ export const BRAND_ICON_META: BrandIconMeta[] = [
   { slug: 'asana', name: 'Asana', keywords: 'asana tasks project-management' },
   { slug: 'trello', name: 'Trello', keywords: 'trello board kanban tasks' },
   { slug: 'clickup', name: 'ClickUp', keywords: 'clickup tasks project-management' },
+  { slug: 'monday', name: 'monday.com', keywords: 'monday monday.com boards tasks project-management' },
   { slug: 'coda', name: 'Coda', keywords: 'coda docs workspace' },
   { slug: 'miro', name: 'Miro', keywords: 'miro whiteboard collaboration' },
   { slug: 'loom', name: 'Loom', keywords: 'loom video recording screen-record' },
