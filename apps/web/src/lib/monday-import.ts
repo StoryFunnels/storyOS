@@ -127,7 +127,7 @@ export function mondayHeadline(p: MondayPreview): string[] {
   if (p.total !== null) out.push(n(p.total, 'item', 'items') as string);
   else out.push(known > 0 ? `at least ${f(known)} items (${f(missing)} ${missing === 1 ? 'board' : 'boards'} not counted)` : 'item count not known yet');
   const withSubitems = boards.filter((b) => b.subitems !== null).length;
-  if (withSubitems > 0) out.push(`${f(withSubitems)} subitems ${withSubitems === 1 ? 'database' : 'databases'} (subitems are counted as it runs)`);
+  if (withSubitems > 0) out.push(`${f(withSubitems)} ${withSubitems === 1 ? 'database' : 'databases'} for subitems (subitems are counted as it runs)`);
   return out;
 }
 

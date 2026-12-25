@@ -106,7 +106,7 @@ describe('the options and the preview (ticket #1506)', () => {
   it('counts the boards that have a count, says how many it could not count, and names the subitems database', () => {
     const base = { preview_id: 'p', expires_at: '', mapping: [], will_not_come_across: [] };
     const boards = [{ id: '1', name: 'Roadmap', workspace: 'W', items: 80, fields: 5, subitems: 3 }, { id: '2', name: 'Bugs', workspace: 'W', items: null, fields: 4, subitems: null }];
-    expect(mondayHeadline({ ...base, total: null, counts: { workspaces: 1, boards: 2 }, detail: { boards } })).toEqual(['1 space', '2 boards', 'at least 80 items (1 board not counted)', '1 subitems database (subitems are counted as it runs)']);
+    expect(mondayHeadline({ ...base, total: null, counts: { workspaces: 1, boards: 2 }, detail: { boards } })).toEqual(['1 space', '2 boards', 'at least 80 items (1 board not counted)', '1 database for subitems (subitems are counted as it runs)']);
   });
   it('leaves out a zero count and says when the item count is not known', () => {
     const base = { preview_id: 'p', expires_at: '', mapping: [], will_not_come_across: [] };
