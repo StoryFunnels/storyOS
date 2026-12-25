@@ -23,6 +23,7 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import { MemberMatcher } from '../integrations/linear-import-support';
 import { markdownToBlocks } from '@storyos/schemas/markdown';
 import type { ImportContext, ImportListItem } from '../imports/import-source';
+import { errorForLog, itemRef, reportLine, reportTitle } from '../imports/report-label';
 import { AsanaApiError, AsanaClient, isAsanaGid } from './asana-client';
 import { asanaFilePolicy, FILE_FAILURE_WORDS } from './asana-files';
 import { asanaDate, descriptionBlocks, foreignCustomFields, membershipOf, NOT_IMPORTED, projectGidsOf, titleOf } from './asana-mapping';
@@ -344,7 +345,7 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
         await this.start({ membership: member, workspaceId: stale.workspace_id, userId: run.started_by }, run.items, run.options);
         resumed++;
       } catch (e) {
-        this.log.warn(`Could not resume the Asana import ${stale.run_id}: ${(e as Error).message}`);
+        this.log.warn(`Could not resume the Asana import ${stale.run_id}: ${errorForLog(e)}`);
       }
     }
     return resumed;
@@ -414,7 +415,7 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
       run.error = error instanceof AsanaApiError || error instanceof UnprocessableEntityException || error instanceof ConflictException
         ? error.message
         : 'The import stopped because of an unexpected error. Start it again to continue from where it stopped; if it stops again, the server log has the detail.';
-      if (!(error instanceof AsanaApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`Asana import ${runId} failed: ${(error as Error).stack ?? (error as Error).message}`);
+      if (!(error instanceof AsanaApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`Asana import ${runId} failed: ${errorForLog(error)}`);
       try {
         this.finalCounts(run, memory);
         run.api_calls = callsBefore + (client?.callCount ?? 0);
@@ -422,7 +423,7 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
         state = { ...state, runs: { ...state.runs, [runId]: run } };
         await this.store.merge(ws, { runs: this.trim(state.runs, runId), spaces: state.spaces, lists: state.lists, relations: state.relations });
       } catch (e) {
-        this.log.error(`Could not save the failed state of Asana import ${runId}: ${(e as Error).message}`);
+        this.log.error(`Could not save the failed state of Asana import ${runId}: ${errorForLog(e)}`);
       }
     }
     await this.store.release(ws, runId);
@@ -759,7 +760,7 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
     const subtasks = typeof task['num_subtasks'] === 'number' ? task['num_subtasks'] : 0;
     if (!wrote || subtasks <= 0) return;
     if (depth >= MAX_DEPTH) {
-      this.problem(run, `A task of "${plan.info.name}" (${task.gid}) has subtasks nested more than ${MAX_DEPTH} levels deep; the deeper ones were not imported.`);
+      this.problem(run, `The ${itemRef('task', task.name, task.gid)} of "${reportTitle(plan.info.name)}" has subtasks nested more than ${MAX_DEPTH} levels deep; the deeper ones were not imported.`);
       return;
     }
     let children: AsTask[];
@@ -767,7 +768,7 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
       children = await client.getSubtasks(task.gid);
     } catch (e) {
       if (this.isFatal(e)) throw e;
-      this.problem(run, `The subtasks of a task of "${plan.info.name}" (${task.gid}) could not be read: ${this.safeMessage(e)}`);
+      this.problem(run, `The subtasks of the ${itemRef('task', task.name, task.gid)} of "${reportTitle(plan.info.name)}" could not be read: ${this.safeMessage(e)}`);
       return;
     }
     for (const child of children) {
@@ -828,7 +829,7 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       if (this.isFatal(e)) throw e; // a stop of the whole run is not one record's problem
       memory.failedRecords++;
-      if (memory.failedRecords <= FAILED_RECORDS_CAP) this.problem(run, `A task of "${plan.info.name}" (${task.gid}) was not imported${typeof task['num_subtasks'] === 'number' && task['num_subtasks'] > 0 ? ' (nor its subtasks)' : ''}: ${this.safeMessage(e)}`);
+      if (memory.failedRecords <= FAILED_RECORDS_CAP) this.problem(run, `The ${itemRef('task', task.name, task.gid)} of "${reportTitle(plan.info.name)}" was not imported${typeof task['num_subtasks'] === 'number' && task['num_subtasks'] > 0 ? ' (nor its subtasks)' : ''}: ${this.safeMessage(e)}`);
       if (memory.failedRecords === FAILED_RECORDS_CAP + 1) this.problem(run, `More tasks were not imported; only the first ${FAILED_RECORDS_CAP} are listed. Start the import again to retry them.`);
       return false;
     }
@@ -1077,7 +1078,8 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
   // ───── the report ─────
 
   private problem(run: RunState, text: string): void {
-    if (run.report.problems.length < REPORT_LINES_CAP && !run.report.problems.includes(text)) run.report.problems.push(text);
+    const line = reportLine(text); // ticket #1564: one plain line, bounded, whatever a source's names held
+    if (run.report.problems.length < REPORT_LINES_CAP && !run.report.problems.includes(line)) run.report.problems.push(line);
   }
 
   private finishReport(plans: ProjectPlan[], run: RunState): void {
@@ -1130,6 +1132,16 @@ export class AsanaImportService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ───── status and report ─────
+
+  /**
+   * Ticket #1564 - the StoryOS space ids this run's projects were written into, in the run's project order, once each (the same `detail.spaces` as
+   * ticket #1558 gave ClickUp). A project not reached yet has no entry. Read from the project map, whose `space_id` is the space map's: a project
+   * is only reused while the two agree. A run that is resumed reads the same maps, so a space is never listed twice.
+   */
+  async spaceIdsOf(workspaceId: string, run: RunState): Promise<string[]> {
+    const { lists } = await this.store.read(workspaceId);
+    return [...new Set(run.list_ids.map((id) => lists[id]?.space_id).filter((id): id is string => Boolean(id)))];
+  }
 
   async runOf(workspaceId: string, runId: string): Promise<RunState | null> {
     const state: AsanaState = await this.store.read(workspaceId);

@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
 import type { ImportContext, ImportListItem, ImportMappingLine, ImportPreviewResult, ImportReport, ImportRunStatus, ImportSelection, ImportSource, ImportStartRequest } from '../imports/import-source';
+import { reportTitle } from '../imports/report-label';
 import { ImportSourceRegistry } from '../imports/import-source';
 import { SpacesService } from '../workspaces/spaces.service';
 import { NOT_IMPORTED } from './trello-mapping';
@@ -177,7 +178,7 @@ export class TrelloImportSource implements ImportSource, OnModuleInit {
         ...r.attachments.failures.map((f) => ({ what: `File ${f.what}`, why: f.why })),
         ...r.people.unmatched.map((p) => ({ what: `Person ${p.name}${p.email ? ` <${p.email}>` : ''} (${p.count} card${p.count === 1 ? '' : 's'} or comment${p.count === 1 ? '' : 's'})`, why: 'not a member of this workspace, or Trello did not show an email, so the person was left empty (nobody is invited)' })),
         ...r.cells_not_written.map((c) => ({ what: `${c.count} cell(s) of ${c.field}`, why: c.reason })),
-        ...r.kept_your_edit.map((k) => ({ what: `Description of "${k.card}" (${k.where})`, why: 'kept your edit: it was changed in StoryOS since the last import, so this run left it as it is' })),
+        ...r.kept_your_edit.map((k) => ({ what: `Description of "${reportTitle(k.card)}" (${k.where})`, why: 'kept your edit: it was changed in StoryOS since the last import, so this run left it as it is' })),
       ],
       problems: [...(run.state === 'failed' && run.error ? [run.error] : []), ...r.problems],
       detail: {

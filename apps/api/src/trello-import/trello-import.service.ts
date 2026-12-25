@@ -20,6 +20,7 @@ import { MemberMatcher } from '../integrations/linear-import-support';
 import { canonicalJson } from '../agents/agent-contract.logic';
 import { markdownToBlocks } from '@storyos/schemas/markdown';
 import type { ImportContext, ImportListItem } from '../imports/import-source';
+import { errorForLog, itemRef, reportLine, reportTitle, titleOrId } from '../imports/report-label';
 import { isTrelloId, TrelloApiError, TrelloClient } from './trello-client';
 import { FILE_FAILURE_WORDS } from './trello-files';
 import { bodyBlocks, createdAtOfId, NOT_IMPORTED, titleOf, trelloDate } from './trello-mapping';
@@ -324,7 +325,7 @@ export class TrelloImportService implements OnModuleInit, OnModuleDestroy {
         await this.start({ membership: member, workspaceId: stale.workspace_id, userId: run.started_by }, run.items, run.options);
         resumed++;
       } catch (e) {
-        this.log.warn(`Could not resume the Trello import ${stale.run_id}: ${(e as Error).message}`);
+        this.log.warn(`Could not resume the Trello import ${stale.run_id}: ${errorForLog(e)}`);
       }
     }
     return resumed;
@@ -392,13 +393,13 @@ export class TrelloImportService implements OnModuleInit, OnModuleDestroy {
       run.error = error instanceof TrelloApiError || error instanceof UnprocessableEntityException || error instanceof ConflictException
         ? error.message
         : 'The import stopped because of an unexpected error. Connect Trello again and start the import again to continue from where it stopped; if it stops again, the server log has the detail.';
-      if (!(error instanceof TrelloApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`Trello import ${runId} failed: ${(error as Error).stack ?? (error as Error).message}`);
+      if (!(error instanceof TrelloApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`Trello import ${runId} failed: ${errorForLog(error)}`);
       try {
         this.finalCounts(run, memory);
         await this.endRun(ws, connectionId, run);
         await save();
       } catch (e) {
-        this.log.error(`Could not save the failed state of Trello import ${runId}: ${(e as Error).message}`);
+        this.log.error(`Could not save the failed state of Trello import ${runId}: ${errorForLog(e)}`);
       }
     }
     await this.store.release(ws, runId);
@@ -416,7 +417,7 @@ export class TrelloImportService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       run.credential_deleted = false;
       this.problem(run, 'The Trello key and token could not be deleted automatically. Delete the Trello connection on the Trello page under Settings, Integrations, and revoke the token in Trello.');
-      this.log.error(`Could not delete the Trello connection after import ${run.run_id}: ${(e as Error).message}`);
+      this.log.error(`Could not delete the Trello connection after import ${run.run_id}: ${errorForLog(e)}`);
     }
   }
 
@@ -662,7 +663,7 @@ export class TrelloImportService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       if (this.isFatal(e)) throw e; // a stop of the whole run is not one card's problem
       memory.failedCards++;
-      if (memory.failedCards <= FAILED_CARDS_CAP) this.problem(run, `A card of "${board}" (${card.id}) was not imported: ${this.safeMessage(e)}`);
+      if (memory.failedCards <= FAILED_CARDS_CAP) this.problem(run, `The ${itemRef('card', card.name, card.id)} of "${reportTitle(board)}" was not imported: ${this.safeMessage(e)}`);
       if (memory.failedCards === FAILED_CARDS_CAP + 1) this.problem(run, `More cards were not imported; only the first ${FAILED_CARDS_CAP} are listed. Start the import again to retry them.`);
       return false;
     }
@@ -688,7 +689,7 @@ export class TrelloImportService implements OnModuleInit, OnModuleDestroy {
     const [knownSource, knownStored] = (knownHash ?? '').split(':');
     const empty = currentHash === EMPTY_BODY;
     if (!empty && !(knownStored && currentHash.startsWith(knownStored))) {
-      run.report.kept_your_edit.push({ card: titleOf(card), where: `${board} (record ${recordId})` });
+      run.report.kept_your_edit.push({ card: titleOrId(card.name, card.id), where: `${reportTitle(board)} (record ${recordId})` });
       return;
     }
     if (!empty && knownSource === source) return; // nothing changed in Trello since the last run
@@ -769,7 +770,8 @@ export class TrelloImportService implements OnModuleInit, OnModuleDestroy {
   // ───── the report ─────
 
   private problem(run: RunState, text: string): void {
-    if (run.report.problems.length < REPORT_LINES_CAP && !run.report.problems.includes(text)) run.report.problems.push(text);
+    const line = reportLine(text); // ticket #1564: one plain line, bounded, whatever a source's names held
+    if (run.report.problems.length < REPORT_LINES_CAP && !run.report.problems.includes(line)) run.report.problems.push(line);
   }
 
   private finishReport(plans: BoardPlan[], run: RunState, includeArchived: boolean): void {

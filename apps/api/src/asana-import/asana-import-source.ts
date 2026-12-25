@@ -4,6 +4,7 @@ import { ImportSourceRegistry } from '../imports/import-source';
 import { NOT_IMPORTED } from './asana-mapping';
 import { asanaImportOptionsSchema, DEFAULT_MAX_API_CALLS } from './asana-options';
 import type { AsanaImportOptions } from './asana-options';
+import { SpacesService } from '../workspaces/spaces.service';
 import { AsanaImportService } from './asana-import.service';
 import { droppedOf } from './asana-plan';
 
@@ -26,6 +27,7 @@ export class AsanaImportSource implements ImportSource, OnModuleInit {
   constructor(
     private readonly asana: AsanaImportService,
     private readonly registry: ImportSourceRegistry,
+    private readonly spaces: SpacesService,
   ) {}
 
   onModuleInit(): void {
@@ -152,6 +154,18 @@ export class AsanaImportSource implements ImportSource, OnModuleInit {
     };
   }
 
+  /**
+   * Ticket #1564 - the spaces this run's projects landed in, so the screen can link to each: `{ id, name }` once each, in the run's project order
+   * (ticket #1558's shape). WHO MAY SEE A SPACE is the sidebar's own door, `SpacesService.list`: a space the caller's sidebar would not show is
+   * not named, and one deleted since is left out, not an error.
+   */
+  private async spacesOf(ctx: ImportContext, run: Awaited<ReturnType<AsanaImportService['runOf']>> & object): Promise<Array<{ id: string; name: string }>> {
+    const ids = await this.asana.spaceIdsOf(ctx.workspaceId, run);
+    if (ids.length === 0) return [];
+    const open = new Map((await this.spaces.list(ctx.membership)).map((s) => [s.id, s.name] as const));
+    return ids.filter((id) => open.has(id)).map((id) => ({ id, name: open.get(id)! }));
+  }
+
   async report(ctx: ImportContext, runId: string): Promise<ImportReport> {
     const run = await this.asana.runOf(ctx.workspaceId, runId);
     if (!run) return { state: 'unknown', counts: {}, did_not_come_across: [], problems: ['StoryOS has no Asana import with that id.'] };
@@ -174,6 +188,7 @@ export class AsanaImportSource implements ImportSource, OnModuleInit {
         sections_not_used_as_status: r.sections_not_used_as_status ?? { count: 0, examples: [] },
         people: { seen: r.people.seen, matched_to_members: r.people.matched, not_members: r.people.unmatched.length },
         api_calls: { used: run.api_calls, rate_limited_waits: run.rate_limited },
+        spaces: await this.spacesOf(ctx, run),
       },
     };
   }

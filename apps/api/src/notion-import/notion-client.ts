@@ -90,7 +90,7 @@ export function toPage(raw: unknown): NtPage | null {
     if (p['type'] === 'title') title = plain(p['title']).trim();
   }
   return {
-    id: raw['id'], title: title || 'Untitled', archived: raw['archived'] === true || raw['in_trash'] === true, parent: parentOf(raw['parent']), properties,
+    id: raw['id'], title: title || 'Untitled', ...(title ? {} : { untitled: true as const }), archived: raw['archived'] === true || raw['in_trash'] === true, parent: parentOf(raw['parent']), properties,
     ...(typeof raw['created_time'] === 'string' ? { created_time: raw['created_time'] } : {}),
     ...(typeof raw['last_edited_time'] === 'string' ? { last_edited_time: raw['last_edited_time'] } : {}),
     ...(typeof raw['url'] === 'string' ? { url: raw['url'] } : {}),
