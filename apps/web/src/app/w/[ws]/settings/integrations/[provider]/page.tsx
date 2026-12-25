@@ -12,6 +12,7 @@ const AFTER_CONNECT: Record<string, string> = {
   email: 'Choose this connection in a Send email button or automation action.',
   'custom-api': 'Choose this connection in an HTTP request button or automation action.',
   apify: 'Open the destination database, choose Sources, then add an Apify source.',
+  monday: 'Open Import from another tool, choose monday.com, then pick the workspaces or boards to bring across. Preview first: nothing is written until you start the import.',
   asana: 'Importing from Asana: ask a connected AI to preview an import from Asana, or use the import API. The screen for it is not built yet.',
   trello: 'Importing from Trello: ask a connected AI to preview an import from Trello, or use the import API. The screen for it is not built yet, and Trello needs an API key AND a token, so connect it through the API (provider trello, auth api_key and token) until it is. The connection is deleted when the import ends.',
   notion: 'Importing from Notion: ask a connected AI to preview an import from Notion, or use the import API. The screen for it is not built yet. In Notion, share each database or page you want with the integration (its Connections menu) or the import cannot see it.',

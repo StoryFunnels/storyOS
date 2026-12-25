@@ -214,6 +214,10 @@ The report of a ClickUp import (`GET /workspaces/{ws}/imports/runs/clickup/{run}
 took its lists, once each. The rules above hold unchanged: a partial run lists the spaces reached so far, a space the caller's sidebar does not show
 or one deleted since is left out, `[]` when none remain, and an unknown run id has no `detail`.
 
+The report of a monday.com import (`GET /workspaces/{ws}/imports/runs/monday/{run}/report`, and the same `report` action) carries the same `detail.spaces` (ticket #1506):
+one `{ id, name }` for each StoryOS space the run's boards were written into (a monday.com workspace becomes one, the main workspace "Main workspace"), in the order
+the run took its boards, once each, with the same visibility rules.
+
 ### Documents and folders
 
 `list_documents` / `get_document` / `create_document` / `update_document` / `delete_document`, and

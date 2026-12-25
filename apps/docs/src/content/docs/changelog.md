@@ -9,6 +9,7 @@ day the change reached the product.
 
 ## Week of 21 December 2026
 
+- **24 Dec** — **monday.com** can be imported: choose workspaces or boards and get a preview first that lists everything that will not come across and the API calls and query cost the import needs. Items and subitems, status labels, people (existing members only, nobody is invited), dates, connected boards as real relations, updates as comments with their author and date, and files copied into StoryOS; running it again updates instead of duplicating, and a long run waits out monday.com's limits and carries on after its daily limit. [Migrate from monday.com](/guides/migrate-from-monday/)
 - **24 Dec** — An agent's **Contract** has a page and a **Sign** screen: open it from the **Contract** card on the agent's page, read what waits for a signature and what is already in force, and sign the next version, or read every earlier one under **All versions**. [The contract an owner signs](/guides/runner/#the-contract-an-owner-signs)
 - **24 Dec** — An agent's own **raven** shows in the **Agents** list, in @-mentions of it, beside its comments and the approvals it caused, and on its rows in **Usage**. [Where the picture shows](/guides/runner/#how-an-agent-sounds-its-personality)
 - **24 Dec** — The **Usage** tab chart shows the last eight weeks and its answer to "Is it going up?" names the agent behind the rise; **By model** says which agents used each model, an opened agent shows its models, and the rows fit a phone. [The Usage tab](/guides/runner/#usage-and-estimated-cost)
