@@ -5,15 +5,19 @@ sidebar:
   order: 7
 ---
 
+:::caution
+Not available on app.storyos.dev yet.
+:::
+
 StoryOS reads Asana through Asana's own API and builds what you choose: each **workspace** (or organization)
 becomes a space, each **team** a folder in it, each **project** a database, each **task** (and subtask) a record,
 and every subtask, dependency and project membership **one real relation**. Nothing is written to Asana. You
 always see a **preview first**, and running the import again updates what it made instead of making a second copy.
 
-You can run it from the screen (**Settings → Integrations → Asana**, for admins), over the API, or from a
-connected AI (the `import_from_tool` tool, `source: asana`).
+You can run it over the API or from a connected AI (the `import_from_tool` tool, `source: asana`). The screen
+for it is still being built.
 
-**From the screen.** Connect Asana on that page (below), then:
+**The steps.** Connect Asana (below), then:
 
 1. **Choose what to import.** Your workspaces, teams and projects are listed. Choosing a workspace or a team
    takes every active project in it.
@@ -101,7 +105,7 @@ not come across** (fields, people who are not members, files that could not be c
 against Asana's, and any dependency that pointed at a task that was not in the import.
 
 :::note
-This importer was built and tested against a simulated Asana written from Asana's public API documentation, not a
-live workspace. If something in your workspace comes across differently from what is described here, the report
+This importer has not yet been tried against a real Asana workspace. It was written from Asana's public API
+documentation. If something in your workspace comes across differently from what is described here, the report
 and a short note to support will tell us which field type to check first.
 :::

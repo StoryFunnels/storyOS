@@ -5,14 +5,18 @@ sidebar:
   order: 7
 ---
 
+:::caution
+Not available on app.storyos.dev yet.
+:::
+
 StoryOS reads Notion through Notion's own API and builds what you choose: each **database** becomes a database
 whose rows are records, **the text of each row's page becomes that record's document**, and a **page with its
 sub-pages** becomes documents in sidebar folders. Everything lands in one space called **Notion**. Nothing is
 written to Notion. You always see a **preview first**, and running the import again updates what it made instead
 of making a second copy.
 
-You can run it over the API or from a connected AI (the `import_from_tool` tool, `source: notion`). The screen
-for it is not built yet; the Notion page under **Settings → Integrations** is where you connect.
+You can run it from the screen (**Settings → Integrations → Notion**, for admins), over the API, or from a
+connected AI (the `import_from_tool` tool, `source: notion`).
 
 ## Connect Notion
 
@@ -112,8 +116,8 @@ database views (filters, sorts, boards, calendars), templates, synced databases,
 page nested inside a database row.
 
 :::note
-This importer was built and tested against a simulated Notion written from Notion's public API documentation
-(API version 2022-06-28), not a live workspace. If something in your workspace comes across differently from what
+This importer has not yet been tried against a real Notion workspace. It was written from Notion's public API
+documentation (API version 2022-06-28). If something in your workspace comes across differently from what
 is described here, the report and a short note to support will tell us which block or property type to check
 first.
 :::
