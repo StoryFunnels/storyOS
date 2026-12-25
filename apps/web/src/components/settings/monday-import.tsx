@@ -14,7 +14,10 @@ import {
   MAX_MAX_CALLS,
   MIN_MAX_CALLS,
   complexityWords,
+  DAILY_LIMITS,
   mondayHeadline,
+  wontComeLine,
+  skippedRow,
   mondayOutcomeLine,
   mondayPreviewBlocker,
   mondayPreviewMatches,
@@ -171,7 +174,7 @@ export function MondayImport({ ws }: { ws: string }) {
                       <span className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
                         <span className={r.depth === 0 ? 'font-semibold' : undefined}>{r.label}</span>
                         <span className="text-label text-muted">
-                          {r.item.kind === 'workspace' ? 'Workspace' : 'Board'} · {sizeWords(r.item)}
+                          {r.item.kind === 'workspace' ? 'Workspace' : 'Board'} · {sizeWords(r.item, r.item.kind === 'workspace' ? rows.filter((x) => x.coveredBy.includes(r.item.id)).map((x) => x.item) : [])}
                           {bringsBelow ? ' · everything below it comes too' : ''}
                         </span>
                       </span>
@@ -244,6 +247,8 @@ function PreviewView({ preview, stale, now }: { preview: MondayPreview; stale: b
   const expired = previewExpired(preview.expires_at, now);
   const calls = preview.detail?.api_calls;
   const complexity = preview.detail?.complexity;
+  // The per-plan list is said once, in the disclosure above; the API's own line for it would repeat it.
+  const wont = preview.will_not_come_across.filter((l) => !l.startsWith("monday.com limits each account's API calls per day")).map(wontComeLine);
   return (
     <div className="mt-4 flex flex-col gap-4" data-testid="monday-preview">
       {stale && <Problem>You changed the choice or the options after this preview, so it describes something else. Preview again before importing.</Problem>}
@@ -267,13 +272,16 @@ function PreviewView({ preview, stale, now }: { preview: MondayPreview; stale: b
               {line}
             </p>
           ))}
-          {preview.detail?.daily_call_limits && <p className="text-body text-ink-secondary">Daily call limits by plan: {preview.detail.daily_call_limits}.</p>}
         </div>
       )}
+      <details>
+        <summary className="cursor-pointer text-body font-medium text-ink">monday.com&apos;s limits by plan</summary>
+        <p className="mt-2 text-body text-ink-secondary">Calls a day: {DAILY_LIMITS.map(([plan, n]) => `${plan} ${n.toLocaleString('en-US')}`).join(', ')}; the count resets at midnight UTC. Complexity: {complexity?.limits ?? 'a personal token has 10 million complexity points a minute, one query at most 5 million'}. From monday.com&apos;s developer pages on rate limits, as read by the import on 2026-12-24.</p>
+      </details>
       <div>
-        <h3 className="mb-1 text-body font-semibold text-ink">What will not come across ({preview.will_not_come_across.length})</h3>
+        <h3 className="mb-1 text-body font-semibold text-ink">What will not come across ({wont.length})</h3>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-ink-secondary" data-testid="monday-wont-come">
-          {preview.will_not_come_across.map((line, i) => (
+          {wont.map((line, i) => (
             <li key={i}>{line}</li>
           ))}
         </ul>
@@ -318,6 +326,7 @@ function RunView({ ws, status, statusError, report, onAgain }: { ws: string; sta
           </ul>
         ) : null;
       }}
+      skipped={(r) => r.did_not_come_across.map(skippedRow)}
       facts={mondayReportFacts}
       onAgain={onAgain}
     />

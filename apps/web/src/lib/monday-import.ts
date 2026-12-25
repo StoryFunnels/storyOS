@@ -97,23 +97,64 @@ export function coveredByChoice(row: ChooserRow, chosen: readonly string[]): boo
   return row.coveredBy.some((id) => chosen.includes(id));
 }
 
-/** What a row says about its size: monday.com's own counts, or that it gave none (never 0). */
-export function sizeWords(item: MondayItem): string {
+/**
+ * What a row says about its size: monday.com's own counts, or that it gave none (never 0). A workspace whose total monday.com could not give
+ * (one of its boards has no count) says "at least" the sum of the boards that did, and how many it could not count.
+ */
+export function sizeWords(item: MondayItem, boards: readonly MondayItem[] = []): string {
   const c = item.counts ?? {};
-  const parts: string[] = [];
   const f = (n: number) => n.toLocaleString('en-US');
+  const parts: string[] = [];
   if (item.kind === 'workspace' && typeof c.boards === 'number') parts.push(`${f(c.boards)} ${c.boards === 1 ? 'board' : 'boards'}`);
-  parts.push(typeof c.items === 'number' ? `${f(c.items)} ${c.items === 1 ? 'item' : 'items'}` : 'item count not known');
+  if (typeof c.items === 'number') parts.push(`${f(c.items)} ${c.items === 1 ? 'item' : 'items'}`);
+  else {
+    const known = boards.reduce((n, b) => n + (typeof b.counts?.items === 'number' ? b.counts.items : 0), 0);
+    const missing = boards.filter((b) => typeof b.counts?.items !== 'number').length;
+    parts.push(item.kind === 'workspace' && known > 0 ? `at least ${f(known)} items${missing > 0 ? `, ${f(missing)} ${missing === 1 ? 'board' : 'boards'} not counted` : ''}` : 'item count not known');
+  }
   return parts.join(' · ');
 }
 
 export function mondayHeadline(p: MondayPreview): string[] {
   const c = p.counts;
+  const f = (n: number) => n.toLocaleString('en-US');
   const out: string[] = [];
-  const n = (v: number | null | undefined, one: string, many: string) => (typeof v === 'number' ? `${v.toLocaleString('en-US')} ${v === 1 ? one : many}` : null);
+  const n = (v: number | null | undefined, one: string, many: string) => (typeof v === 'number' ? `${f(v)} ${v === 1 ? one : many}` : null);
   for (const s of [n(c.workspaces, 'space', 'spaces'), n(c.boards, 'board', 'boards')]) if (s && !/^0 /.test(s)) out.push(s);
-  out.push(p.total === null ? 'item count not known yet' : (n(p.total, 'item', 'items') as string));
+  const boards = p.detail?.boards ?? [];
+  const known = boards.reduce((t, b) => t + (typeof b.items === 'number' ? b.items : 0), 0);
+  const missing = boards.filter((b) => typeof b.items !== 'number').length;
+  if (p.total !== null) out.push(n(p.total, 'item', 'items') as string);
+  else out.push(known > 0 ? `at least ${f(known)} items (${f(missing)} ${missing === 1 ? 'board' : 'boards'} not counted)` : 'item count not known yet');
+  const withSubitems = boards.filter((b) => b.subitems !== null).length;
+  if (withSubitems > 0) out.push(`${f(withSubitems)} subitems ${withSubitems === 1 ? 'database' : 'databases'} (subitems are counted as it runs)`);
   return out;
+}
+
+/** The preview's "will not come across" lines, in plain words: a dropped column is named by its title, not its id. */
+export function wontComeLine(line: string): string {
+  const m = /^(.+?) \/ (.+?) \([a-z_]+\): (.*)$/.exec(line);
+  if (!m) return line;
+  const why = m[3]!.replace(/\.$/, '');
+  return `${m[1]}: the "${m[2]}" column can't come across${why && !/^not supported$/i.test(why) ? ` (${why})` : ''}.`;
+}
+
+/** The same for a report row, `what` + `why` as the API gives them. */
+export function skippedRow(row: { what: string; why: string }): { what: string; why: string } {
+  const m = /^(.+?) \/ (.+?) \([a-z_]+\)$/.exec(row.what);
+  return m ? { what: `${m[1]}: the "${m[2]}" column`, why: row.why } : row;
+}
+
+/** The daily call limits by plan, smallest first: [plan, calls a day]. Source: developer.monday.com, Rate limits (as read by the API on 2026-12-24). */
+export const DAILY_LIMITS: ReadonlyArray<readonly [string, number]> = [['Free', 200], ['Standard and Basic', 1000], ['Pro', 10000], ['Enterprise', 25000]];
+
+/** The answer first: which plan's daily limit covers this many calls. */
+export function dailyAnswer(calls: number): string {
+  const f = (n: number) => n.toLocaleString('en-US');
+  const fit = DAILY_LIMITS.find(([, n]) => calls <= n);
+  if (!fit) return `That is more than any plan's daily limit (${f(DAILY_LIMITS[DAILY_LIMITS.length - 1]![1])} a day), so the import will take more than one day: it stops when monday.com says the limit is used up and carries on when you start it again.`;
+  if (fit[0] === 'Free') return `Even a Free plan's ${f(fit[1])} calls a day covers it.`;
+  return `A Free plan's ${f(DAILY_LIMITS[0]![1])} calls a day is not enough: you need ${fit[0]} (${f(fit[1])} a day) or more, or the import stops at the daily limit and carries on when you start it again.`;
 }
 
 export function mondayPreviewBlocker(input: { connected: boolean; chosen: number; busy: boolean; limitOk: boolean }): string | null {
@@ -140,7 +181,7 @@ export function mondayPreviewMatches(previewed: PreviewedChoice | null, now: Omi
 /** The call limit in the preview: one line of numbers, one more only when the import needs more than the limit. */
 export function callLimitWords(calls: { import_estimate: number; limit_for_the_run: number }): string[] {
   const { import_estimate: need, limit_for_the_run: limit } = calls;
-  const lines = [`About ${need.toLocaleString('en-US')} calls of your ${limit.toLocaleString('en-US')} limit.`];
+  const lines = [`About ${need.toLocaleString('en-US')} calls of your ${limit.toLocaleString('en-US')} limit. ${dailyAnswer(need)}`];
   if (need > limit) lines.push('That is more than the limit, so the import will stop before the call that would pass it. Start it again to carry on.');
   return lines;
 }

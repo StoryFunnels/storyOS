@@ -38,7 +38,7 @@ export default function MondayIntegrationPage() {
           steps={[
             {
               label: 'Get your personal API token in monday.com',
-              description: 'In monday.com, open your avatar, then Developers, then My access tokens, and copy your personal token. It can read whatever you can read. It is only read, never written.',
+              description: 'Copy your personal API token from monday.com (the link under these steps shows where). It can read whatever you can read. It is only read, never written.',
               complete: connected,
             },
             {
@@ -53,6 +53,9 @@ export default function MondayIntegrationPage() {
             },
           ]}
         />
+        <p className="mt-2 text-label text-muted">
+          <a href="https://developer.monday.com/api-reference/docs/authentication" target="_blank" rel="noreferrer" className="text-ink underline underline-offset-2">monday.com&apos;s help</a> shows where to find your token.
+        </p>
       </SetupDisclosure>
       <MondayImport ws={ws} />
     </div>

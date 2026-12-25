@@ -5,6 +5,9 @@ import {
   callLimitWords,
   chooserRows,
   complexityWords,
+  dailyAnswer,
+  skippedRow,
+  wontComeLine,
   coveredByChoice,
   mondayHeadline,
   mondayOutcomeLine,
@@ -21,7 +24,7 @@ import {
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 const items: MondayItem[] = [
-  { id: 'workspace:main', name: 'Main workspace', kind: 'workspace', counts: { boards: 2, items: 120 } },
+  { id: 'workspace:main', name: 'Main workspace', kind: 'workspace', counts: { boards: 2, items: null } },
   { id: 'board:1', name: 'Main workspace / Roadmap', kind: 'board', counts: { items: 80 } },
   { id: 'board:2', name: 'Main workspace / Bugs', kind: 'board', counts: { items: null } },
   { id: 'workspace:7', name: 'Sales', kind: 'workspace', counts: { boards: 1, items: null } },
@@ -43,7 +46,9 @@ describe('the monday.com chooser (ticket #1506)', () => {
     expect(coveredByChoice(by('board:1'), ['workspace:7'])).toBe(false);
   });
   it('says an item count monday.com did not give is not known, never 0, and keeps a real 0', () => {
-    expect(sizeWords(items[0]!)).toBe('2 boards · 120 items');
+    expect(sizeWords(items[0]!, [items[1]!, items[2]!])).toBe('2 boards · at least 80 items, 1 board not counted');
+    expect(sizeWords(items[0]!)).toBe('2 boards · item count not known');
+    expect(sizeWords({ ...items[0]!, counts: { boards: 2, items: 120 } })).toBe('2 boards · 120 items');
     expect(sizeWords(items[2]!)).toBe('item count not known');
     expect(sizeWords(items[3]!)).toBe('1 board · item count not known');
     expect(sizeWords(items[4]!)).toBe('1 item');
@@ -75,7 +80,7 @@ describe('the options and the preview (ticket #1506)', () => {
     expect(mondayPreviewMatches(was, { ...same, items: ['board:1'] })).toBe(false);
   });
   it('carries one line of calls, and one more only when the import needs more than the limit', () => {
-    expect(callLimitWords({ import_estimate: 260, limit_for_the_run: 5000 })).toEqual(['About 260 calls of your 5,000 limit.']);
+    expect(callLimitWords({ import_estimate: 40, limit_for_the_run: 5000 })).toEqual(['About 40 calls of your 5,000 limit. Even a Free plan\'s 200 calls a day covers it.']);
     expect(callLimitWords({ import_estimate: 9000, limit_for_the_run: 5000 })[1]).toMatch(/more than the limit.*stop before the call that would pass it.*Start it again to carry on/);
   });
   it('draws the complexity cost as "at least", says when there is no figure, and always says the per-minute limit', () => {
@@ -86,6 +91,23 @@ describe('the options and the preview (ticket #1506)', () => {
     expect(limits).toMatch(/10 million complexity points a minute/);
     expect(complexityWords({ ...c, estimated_points_for_the_import: null })[0]).toBe('The preview could not estimate the complexity cost.');
   });
+  it('leads with which plan covers the calls, and says when no plan does', () => {
+    expect(dailyAnswer(200)).toMatch(/Even a Free plan's 200 calls a day covers it/);
+    expect(dailyAnswer(201)).toMatch(/Free plan's 200 calls a day is not enough: you need Standard and Basic \(1,000 a day\)/);
+    expect(dailyAnswer(30000)).toMatch(/more than any plan's daily limit \(25,000 a day\).*carries on when you start it again/);
+  });
+  it('names a dropped column by its title, not its id, and leaves other lines as given', () => {
+    expect(wontComeLine('Roadmap / Time tracking (time_tracking): not supported.')).toBe('Roadmap: the "Time tracking" column can\'t come across.');
+    expect(wontComeLine('Roadmap / Formula (formula): a formula is copied once as plain values')).toBe('Roadmap: the "Formula" column can\'t come across (a formula is copied once as plain values).');
+    expect(wontComeLine('Files are downloaded and stored in StoryOS during the import.')).toBe('Files are downloaded and stored in StoryOS during the import.');
+    expect(skippedRow({ what: 'Roadmap / Time tracking (time_tracking)', why: 'not supported' })).toEqual({ what: 'Roadmap: the "Time tracking" column', why: 'not supported' });
+    expect(skippedRow({ what: 'File brief.pdf', why: 'too large' })).toEqual({ what: 'File brief.pdf', why: 'too large' });
+  });
+  it('counts the boards that have a count, says how many it could not count, and names the subitems database', () => {
+    const base = { preview_id: 'p', expires_at: '', mapping: [], will_not_come_across: [] };
+    const boards = [{ id: '1', name: 'Roadmap', workspace: 'W', items: 80, fields: 5, subitems: 3 }, { id: '2', name: 'Bugs', workspace: 'W', items: null, fields: 4, subitems: null }];
+    expect(mondayHeadline({ ...base, total: null, counts: { workspaces: 1, boards: 2 }, detail: { boards } })).toEqual(['1 space', '2 boards', 'at least 80 items (1 board not counted)', '1 subitems database (subitems are counted as it runs)']);
+  });
   it('leaves out a zero count and says when the item count is not known', () => {
     const base = { preview_id: 'p', expires_at: '', mapping: [], will_not_come_across: [] };
     expect(mondayHeadline({ ...base, total: 120, counts: { workspaces: 1, boards: 2 } })).toEqual(['1 space', '2 boards', '120 items']);
@@ -93,7 +115,7 @@ describe('the options and the preview (ticket #1506)', () => {
   });
   it('says the daily limit and the complexity before Import, and offers Import only from a fresh preview', () => {
     const src = read('../components/settings/monday-import.tsx');
-    expect(src).toContain('Daily call limits by plan');
+    expect(src).toContain("monday.com&apos;s limits by plan");
     expect(src).toContain('complexityWords(complexity)');
     expect(src).toMatch(/<Button disabled=\{sBlock !== null\}/);
     expect(src.indexOf('<PreviewView')).toBeLessThan(src.indexOf('title="Import"'));
