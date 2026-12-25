@@ -290,8 +290,8 @@ const PINS: Record<string, Counts> = {
   // Ticket #258: the run and the report moved to the shared import-run.tsx, so the Resume button and the two links live there.
   "components/settings/clickup-import.tsx": { button: 2, field: 3, disclosure: 2 },
   "components/settings/import-run.tsx": { button: 1, link: 2 },
-  // Ticket #258: the Notion import. Buttons: Preview and Import. Fields: the database/page checkboxes, "Count the rows", "Bring each page's body", and the two limit boxes. Disclosure: the mapping. Link: Notion's help for making a connection.
-  "components/settings/notion-import.tsx": { button: 2, field: 5, disclosure: 1, link: 1 },
+  // Ticket #258: the Notion import. Buttons: Preview and Import. Fields: the database/page checkboxes, "Count the rows", "Bring each page's body", and the two limit boxes. Disclosure: the mapping. Links: Notion's help for making a connection, and each kept document.
+  "components/settings/notion-import.tsx": { button: 2, field: 5, disclosure: 1, link: 2 },
   "components/views/query-error.tsx": { button: 1 },
   "app/w/[ws]/settings/account/page.tsx": { button: 8, field: 5, disclosure: 1, confirm: 2 },
   "app/w/[ws]/settings/agent-rules/page.tsx": { switch: 1, link: 1, disclosure: 1 },

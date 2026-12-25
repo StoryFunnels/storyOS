@@ -11,6 +11,7 @@ import {
   blockWords,
   droppedBlockLine,
   isKeptEditProse,
+  keptPlace,
   previewWontCome,
   reportSkipped,
   sizeWords,
@@ -189,6 +190,15 @@ describe('the run and the report (ticket #258)', () => {
     expect(src).toContain('<ImportSpacesLine');
     expect(src).not.toMatch(/api_key|access_token|password|secret|type="password"/i);
     expect(src).not.toMatch(/auth\./);
+  });
+});
+
+describe('where a kept page is (ticket #258, design review)', () => {
+  it('names a record by its database and links a document, and never shows an id as text', () => {
+    expect(keptPlace('Pinewood Tasks (record r9)')).toEqual({ text: 'in Pinewood Tasks', documentId: null });
+    expect(keptPlace('Tasks (v2) (record r9)')).toEqual({ text: 'in Tasks (v2)', documentId: null });
+    expect(keptPlace('document d1')).toEqual({ text: 'a document', documentId: 'd1' });
+    expect(keptPlace('somewhere new')).toEqual({ text: 'somewhere new', documentId: null });
   });
 });
 

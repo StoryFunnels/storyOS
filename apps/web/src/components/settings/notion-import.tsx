@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -25,6 +26,7 @@ import {
   chooserGroups,
   isKeptEditProse,
   keptEdits,
+  keptPlace,
   notionHeadline,
   notionOptionsBody,
   notionOutcomeLine,
@@ -339,11 +341,19 @@ function RunView({ ws, status, statusError, report, onAgain }: { ws: string; sta
             <h3 className="mb-1 text-body font-semibold text-ink">Kept your edit ({kept.length})</h3>
             <p className="mb-1 text-label text-muted">These page bodies were changed in StoryOS since the last import, so this run left them as they are.</p>
             <ul className="flex list-disc flex-col gap-0.5 pl-5 text-body text-ink-secondary">
-              {kept.map((k, i) => (
-                <li key={i}>
-                  <span className="text-ink">{k.page}</span>: {k.where}
-                </li>
-              ))}
+              {kept.map((k, i) => {
+                const place = keptPlace(k.where);
+                return (
+                  <li key={i}>
+                    {place.documentId ? (
+                      <Link href={`/w/${ws}/doc/${place.documentId}`} className="text-ink underline underline-offset-2">{k.page}</Link>
+                    ) : (
+                      <span className="text-ink">{k.page}</span>
+                    )}
+                    {place.documentId ? '' : `, ${place.text}`}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null;

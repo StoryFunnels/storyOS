@@ -17,7 +17,7 @@ const REPLACEABLE: Record<string, { field: string; label: string; help: string }
   asana: { field: 'api_key', label: 'New personal access token', help: 'The new token is checked with Asana before it is saved. It reads what the person who made it can read.' },
   clickup: { field: 'api_key', label: 'New personal API token', help: 'The new token is checked with ClickUp before it is saved. It starts with pk_ and reads what the person who made it can read.' },
   monday: { field: 'api_key', label: 'New personal API token', help: 'The new token is checked with monday.com before it is saved. It reads what the person who made it can read.' },
-  notion: { field: 'api_key', label: 'New integration token', help: 'The new token is checked with Notion before it is saved. Share each database and page to import with the integration in Notion, or the import cannot see it.' },
+  notion: { field: 'api_key', label: 'New connection token', help: 'The new token is checked with Notion before it is saved. Share each database and page to import with the connection in Notion, or the import cannot see it.' },
   openai: { field: 'api_key', label: 'New API key', help: 'The new key is checked with OpenAI before it is saved.' },
   resend: { field: 'api_key', label: 'New API key', help: 'The new key is checked with Resend before it is saved. The from address stays as it is.' },
   shopify: { field: 'access_token', label: 'New Admin API access token', help: 'The new token is checked with Shopify before it is saved. The store stays as it is.' },

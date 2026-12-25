@@ -279,6 +279,18 @@ export function keptEdits(report: NotionReport): Array<{ page: string; where: st
   return report.detail?.kept_your_edit ?? [];
 }
 
+/**
+ * The API says where a kept page lives as text: `<database title> (record <id>)` or `document <id>`. The screen says it by title, never by id:
+ * a record reads "in <database>"; a document is linked to itself, since its id is all the link needs.
+ */
+export function keptPlace(where: string): { text: string; documentId: string | null } {
+  const rec = /^(.*) \(record [^)]*\)$/.exec(where);
+  if (rec) return { text: `in ${rec[1]}`, documentId: null };
+  const doc = /^document (\S+)$/.exec(where);
+  if (doc) return { text: 'a document', documentId: doc[1]! };
+  return { text: where, documentId: null };
+}
+
 const KEPT_PROSE = /^Kept your edit:/;
 /** The report also says each kept page in the problems list, as prose; the screen draws the structured list, so it hides that copy. */
 export function isKeptEditProse(report: NotionReport, line: string): boolean {
