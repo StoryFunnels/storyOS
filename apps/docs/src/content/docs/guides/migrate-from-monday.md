@@ -5,18 +5,22 @@ sidebar:
   order: 7
 ---
 
+:::caution
+Not available on app.storyos.dev yet.
+:::
+
 StoryOS reads monday.com through its own API and builds what you choose: each **workspace** becomes a space,
 each **board** a database, each **item** a record, each board's **subitems** a second database linked to it,
 and every connected-boards column and dependency **one real relation**. Updates become comments and files are
 copied into StoryOS. Nothing is written to monday.com. You always see a **preview first**, and running the
 import again updates what it made instead of making a second copy.
 
-You can run it from the screen (**Settings → Integrations → monday.com**, for admins), over the API, or from a
-connected AI (the `import_from_tool` tool, `source: monday`).
+You can run it over the API or from a connected AI (the `import_from_tool` tool, `source: monday`). The screen
+for it is still being built.
 
 :::caution
-This importer was built and tested against a simulated monday.com written from monday.com's public developer
-documentation. It has **not** been run against a real monday.com workspace. The report tells you exactly what
+This importer was written from monday.com's public developer documentation. It has **not** yet been tried
+against a real monday.com workspace. The report tells you exactly what
 came across and what did not; if a column comes across differently from what is described here, that report and a
 short note to support will tell us which column type to check first.
 :::

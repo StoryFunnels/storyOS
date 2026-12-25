@@ -5,6 +5,10 @@ sidebar:
   order: 6
 ---
 
+:::caution
+Not available on app.storyos.dev yet.
+:::
+
 StoryOS reads ClickUp through ClickUp's own API and builds what you choose: each **space** becomes a space,
 each **folder** a folder in it, each **list** a database, each **task** (and subtask) a record, and every
 task link, dependency and subtask **one real relation**. Nothing is written to ClickUp. You always see a
@@ -107,7 +111,7 @@ too large, of a type StoryOS does not accept, or no longer there), each list's c
 any link that pointed at a task that was not in the import.
 
 :::note
-This importer was built and tested against a simulated ClickUp written from ClickUp's public API
-documentation, not a live workspace. If something in your workspace comes across differently from what is
+This importer has not yet been tried against a real ClickUp workspace. It was written from ClickUp's public
+API documentation. If something in your workspace comes across differently from what is
 described here, the report and a short note to support will tell us which field type to check first.
 :::

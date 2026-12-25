@@ -5,6 +5,10 @@ sidebar:
   order: 8
 ---
 
+:::caution
+Not available on app.storyos.dev yet.
+:::
+
 StoryOS reads Trello through Trello's own API and builds what you choose: each **Trello Workspace** becomes a
 space, each **board** a database, each **card** a record, and each **list** an option of the card's **Status**.
 Nothing is written to Trello. You always see a **preview first**, and running the import again updates what it
@@ -86,7 +90,7 @@ When it finishes, the report lists what was created and updated, the Trello call
 not come across**, and whether the connection was deleted.
 
 :::note
-This importer was built and tested against a simulated Trello written from Trello's public API documentation, not a
-live account. If something in your boards comes across differently from what is described here, the report and a
+This importer has not yet been tried against a real Trello account. It was written from Trello's public API
+documentation. If something in your boards comes across differently from what is described here, the report and a
 short note to support will tell us which answer to check first.
 :::
