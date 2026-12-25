@@ -152,6 +152,7 @@ describe('ConnectionsService.listProviders — tiers + availability (#345/#346)'
       clickup: 'api_key',
       monday: 'api_key',
       asana: 'api_key',
+      trello: 'api_key',
       notion: 'api_key',
       resend: 'api_key',
       smtp: 'api_key',
@@ -167,7 +168,7 @@ describe('ConnectionsService.listProviders — tiers + availability (#345/#346)'
   it('api_key providers are always connectable, in either deployment mode', () => {
     for (const isHosted of [true, false]) {
       const data = newService(isHosted).listProviders().data as unknown as Row[];
-      for (const id of ['apify', 'airtable', 'clickup', 'monday', 'notion', 'asana', 'resend', 'smtp', 'http', 'shopify']) {
+      for (const id of ['apify', 'airtable', 'clickup', 'monday', 'notion', 'asana', 'trello', 'resend', 'smtp', 'http', 'shopify']) {
         expect(byId(data, id).availability, `${id} @ hosted=${isHosted}`).toBe('connectable');
       }
     }

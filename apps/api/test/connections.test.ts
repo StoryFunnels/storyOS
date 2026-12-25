@@ -92,6 +92,7 @@ describe('connections registry (MN-252)', () => {
     expect(byId('clickup').tier).toBe('api_key'); // ticket #1504: a personal API token the person owns
     expect(byId('monday').tier).toBe('api_key'); // ticket #1506: a personal API token the person owns
     expect(byId('asana').tier).toBe('api_key'); // ticket #1505: a personal access token the person owns
+    expect(byId('trello').tier).toBe('api_key'); // ticket #1490: a key and token the person owns
     expect(byId('notion').tier).toBe('api_key'); // ticket #258: an internal integration token the person owns
     expect(byId('resend').tier).toBe('api_key');
     expect(byId('smtp').tier).toBe('api_key');
@@ -111,6 +112,7 @@ describe('connections registry (MN-252)', () => {
     expect(byId('clickup').availability).toBe('connectable');
     expect(byId('monday').availability).toBe('connectable');
     expect(byId('asana').availability).toBe('connectable');
+    expect(byId('trello').availability).toBe('connectable');
     expect(byId('notion').availability).toBe('connectable');
     expect(byId('http').availability).toBe('connectable');
     expect(byId('google').availability).toBe('operator_config');
