@@ -1,15 +1,13 @@
 'use client';
 
-import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, apiErrorMessage } from '@/lib/api';
 import { useDateFormat } from '@/lib/preferences';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { classifyStartFailure, previewExpired, reportSpaces, runIdFromSearch, shouldPollRun, startBlocker } from '@/lib/airtable-import';
+import { classifyStartFailure, previewExpired, startBlocker } from '@/lib/airtable-import';
 import {
   CLICKUP_START_FAILURE_WORDS,
   DEFAULT_MAX_CALLS,
@@ -32,6 +30,7 @@ import {
   type ClickUpRunStatus,
 } from '@/lib/clickup-import';
 import { ImportProblem as Problem, ImportSection as Section } from './import-parts';
+import { ImportRunView, ImportSpacesLine, useImportRun } from './import-run';
 
 interface SourceRow {
   source: string;
@@ -52,11 +51,7 @@ interface SourceRow {
  * The run is followed through `?run=<id>`, so a reload, or opening the page again, shows the same import instead of a blank form.
  */
 export function ClickUpImport({ ws }: { ws: string }) {
-  const qc = useQueryClient();
-  const router = useRouter();
-  const pathname = usePathname();
-  const search = useSearchParams();
-  const runId = runIdFromSearch(search.get('run'));
+  const { runId, follow, status, report, liveRun } = useImportRun<ClickUpRunStatus, ClickUpReport>(ws, 'clickup');
 
   const [chosen, setChosen] = useState<string[]>([]);
   const [comments, setComments] = useState(true);
@@ -118,8 +113,6 @@ export function ClickUpImport({ ws }: { ws: string }) {
     },
   });
 
-  const follow = (id: string | null) => router.replace(id ? `${pathname}?run=${encodeURIComponent(id)}` : pathname, { scroll: false });
-
   const start = useMutation({
     mutationFn: async () => {
       const { data, error, response } = await api.POST('/api/v1/workspaces/{ws}/imports', {
@@ -137,38 +130,10 @@ export function ClickUpImport({ ws }: { ws: string }) {
       }
       setStartNote(null);
       follow(data.run_id);
-      void qc.invalidateQueries({ queryKey: ['import-clickup-run', ws] });
     },
     onError: (e) => setStartNote(apiErrorMessage(e, 'Could not start the import')),
   });
 
-  const status = useQuery({
-    queryKey: ['import-clickup-run', ws, runId],
-    enabled: Boolean(runId),
-    queryFn: async () => {
-      const { data, error } = await api.GET('/api/v1/workspaces/{ws}/imports/runs/{source}/{run}', { params: { path: { ws, source: 'clickup', run: runId! } } } as never);
-      if (error) throw error;
-      return data as unknown as ClickUpRunStatus;
-    },
-    refetchInterval: (q) => (shouldPollRun(q.state.data) ? 2000 : false),
-  });
-  const finished = status.data && status.data.state !== 'running';
-  const report = useQuery({
-    queryKey: ['import-clickup-report', ws, runId],
-    enabled: Boolean(runId) && Boolean(finished),
-    queryFn: async () => {
-      const { data, error } = await api.GET('/api/v1/workspaces/{ws}/imports/runs/{source}/{run}/report', { params: { path: { ws, source: 'clickup', run: runId! } } } as never);
-      if (error) throw error;
-      return data as unknown as ClickUpReport;
-    },
-  });
-  // The sidebar shows the new spaces once the run is over.
-  const state = status.data?.state;
-  useEffect(() => {
-    if (state === 'done') void qc.invalidateQueries();
-  }, [state, qc]);
-
-  const liveRun = state === 'running';
   const fresh = clickupPreviewMatches(previewed, { items: chosen, comments, limit });
   const pBlock = clickupPreviewBlocker({ connected, chosen: chosen.length, busy: runPreview.isPending, limitOk: limit !== null });
   const sBlock = startBlocker({ preview, stale: preview !== null && !fresh, now, busy: start.isPending, liveRun });
@@ -329,95 +294,33 @@ function PreviewView({ preview, stale, now, comments }: { preview: ClickUpPrevie
 }
 
 function RunView({ ws, status, statusError, report, onAgain }: { ws: string; status: ClickUpRunStatus | undefined; statusError: unknown; report: ClickUpReport | undefined; onAgain: () => void }) {
-  if (statusError) return <div className="mt-4"><Problem>{apiErrorMessage(statusError, 'Could not read this import. Reload the page to try again.')}</Problem></div>;
-  if (!status) return <p className="mt-4 text-body text-muted">Reading the import…</p>;
-  if (status.state === 'running') {
-    return (
-      <p className="mt-4 text-body text-ink" role="status" data-testid="clickup-run-line">
-        {clickupRunningLine(status)}
-      </p>
-    );
-  }
   return (
-    <div className="mt-4 flex flex-col gap-4" data-testid="clickup-report">
-      {status.state === 'failed' ? (
-        <>
-          <Problem>{status.error ?? 'The import failed.'}</Problem>
-          <p className="text-body text-ink-secondary">What was already copied stays. Starting again for the same choice carries on from where it stopped and never duplicates a task.</p>
-          <div>
-            <Button variant="secondary" onClick={onAgain}>
-              Preview again to resume
-            </Button>
-          </div>
-        </>
-      ) : (
-        <p className="text-body text-ink">{report ? clickupOutcomeLine(report) : 'Reading the report…'}</p>
+    <ImportRunView<ClickUpRunStatus, ClickUpReport>
+      ws={ws}
+      testId="clickup"
+      status={status}
+      statusError={statusError}
+      report={report}
+      runningLine={clickupRunningLine}
+      outcomeLine={clickupOutcomeLine}
+      spacesLine={(r) => (
+        <ImportSpacesLine ws={ws} report={r} label="Each ClickUp space became its own space." one="The space became its own space:" many="Each space became its own space:" />
       )}
-      {report && <ReportView ws={ws} report={report} />}
-    </div>
-  );
-}
-
-function ReportView({ ws, report }: { ws: string; report: ClickUpReport }) {
-  const lists = report.detail?.lists ?? [];
-  const spaces = reportSpaces(report);
-  const facts = clickupReportFacts(report);
-  return (
-    <>
-      {report.state === 'done' &&
-        (spaces.length > 0 ? (
-          <div className="flex flex-col gap-1" data-testid="clickup-report-spaces">
-            <p className="text-body text-muted">{spaces.length === 1 ? 'The space became its own space:' : 'Each space became its own space:'}</p>
-            <ul className="flex flex-col gap-0.5 text-body">
-              {spaces.map((s) => (
-                <li key={s.id}>
-                  <Link href={`/w/${ws}/s/${s.id}`} className="text-ink underline underline-offset-2">{s.name}</Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="text-body text-muted">
-            Each ClickUp space became its own space. Find it in the sidebar, or <Link href={`/w/${ws}`} className="text-ink underline underline-offset-2">open the workspace</Link>.
-          </p>
-        ))}
-      {lists.length > 0 && (
-        <ul className="flex flex-col gap-0.5 text-body text-ink-secondary">
-          {lists.map((l, i) => (
-            <li key={i}>
-              {[l.space, l.folder, l.list].filter(Boolean).join(' / ')}: {l.tasks.toLocaleString('en-US')} tasks
-              {l.clickup_count !== null && l.clickup_count !== l.tasks ? ` (ClickUp said ${l.clickup_count.toLocaleString('en-US')})` : ''}
-            </li>
-          ))}
-        </ul>
-      )}
-      {facts.length > 0 && (
-        <ul className="flex flex-col gap-0.5 text-body text-ink-secondary">
-          {facts.map((f, i) => (
-            <li key={i}>{f}</li>
-          ))}
-        </ul>
-      )}
-      {report.problems.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <h3 className="text-body font-semibold text-ink">What went wrong</h3>
-          {report.problems.map((p, i) => (
-            <Problem key={i}>{p}</Problem>
-          ))}
-        </div>
-      )}
-      {report.did_not_come_across.length > 0 && (
-        <div>
-          <h3 className="mb-1 text-body font-semibold text-ink">What did not come across ({report.did_not_come_across.length})</h3>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-ink-secondary" data-testid="clickup-report-skipped">
-            {report.did_not_come_across.map((l, i) => (
+      body={(r) => {
+        const lists = r.detail?.lists ?? [];
+        return lists.length > 0 ? (
+          <ul className="flex flex-col gap-0.5 text-body text-ink-secondary">
+            {lists.map((l, i) => (
               <li key={i}>
-                <span className="text-ink">{l.what}</span>: {l.why}
+                {[l.space, l.folder, l.list].filter(Boolean).join(' / ')}: {l.tasks.toLocaleString('en-US')} tasks
+                {l.clickup_count !== null && l.clickup_count !== l.tasks ? ` (ClickUp said ${l.clickup_count.toLocaleString('en-US')})` : ''}
               </li>
             ))}
           </ul>
-        </div>
-      )}
-    </>
+        ) : null;
+      }}
+      facts={clickupReportFacts}
+      onAgain={onAgain}
+    />
   );
 }

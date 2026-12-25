@@ -144,8 +144,10 @@ describe('the screen', () => {
     expect(src).toContain('What will not come across');
   });
   it('keeps the workspace-home link when the report names no spaces, and links each space when it does', () => {
-    expect(src).toContain('open the workspace');
-    expect(src).toContain('/s/${s.id}');
+    const run = readFileSync(fileURLToPath(new URL('../components/settings/import-run.tsx', import.meta.url)), 'utf8');
+    expect(run).toContain('open the workspace');
+    expect(run).toContain('/s/${s.id}');
+    expect(src).toContain('<ImportSpacesLine');
   });
 });
 
