@@ -291,6 +291,8 @@ const PINS: Record<string, Counts> = {
   "components/settings/clickup-import.tsx": { button: 2, field: 3, disclosure: 2 },
   "components/settings/import-run.tsx": { button: 1, link: 2 },
   // Ticket #258: the Notion import. Buttons: Preview and Import. Fields: the database/page checkboxes, "Count the rows", "Bring each page's body", and the two limit boxes. Disclosure: the mapping. Links: Notion's help for making a connection, and each kept document.
+  // Ticket #1505: the Asana import. Buttons: Preview and Import. Fields: the workspace/team/project checkboxes, "Bring the comments", "Bring the files" and the most-calls box. Disclosure: the mapping.
+  "components/settings/asana-import.tsx": { button: 2, field: 4, disclosure: 1 },
   "components/settings/notion-import.tsx": { button: 2, field: 5, disclosure: 1, link: 2 },
   "components/views/query-error.tsx": { button: 1 },
   "app/w/[ws]/settings/account/page.tsx": { button: 8, field: 5, disclosure: 1, confirm: 2 },
