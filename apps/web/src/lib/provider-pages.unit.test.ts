@@ -151,7 +151,7 @@ describe('every provider page draws the one shared card', () => {
   it('the generic route serves exactly the providers that have no folder of their own, and only those need it', () => {
     const own = new Set(readdirSync(join(SETTINGS, 'integrations')).filter((n) => existsSync(join(SETTINGS, 'integrations', n, 'page.tsx'))));
     const generic = PROVIDER_PAGES.filter((p) => !own.has(p.id)).map((p) => p.id).sort();
-    expect(generic).toEqual(['apify', 'custom-api', 'email', 'monday', 'openai', 'trello']); // ticket #1506: monday.com has the connection card only until its own import page is built; Notion has its own since ticket #258
+    expect(generic).toEqual(['apify', 'custom-api', 'email', 'openai', 'trello']); // every source with an import screen (Airtable, ClickUp, Notion, Asana, monday.com) has its own page folder; Trello waits for its sign-in
   });
 });
 

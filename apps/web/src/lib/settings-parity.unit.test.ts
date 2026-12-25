@@ -293,6 +293,8 @@ const PINS: Record<string, Counts> = {
   // Ticket #258: the Notion import. Buttons: Preview and Import. Fields: the database/page checkboxes, "Count the rows", "Bring each page's body", and the two limit boxes. Disclosure: the mapping. Links: Notion's help for making a connection, and each kept document.
   // Ticket #1505: the Asana import. Buttons: Preview and Import. Fields: the workspace/team/project checkboxes, "Bring the comments", "Bring the files" and the most-calls box. Disclosure: the mapping.
   "components/settings/asana-import.tsx": { button: 2, field: 4, disclosure: 1 },
+  // Ticket #1506: the monday.com import. Buttons: Preview and Import. Fields: the workspace/board checkboxes, "Bring the updates", "Bring the subitems" and the most-calls box. Disclosure: the mapping.
+  "components/settings/monday-import.tsx": { button: 2, field: 4, disclosure: 2 },
   "components/settings/notion-import.tsx": { button: 2, field: 5, disclosure: 1, link: 2 },
   "components/views/query-error.tsx": { button: 1 },
   "app/w/[ws]/settings/account/page.tsx": { button: 8, field: 5, disclosure: 1, confirm: 2 },
@@ -305,6 +307,7 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, switch: 1, disclosure: 1 }, // ticket #1404: the Time off switch (admins only)
   "app/w/[ws]/settings/integrations/[provider]/page.tsx": { link: 1 },
   "app/w/[ws]/settings/integrations/asana/page.tsx": { link: 1 }, // ticket #1505: the link to Asana's help for making a token
+  "app/w/[ws]/settings/integrations/monday/page.tsx": { link: 1 }, // ticket #1506: the link to monday.com's help for finding the token
   "app/w/[ws]/settings/integrations/delegate-agent/page.tsx": { button: 1, link: 1 },
   "app/w/[ws]/settings/integrations/github/page.tsx": { button: 5, link: 1, field: 3, choice: 3, switch: 4, disclosure: 1 }, // ticket #1285: the review settings sit in the shared AdvancedSection; ticket #1348: their three native selects are MenuSelects
   "app/w/[ws]/settings/integrations/google-calendar/page.tsx": { button: 8, link: 1, field: 2, nativeSelect: 8, confirm: 1 },
