@@ -39,6 +39,7 @@ Never commit your real `.env` — it holds secrets. The repo ships an `.env.exam
 | `ATTACHMENT_MAX_BYTES`                                             | `20971520` (20 MB)                | Per-file upload cap.                                                                                                                                                                                 |
 | `IMPORTED_FILE_MAX_BYTES`                                          | `262144000` (250 MB)              | The largest file an import copies from another service (a recording, a PDF). Read as a stream, so it costs disk, not memory. Never more than 1 GB. |
 | `RATE_LIMIT_PER_MINUTE`                                            | `300`                             | Per token/session.                                                                                                                                                                                   |
+| `SLACK_SIGNING_SECRET`                                             | unset                             | Your Slack app's signing secret, for [Slack link previews](/guides/slack-link-previews/). Unset = the Slack Events endpoint refuses every request (no previews).                                    |
 
 ## Integrations: what's available self-hosted
 
