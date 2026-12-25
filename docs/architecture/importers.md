@@ -13,10 +13,9 @@ What exists, so a new source builds on it rather than around it:
 | Shell | `imports/` | `ImportSource`: the contract that makes an importer drivable from a person's AI: is it connected, what can be imported, a preview, a start, progress, a report. Plus the routes and the rules below. |
 | Linear | `integrations/linear-import-source.ts` | The first `ImportSource`, a thin wrapper over `LinearService` (`dryRun`, `startSync`, `getConfig`): admin only, imports the teams its settings choose (`selection: 'all_configured'`). |
 
-Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below) **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below) **Notion** (ticket #258, `notion-import/`, designed in the Notion section below) and **Asana** (ticket #1505, `asana-import/`, designed in the Asana section below).
+Also on the shell: **Airtable** (ticket #548, `airtable-import/`, designed in the Airtable section below) **ClickUp** (ticket #1504, `clickup-import/`, designed in the ClickUp section below) **Notion** (ticket #258, `notion-import/`, designed in the Notion section below) **Asana** (ticket #1505, `asana-import/`, designed in the Asana section below) and **Trello** (ticket #1490, `trello-import/`, designed in the Trello section below).
 
-Not yet on the shell (follow-ups): **CSV** (it is a file upload, which an AI cannot attach; it keeps its own route), **Trello** (ticket #1490),
-Asana, monday.com.
+Not yet on the shell (follow-ups): **CSV** (it is a file upload, which an AI cannot attach; it keeps its own route), monday.com.
 
 ### The interface
 
@@ -358,6 +357,70 @@ icon, sharing and permissions.
 no real token was ever used, so **nothing proves the live API answers with those shapes**. The fake honours `opt_fields` (a field the importer did not ask
 for is absent), offset paging, `Retry-After`, and makes a download address expire. The places where a real answer most likely differs, and the exact
 endpoints and fields the importer reads, are in `apps/api/test/fixtures/asana/README.md`.
+
+## Trello
+
+### What ticket #1490 built (the Trello importer, API half)
+
+`apps/api/src/trello-import/`. An `ImportSource` (`trello`, admin only, `selection: 'items'`, nobody invitable) on the shared routes and the one MCP tool:
+**no new route, no new MCP tool, no migration**. Run state lives in `workspaces.settings.trello_imports`. It is a fork of the Asana importer's shape (client, run
+store, plan, mapping, service, source). Items are `workspace:<24 hex>` (every open board in it) and `board:<24 hex>`, named "Workspace / Board" or "Personal / Board".
+The web half (the connect form and the import screen, ticket for Iris) builds against the generic contract; the one thing it must know is that Trello connects with
+**two** fields, `api_key` and `token`, where the generic connect dialog sends only `api_key`.
+
+**Checked against Trello's published documentation on 25 Dec 2026** (developer.atlassian.com/cloud/trello). **Nothing here has been run against a real Trello
+account**: the ticket's "tested against a real sample board" line is not met, and `apps/api/test/fixtures/trello/README.md` lists the exact calls, the fields
+asked for and the eleven answers most likely to differ (the `before` marker on cards, the `visible` filter, whether a download accepts the header, Retry-After).
+
+**Why the person's own API key and token, not a JSON export.** An export is a file upload, which an AI cannot attach, and holds no file bytes; the API gives the files, the comment authors and
+paging, and runs from a connected AI. Trello has no personal access token, so the connection is a key and a token the person made (the key from a Power-Up, the token
+from its Token link). Nobody is asked for a Trello OAuth app, and none is built.
+
+**The credential is deleted when the run ends.** `endRun` removes the connection on `done` AND on `failed` (the call limit, repeated 429s, a refused token), and
+records it in the report (`detail.connection_deleted`; the key is not named "credential", because the shell scrubs credential-shaped keys from every answer). It is
+NOT deleted when the process dies (`SimulatedKill`): the resume timer needs the sealed credential to finish. The cost is a deliberate one: after a stopped run the person
+connects Trello again before starting again; progress and cursors persist so nothing duplicates. The connection is sealed in the connections store like any other, and
+the key and token are never written to run state, the report, a log line or an error (tests check both values, because the 32-hex key is not covered by the shared
+credential guard's value rules).
+
+**Where the credential goes.** `TrelloClient` is pinned to `api.trello.com` and sends `Authorization: OAuth oauth_consumer_key="…", oauth_token="…"`; it is never put
+in an address. A file download goes to `trello.com` (header) and follows its redirect with the shared `fetchRemoteFile`, which asks the policy for the headers of EACH
+hop: `trello-files.ts` gives the header to `trello.com` and `api.trello.com` only (https, port 443, no userinfo) and none to the object storage the redirect lands on or to
+any other host. `allowFirst` admits only those hosts and `trello-attachments.s3.amazonaws.com`.
+
+**Pacing.** Trello allows 300 requests per 10 seconds per key and 100 per token (`/members/` 100 per 900 s); the client keeps 150 ms between calls. A 429 waits for
+`Retry-After` when it is there, otherwise 10 s (Trello's own window), up to six times in a row, then the run stops with a message that carries nothing Trello said.
+`max_api_calls` (default 5,000, 5 to 200,000) stops BEFORE the call that would pass it; a file download counts as a call. Calls are counted across resumes.
+
+**Reading a board.** The preview reads a board, its lists (archived included), labels, members, custom fields and a card INDEX (`fields=id,closed,idList,badges`, 1000 a
+page, by the `before` marker): that gives the counts, the archived counts and the file and comment estimate without reading a card. The run then reads cards 200 a page
+(`/cards/visible`, or `/cards/all` with `archived`), each with attachments, checklists and custom field items nested, and the board's comments
+(`actions?filter=commentCard`) 1000 a page. The cursor (stage, `before`) is saved after every page, so a killed run resumes at the same page.
+
+| Trello | StoryOS | Note |
+|---|---|---|
+| Workspace | space | boards with none go to a space "Trello" |
+| Board | database | description trimmed to 200 characters |
+| List | option of the workflow field "Status" | Trello's `pos` order, each "in progress"; archived lists only with `archived` |
+| Card | record | "Trello link"; created time from the id, updated time from `dateLastActivity` |
+| Label | multi-select "Labels" | colour kept as a hue; an unnamed label is named by its colour |
+| Member | people "Members" | matched to an EXISTING member by email; anyone else (or with no email shown) is reported. **Nobody is invited** |
+| Start / due / dueComplete | date, date with time, checkbox | |
+| Checklist | task list in the description | one heading per checklist |
+| Custom field | text, number, date, checkbox, select | any other type is dropped and named; its values are counted |
+| Comment | comment with original author (a member) or a name line, original date | idempotent by a link key `…/c/<shortLink>#comment-<id>` |
+| Uploaded file | attachment | copied (bytes), deduplicated by name |
+| Link attachment | text "Link attachments" | kept as links, counted per board |
+
+A description is written when the record has none or when it is the last text the import wrote (a hidden field "Trello body hash" holds `<source hash>:<stored hash>`); a
+description a person edited is left as it is and reported (`kept_your_edit`), as in the Notion importer. Every board database has a hidden unique "Trello ID".
+
+The standing list of what does not come across (covers, Power-Ups, votes, Butler, views, history, watchers, permissions, locations, other-service links, unknown field
+types, archived things) is `NOT_IMPORTED` in `trello-mapping.ts`.
+
+**What the tests prove.** `apps/api/test/trello-import.test.ts` drives the real routes and the real MCP tool against a FAKE Trello
+(`apps/api/test/helpers/trello-fake.ts`, generated in code from the documentation). They prove the importer's behaviour on the documented shapes, not that the live
+Trello answers with them.
 
 ## Notion
 

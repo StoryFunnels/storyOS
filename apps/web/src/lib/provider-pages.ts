@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'airtable' | 'clickup' | 'notion' | 'asana' | 'openai'
+  | 'apify' | 'airtable' | 'clickup' | 'notion' | 'asana' | 'trello' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -274,6 +274,13 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'A personal access token, to import workspaces, teams and projects',
     backing: { kind: 'connections', providers: ['asana'], connect: [{ providerId: 'asana', label: 'Connect Asana' }] },
     disconnectEffect: 'The Asana import stops being able to read your projects. Everything already imported stays.',
+  },
+  {
+    id: 'trello',
+    label: 'Trello',
+    blurb: 'An API key and a token, to import boards',
+    backing: { kind: 'connections', providers: ['trello'], connect: [{ providerId: 'trello', label: 'Connect Trello' }] },
+    disconnectEffect: 'The Trello import stops being able to read your boards. Everything already imported stays.',
   },
   {
     id: 'openai',

@@ -13,6 +13,7 @@ import { resendProvider } from './resend';
 import { shopifyProvider } from './shopify';
 import { smtpProvider } from './smtp';
 import { stripeProvider } from './stripe';
+import { trelloProvider } from './trello';
 import { xProvider } from './x';
 import { youtubeProvider } from './youtube';
 import type { ProviderDescriptor } from './types';
@@ -24,6 +25,8 @@ export { airtableProvider, AIRTABLE_API_HOST } from './airtable';
 export type { AirtableAuth } from './airtable';
 export { asanaProvider, ASANA_API_HOST } from './asana';
 export type { AsanaAuth } from './asana';
+export { trelloProvider, TRELLO_API_HOST, trelloAuthorization } from './trello';
+export type { TrelloAuth } from './trello';
 export { clickupProvider, CLICKUP_API_HOST } from './clickup';
 export type { ClickUpAuth } from './clickup';
 export { notionProvider, NOTION_API_HOST, NOTION_VERSION } from './notion';
@@ -65,6 +68,7 @@ export const PROVIDER_REGISTRY: ReadonlyMap<string, ProviderDescriptor> = new Ma
     airtableProvider,
     clickupProvider,
     asanaProvider,
+    trelloProvider,
     notionProvider,
     resendProvider,
     googleProvider,

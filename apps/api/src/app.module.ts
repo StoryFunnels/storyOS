@@ -34,6 +34,7 @@ import { ImportModule } from './import/import.module';
 import { ImportsModule } from './imports/imports.module';
 import { AirtableImportModule } from './airtable-import/airtable-import.module';
 import { AsanaImportModule } from './asana-import/asana-import.module';
+import { TrelloImportModule } from './trello-import/trello-import.module';
 import { ClickUpImportModule } from './clickup-import/clickup-import.module';
 import { NotionImportModule } from './notion-import/notion-import.module';
 import { CopyRecordModule } from './copy-record/copy-record.module';
@@ -119,6 +120,7 @@ import { DeploymentModule } from './deployment/deployment.module';
     ImportsModule,
     AirtableImportModule,
     AsanaImportModule,
+    TrelloImportModule,
     ClickUpImportModule,
     NotionImportModule,
     CopyRecordModule,
