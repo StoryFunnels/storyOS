@@ -21,6 +21,16 @@ export interface NotionItem {
   counts?: Record<string, number | null>;
 }
 
+/** One block that will not come across, named where it sits (the preview and the report both carry the list). */
+export interface DroppedBlock {
+  page: string;
+  type: string;
+  where: string;
+  block_id: string;
+  why: string;
+  url?: string | null;
+}
+
 export interface NotionPreview {
   preview_id: string;
   expires_at: string;
@@ -32,7 +42,7 @@ export interface NotionPreview {
     api_calls?: { preview: number; import_estimate_at_least: number; limit_for_the_run: number; minutes_at_notions_average_rate: number; note?: string };
     databases?: Array<{ id: string; name: string; rows: number | null; properties: number }>;
     pages?: Array<{ id: string; name: string; pages: number | null; folders: number | null; left_out: number }>;
-    blocks?: { mapped: number; changed: number; dropped: number } | null;
+    blocks?: { mapped: number; changed: number; dropped: number; dropped_where?: DroppedBlock[] } | null;
     rows_counted?: boolean;
     row_total?: number;
   };
@@ -54,8 +64,8 @@ export interface NotionReport {
   did_not_come_across: Array<{ what: string; why: string }>;
   problems: string[];
   detail?: {
-    databases?: Array<{ name?: string; rows?: number; created?: number; updated?: number }>;
-    blocks?: { mapped: number; changed: number; dropped: number; per_page?: unknown; dropped_where?: unknown[] };
+    databases?: Array<{ database: string; rows: number }>;
+    blocks?: { mapped: number; changed: number; dropped: number; per_page?: unknown; dropped_where?: DroppedBlock[] };
     /** One per page body that was edited in StoryOS since the last import, so the run left it alone. */
     kept_your_edit?: Array<{ page: string; where: string }>;
     files?: { stored: number; already_there: number; failed: number; kept_as_links: number };
@@ -107,14 +117,61 @@ export function itemSize(item: NotionItem): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? unit[0] : unit[1]}`;
 }
 
-/** The sentence that goes before the list, and the one that replaces the list when it is empty. */
-export const SHARING_NOTE = 'A Notion integration only sees the pages and databases that were shared with it. Anything you have not shared will not be in this list.';
+/**
+ * The sentence that goes before the list, and the one that replaces the list when it is empty. Notion's own interface says "connection",
+ * not "integration", and its menu is ••• → Connections → Add connections, so the screen uses those words. Creating the connection is
+ * left to Notion's help (the path moved recently); the screen only says what to share and where.
+ */
+export const SHARING_NOTE = 'A Notion connection only sees the pages and databases that were shared with it. Anything you have not shared will not be in this list.';
 export const SHARING_STEPS = [
   'In Notion, open the page or database you want to bring across.',
-  'Open the ••• menu at the top right, choose Connections, and add the integration you connected here.',
-  'Everything inside a shared page is shared with it too. Then come back and reload this list.',
+  'Open ••• → Connections → Add connections, and choose the connection you made for StoryOS. Then come back and reload this list.',
 ];
-export const EMPTY_LIST_WORDS = 'Notion listed nothing. The likely reason is that no page or database has been shared with the integration yet: share one using the steps above, then reload.';
+export const NOTION_HELP_URL = 'https://www.notion.com/help/add-and-manage-connections-with-the-api';
+export const EMPTY_LIST_WORDS = 'Notion listed nothing. The likely reason is that no page or database has been shared with the connection yet: share one using the steps above, then reload.';
+
+/** What a row says about its size: the number from the latest preview that covered it, else that the preview counts it. */
+export function sizeWords(item: NotionItem, preview: NotionPreview | null): string {
+  if (preview) {
+    if (item.kind === 'database') {
+      const d = preview.detail?.databases?.find((x) => x.id === item.id.replace(/^database:/, '') || x.id === item.id);
+      if (d) return d.rows === null ? 'rows not counted' : `${d.rows.toLocaleString('en-US')} ${d.rows === 1 ? 'row' : 'rows'}`;
+    } else {
+      const g = preview.detail?.pages?.find((x) => x.id === item.id.replace(/^page:/, '') || x.id === item.id);
+      if (g) return g.pages === null ? 'pages not counted' : `${g.pages.toLocaleString('en-US')} ${g.pages === 1 ? 'page' : 'pages'}`;
+    }
+  }
+  return itemSize(item);
+}
+
+const withArticle = (t: string) => `${/^[aeiou]/i.test(t) ? 'an' : 'a'} ${t}`;
+/** "synced_block" is the API's name; people read "a synced block". */
+export function blockWords(type: string): string {
+  return withArticle(type.replace(/_/g, ' '));
+}
+/** One dropped block in words, without the block id. */
+export function droppedBlockLine(d: DroppedBlock): string {
+  return `Page "${d.page}", ${d.where}: ${blockWords(d.type)} can't come across (${d.why.replace(/\.$/, '')}).`;
+}
+/**
+ * The preview lists each dropped block as an API line with a block id. The structured list says the same thing, so the screen shows the
+ * words and drops only the lines it can rebuild exactly from it; a line it cannot match stays exactly as the API gave it.
+ */
+export function previewWontCome(p: NotionPreview): string[] {
+  const dropped = p.detail?.blocks?.dropped_where ?? [];
+  const raw = new Set(dropped.map((d) => `Page "${d.page}", ${d.where} (${d.type}, block ${d.block_id}): ${d.why}`));
+  const lines = p.will_not_come_across.filter((l) => !raw.has(l));
+  return [...lines, ...dropped.map(droppedBlockLine)];
+}
+/** The same for the report's list, whose dropped-block entries are `Block <type> on page ...`. */
+export function reportSkipped(report: NotionReport): Array<{ what: string; why: string }> {
+  const dropped = report.detail?.blocks?.dropped_where ?? [];
+  const rebuilt = new Map<string, DroppedBlock>(dropped.map((d) => [`Block ${d.type} on page "${d.page}", ${d.where} (block ${d.block_id})${d.url ? `, ${d.url}` : ''}`, d] as [string, DroppedBlock]));
+  return report.did_not_come_across.map((l) => {
+    const d = rebuilt.get(l.what);
+    return d ? { what: `Page "${d.page}", ${d.where}`, why: `${blockWords(d.type)} can't come across (${l.why.replace(/\.$/, '')})` } : l;
+  });
+}
 
 export function notionHeadline(p: NotionPreview): string[] {
   const c = p.counts;
@@ -201,8 +258,11 @@ export function notionRunningLine(status: NotionRunStatus): string {
 export function notionOutcomeLine(report: NotionReport): string {
   if (report.state === 'failed') return 'The import stopped before it finished. What was already copied stays; starting it again carries on from where it stopped and does not duplicate anything.';
   if (report.state === 'unknown') return 'StoryOS has no import with that id.';
-  const made = (report.counts.created ?? 0) + (report.counts.updated ?? 0);
-  const base = made > 0 ? `Imported ${made.toLocaleString('en-US')} ${made === 1 ? 'row or page' : 'rows and pages'}.` : 'The import finished.';
+  const rows = report.counts.rows ?? (report.counts.created ?? 0) + (report.counts.updated ?? 0);
+  const pages = report.counts.pages ?? 0;
+  const f = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+  const parts = [rows > 0 ? f(rows, 'row', 'rows') : null, pages > 0 ? f(pages, 'page', 'pages') : null].filter(Boolean);
+  const base = parts.length > 0 ? `Imported ${parts.join(' and ')}.` : 'The import finished.';
   const skipped = report.did_not_come_across.length;
   const kept = keptEdits(report).length;
   const problems = otherProblems(report).length;
@@ -233,6 +293,9 @@ export function notionReportFacts(report: NotionReport): string[] {
   const d = report.detail;
   const f = (n: number) => n.toLocaleString('en-US');
   const out: string[] = [];
+  for (const db of d?.databases ?? []) out.push(`${db.database}: ${db.rows.toLocaleString('en-US')} ${db.rows === 1 ? 'row' : 'rows'}.`);
+  if ((report.counts.rows_failed ?? 0) > 0) out.push(`${f(report.counts.rows_failed ?? 0)} ${(report.counts.rows_failed ?? 0) === 1 ? 'row' : 'rows'} could not be written.`);
+  if ((report.counts.pages_left_out ?? 0) > 0) out.push(`${f(report.counts.pages_left_out ?? 0)} ${(report.counts.pages_left_out ?? 0) === 1 ? 'page was' : 'pages were'} left out because of the most-pages limit.`);
   if (d?.blocks) out.push(`Page blocks: ${f(d.blocks.mapped)} came across as they are, ${f(d.blocks.changed)} in another form, ${f(d.blocks.dropped)} did not come across.`);
   if (d?.files) out.push(`Files: ${f(d.files.stored)} stored${d.files.already_there ? `, ${f(d.files.already_there)} already there` : ''}${d.files.kept_as_links ? `, ${f(d.files.kept_as_links)} kept as links` : ''}${d.files.failed ? `, ${f(d.files.failed)} could not be stored` : ''}.`);
   if (d?.people) out.push(`People: ${f(d.people.matched_to_members)} matched to members, ${f(d.people.not_members)} not members (their cells were left empty; nobody was invited).`);

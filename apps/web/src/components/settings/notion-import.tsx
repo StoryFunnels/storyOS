@@ -17,19 +17,22 @@ import {
   MIN_MAX_CALLS,
   MIN_MAX_PAGES,
   NOTION_START_FAILURE_WORDS,
+  NOTION_HELP_URL,
   SHARING_NOTE,
   SHARING_STEPS,
   blockLine,
   callLimitWords,
   chooserGroups,
   isKeptEditProse,
-  itemSize,
   keptEdits,
   notionHeadline,
   notionOptionsBody,
   notionOutcomeLine,
   notionPreviewBlocker,
   notionPreviewMatches,
+  previewWontCome,
+  reportSkipped,
+  sizeWords,
   notionReportFacts,
   notionRunningLine,
   parseCallLimit,
@@ -166,7 +169,7 @@ export function NotionImport({ ws }: { ws: string }) {
         <input type="checkbox" checked={chosen.includes(i.id)} onChange={() => toggle(i.id)} disabled={liveRun} />
         <span className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
           <span>{i.name}</span>
-          <span className="text-label text-muted">{itemSize(i)}</span>
+          <span className="text-label text-muted">{sizeWords(i, preview)}</span>
         </span>
       </label>
     </li>
@@ -182,9 +185,12 @@ export function NotionImport({ ws }: { ws: string }) {
               <li key={s}>{s}</li>
             ))}
           </ol>
+          <p className="text-label text-muted">
+            Not made a connection yet? <a href={NOTION_HELP_URL} target="_blank" rel="noreferrer" className="text-ink underline underline-offset-2">Notion&apos;s help</a> shows how.
+          </p>
         </div>
-        {!connected && <p className="text-body text-muted">{sources.isLoading ? 'Checking the connection…' : 'Connect Notion above and the databases and pages shared with it are listed here.'}</p>}
-        {connected && items.isLoading && <p className="text-body text-muted">Reading what is shared with the integration…</p>}
+        {!connected && <p className="text-body text-muted">{sources.isLoading ? 'Checking the connection…' : 'Connect Notion above and the databases and pages shared with the connection are listed here.'}</p>}
+        {connected && items.isLoading && <p className="text-body text-muted">Reading what is shared with the connection…</p>}
         {connected && items.error && <Problem>{apiErrorMessage(items.error, 'Notion would not list your databases and pages. Check the token and try again.')}</Problem>}
         {connected && items.data && items.data.length === 0 && <p className="text-body text-ink" data-testid="notion-empty">{EMPTY_LIST_WORDS}</p>}
         {connected && groups.databases.length > 0 && (
@@ -214,7 +220,7 @@ export function NotionImport({ ws }: { ws: string }) {
           <input type="checkbox" className="mt-1" checked={pageBodies} onChange={(e) => setPageBodies(e.target.checked)} />
           <span>
             Bring each page&apos;s body
-            <span className="block text-label text-muted">The text, lists, images and files on each row&apos;s page. It costs at least one Notion call per row. Without it only the properties come across, and you can run it again later with bodies.</span>
+            <span className="block text-label text-muted">The text, lists, images and files on each row and page. It costs at least one Notion call per row. Without it only the properties come across, and you can run it again later with bodies.</span>
           </span>
         </label>
         <div className="mt-3 flex flex-col gap-1">
@@ -228,7 +234,7 @@ export function NotionImport({ ws }: { ws: string }) {
         </div>
         <div className="mt-3 flex flex-col gap-1">
           <label htmlFor="notion-max-pages" className="text-body text-ink">
-            Most pages to take from a page and what is under it
+            Most pages to take under one page
           </label>
           <Input id="notion-max-pages" inputMode="numeric" className="w-32" value={pagesText} onChange={(e) => setPagesText(e.target.value)} aria-invalid={pages === null} data-testid="notion-max-pages" />
           <p className="text-label text-muted">
@@ -274,6 +280,7 @@ function PreviewView({ preview, stale, now }: { preview: NotionPreview; stale: b
   const expired = previewExpired(preview.expires_at, now);
   const calls = preview.detail?.api_calls;
   const blocks = blockLine(preview);
+  const wont = previewWontCome(preview);
   return (
     <div className="mt-4 flex flex-col gap-4" data-testid="notion-preview">
       {stale && <Problem>You changed the choice or the options after this preview, so it describes something else. Preview again before importing.</Problem>}
@@ -291,9 +298,9 @@ function PreviewView({ preview, stale, now }: { preview: NotionPreview; stale: b
         </div>
       )}
       <div>
-        <h3 className="mb-1 text-body font-semibold text-ink">What will not come across ({preview.will_not_come_across.length})</h3>
+        <h3 className="mb-1 text-body font-semibold text-ink">What will not come across ({wont.length})</h3>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-ink-secondary" data-testid="notion-wont-come">
-          {preview.will_not_come_across.map((line, i) => (
+          {wont.map((line, i) => (
             <li key={i}>{line}</li>
           ))}
         </ul>
@@ -343,6 +350,7 @@ function RunView({ ws, status, statusError, report, onAgain }: { ws: string; sta
       }}
       facts={notionReportFacts}
       hiddenProblem={isKeptEditProse}
+      skipped={reportSkipped}
       onAgain={onAgain}
     />
   );

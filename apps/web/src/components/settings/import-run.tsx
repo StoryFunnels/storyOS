@@ -103,6 +103,7 @@ export function ImportRunView<S extends RunStatusBase, R extends ReportBase>({
   body,
   facts,
   hiddenProblem,
+  skipped,
   onAgain,
 }: {
   ws: string;
@@ -117,6 +118,8 @@ export function ImportRunView<S extends RunStatusBase, R extends ReportBase>({
   facts: (r: R) => string[];
   /** A problem line the source shows in its own list instead (so it is not said twice). */
   hiddenProblem?: (r: R, line: string) => boolean;
+  /** The source's own wording for the "did not come across" list, when the API's lines are not what a person reads. */
+  skipped?: (r: R) => Array<{ what: string; why: string }>;
   onAgain: () => void;
 }) {
   void ws;
@@ -131,6 +134,7 @@ export function ImportRunView<S extends RunStatusBase, R extends ReportBase>({
   }
   const problems = report ? report.problems.filter((p) => !(hiddenProblem?.(report, p) ?? false)) : [];
   const lines = report ? facts(report) : [];
+  const notCome = report ? (skipped?.(report) ?? report.did_not_come_across) : [];
   return (
     <div className="mt-4 flex flex-col gap-4" data-testid={`${testId}-report`}>
       {status.state === 'failed' ? (
@@ -165,11 +169,11 @@ export function ImportRunView<S extends RunStatusBase, R extends ReportBase>({
               ))}
             </div>
           )}
-          {report.did_not_come_across.length > 0 && (
+          {notCome.length > 0 && (
             <div>
-              <h3 className="mb-1 text-body font-semibold text-ink">What did not come across ({report.did_not_come_across.length})</h3>
+              <h3 className="mb-1 text-body font-semibold text-ink">What did not come across ({notCome.length})</h3>
               <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-ink-secondary" data-testid={`${testId}-report-skipped`}>
-                {report.did_not_come_across.map((l, i) => (
+                {notCome.map((l, i) => (
                   <li key={i}>
                     <span className="text-ink">{l.what}</span>: {l.why}
                   </li>

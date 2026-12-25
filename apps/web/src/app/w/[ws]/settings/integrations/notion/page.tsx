@@ -37,8 +37,8 @@ export default function NotionIntegrationPage() {
         <IntegrationSetupGuide
           steps={[
             {
-              label: 'Make an internal integration in Notion',
-              description: 'In Notion, open Settings, then Connections, then Develop or manage integrations, and make a new internal integration for your workspace. Under its capabilities allow reading content and reading user information including email addresses (so people can be matched to members). Copy its token.',
+              label: 'Make a connection in Notion',
+              description: 'Make a new internal connection for your workspace (Notion\'s help shows where). Allow it "Read content" and "Read user info (including email)", so people can be matched to members. Copy its token.',
               complete: connected,
             },
             {
@@ -47,8 +47,8 @@ export default function NotionIntegrationPage() {
               complete: connected,
             },
             {
-              label: 'Share pages with the integration',
-              description: 'The integration only sees what is shared with it. In Notion, open a page or database, open the ••• menu, choose Connections and add the integration. Then choose what to bring below.',
+              label: 'Share pages with the connection',
+              description: 'The steps are under "Choose what to import" below.',
               complete: false,
             },
             {

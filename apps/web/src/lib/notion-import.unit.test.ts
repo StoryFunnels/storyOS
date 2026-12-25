@@ -8,7 +8,12 @@ import {
   blockLine,
   callLimitWords,
   chooserGroups,
+  blockWords,
+  droppedBlockLine,
   isKeptEditProse,
+  previewWontCome,
+  reportSkipped,
+  sizeWords,
   itemSize,
   keptEdits,
   notionHeadline,
@@ -50,7 +55,10 @@ describe('the Notion chooser (ticket #258)', () => {
 describe('what the screen says about sharing (ticket #258)', () => {
   it('says an integration only sees what was shared with it, and how to share, before anything else', () => {
     expect(SHARING_NOTE).toMatch(/only sees the pages and databases that were shared with it/);
-    expect(SHARING_STEPS.join(' ')).toMatch(/Connections/);
+    expect(SHARING_NOTE).toMatch(/Notion connection/);
+    expect(SHARING_STEPS.join(' ')).toMatch(/••• → Connections → Add connections/);
+    // Notion's own word is "connection"; and nothing is promised about sub-pages of a shared page until the API confirms it.
+    expect([SHARING_NOTE, ...SHARING_STEPS, EMPTY_LIST_WORDS].join(' ')).not.toMatch(/integration|inside a shared page/i);
   });
   it('says the empty list most likely means nothing is shared yet', () => {
     expect(EMPTY_LIST_WORDS).toMatch(/likely reason is that no page or database has been shared/);
@@ -133,7 +141,7 @@ describe('the preview (ticket #258)', () => {
 });
 
 describe('the run and the report (ticket #258)', () => {
-  const report = (over: Partial<NotionReport> = {}): NotionReport => ({ state: 'done', counts: { created: 40, updated: 2 }, did_not_come_across: [], problems: [], ...over });
+  const report = (over: Partial<NotionReport> = {}): NotionReport => ({ state: 'done', counts: { created: 38, updated: 2, rows: 40, pages: 12 }, did_not_come_across: [], problems: [], ...over });
   const kept = [{ page: 'Handbook / Onboarding', where: 'document d1' }, { page: 'Launch plan', where: 'Tasks (record r9)' }];
   it('reads a running import from the numbers the run gave and no others', () => {
     expect(notionRunningLine({ run_id: 'r', state: 'running', progress: { stage: 'rows', rows_written: 1200, databases_done: 1, pages_done: 0, api_calls: 77 } })).toBe('Copying rows · 1 database done · 1,200 rows written · 77 Notion calls used');
@@ -142,7 +150,7 @@ describe('the run and the report (ticket #258)', () => {
   it('names each page the run kept as the person edited it, in the report and in the sentence', () => {
     const r = report({ detail: { kept_your_edit: kept } });
     expect(keptEdits(r)).toEqual(kept);
-    expect(notionOutcomeLine(r)).toBe('Imported 42 rows and pages. 2 pages were kept as you edited them: the list is below.');
+    expect(notionOutcomeLine(r)).toBe('Imported 40 rows and 12 pages. 2 pages were kept as you edited them: the list is below.');
     expect(notionOutcomeLine(report({ detail: { kept_your_edit: [kept[0]!] } }))).toMatch(/1 page was kept as you edited it/);
   });
   it('hides the prose copy of a kept page only when the structured list is there to show it', () => {
@@ -181,6 +189,60 @@ describe('the run and the report (ticket #258)', () => {
     expect(src).toContain('<ImportSpacesLine');
     expect(src).not.toMatch(/api_key|access_token|password|secret|type="password"/i);
     expect(src).not.toMatch(/auth\./);
+  });
+});
+
+describe('the words (ticket #258, design review)', () => {
+  const d = { page: 'Handbook', type: 'synced_block', where: 'Onboarding', block_id: 'b9', why: 'not supported' };
+  it('names a block by what it is, with no API type name or block id', () => {
+    expect(blockWords('synced_block')).toBe('a synced block');
+    expect(blockWords('embed')).toBe('an embed');
+    expect(droppedBlockLine(d)).toBe('Page "Handbook", Onboarding: a synced block can\'t come across (not supported).');
+    expect(droppedBlockLine(d)).not.toMatch(/synced_block|b9/);
+  });
+  it('the preview lists every dropped block in words, as many as it counts, and keeps lines it cannot rebuild as they came', () => {
+    const three = [d, { ...d, block_id: 'b10' }, { ...d, page: 'Plan', type: 'child_database', block_id: 'b11' }];
+    const p: NotionPreview = {
+      preview_id: 'p', expires_at: '', total: null, counts: {}, mapping: [],
+      will_not_come_across: ['Comments and discussions are not imported.', ...three.map((x) => `Page "${x.page}", ${x.where} (${x.type}, block ${x.block_id}): ${x.why}`), 'A line the screen has never seen.'],
+      detail: { blocks: { mapped: 5, changed: 0, dropped: 3, dropped_where: three } },
+    };
+    const lines = previewWontCome(p);
+    expect(lines).toHaveLength(5);
+    expect(lines.filter((l) => /can't come across/.test(l))).toHaveLength(3);
+    expect(lines).toContain('A line the screen has never seen.');
+    expect(lines.join(' ')).not.toMatch(/block b\d|synced_block|child_database/);
+  });
+  it('the report words its dropped blocks the same way and leaves every other entry alone', () => {
+    const r: NotionReport = {
+      state: 'done', counts: {}, problems: [],
+      did_not_come_across: [{ what: 'Block synced_block on page "Handbook", Onboarding (block b9)', why: 'not supported' }, { what: 'File x.png', why: 'too large' }],
+      detail: { blocks: { mapped: 1, changed: 0, dropped: 1, dropped_where: [d] } },
+    };
+    expect(reportSkipped(r)).toEqual([{ what: 'Page "Handbook", Onboarding', why: "a synced block can't come across (not supported)" }, { what: 'File x.png', why: 'too large' }]);
+  });
+  it('shows the counted size beside each item after a preview, and the old sentence for what the preview did not cover', () => {
+    const p: NotionPreview = { preview_id: 'p', expires_at: '', total: null, counts: {}, mapping: [], will_not_come_across: [], detail: { databases: [{ id: 'a1', name: 'Tasks', rows: 40, properties: 5 }, { id: 'a2', name: 'Projects', rows: null, properties: 3 }], pages: [{ id: 'b1', name: 'Handbook', pages: 12, folders: 2, left_out: 0 }] } };
+    expect(sizeWords({ id: 'database:a1', name: 'Tasks', kind: 'database' }, p)).toBe('40 rows');
+    expect(sizeWords({ id: 'database:a2', name: 'Projects', kind: 'database' }, p)).toBe('rows not counted');
+    expect(sizeWords({ id: 'page:b1', name: 'Handbook', kind: 'page' }, p)).toBe('12 pages');
+    expect(sizeWords({ id: 'database:zz', name: 'Other', kind: 'database', counts: { rows: null } }, p)).toBe('rows counted in the preview');
+    expect(sizeWords({ id: 'database:a1', name: 'Tasks', kind: 'database', counts: { rows: null } }, null)).toBe('rows counted in the preview');
+  });
+  it('says the rows and the pages apart, and what each database wrote, so the report can be checked against the preview', () => {
+    const r: NotionReport = { state: 'done', counts: { rows: 50, pages: 12, rows_failed: 2 }, did_not_come_across: [], problems: [], detail: { databases: [{ database: 'Tasks', rows: 40 }, { database: 'Projects', rows: 10 }] } };
+    expect(notionOutcomeLine(r)).toBe('Imported 50 rows and 12 pages.');
+    expect(notionReportFacts(r)).toEqual(expect.arrayContaining(['Tasks: 40 rows.', 'Projects: 10 rows.', '2 rows could not be written.']));
+    expect(notionOutcomeLine({ ...r, counts: { rows: 1, pages: 0 } })).toBe('Imported 1 row.');
+  });
+  it('uses the labels Notion uses and the plain size of the pages limit', () => {
+    const src = read('../components/settings/notion-import.tsx');
+    expect(src).toContain('Most pages to take under one page');
+    expect(src).toContain('on each row and page');
+    const page = read('../app/w/[ws]/settings/integrations/notion/page.tsx');
+    expect(page).toContain('Read content');
+    expect(page).toContain('Read user info (including email)');
+    expect(page).toContain('The steps are under');
   });
 });
 
