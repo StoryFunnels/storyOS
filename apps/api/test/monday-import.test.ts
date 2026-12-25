@@ -623,6 +623,21 @@ describe('what cannot come across is reported, not hidden', () => {
     expect(JSON.stringify(r.report.did_not_come_across)).toMatch(/not one of monday.com's file hosts/);
   });
 
+  it('a look-alike file host is listed in the report, never requested, and no request outside api.monday.com carries the token', async () => {
+    const { ws } = await freshWorkspace('lookalike host', { member: false });
+    fake.setAssetHost('files.evilmonday.app');
+    const r = await runImport(ws, { updates: false }, undefined, [`board:${B.projects}`]);
+    expect(r.status.state).toBe('done');
+    expect(fake.requests.filter((x) => x.host === 'files.evilmonday.app')).toHaveLength(0);
+    expect(r.report.detail.attachments.failed).toBe(2);
+    const listed = (r.report.did_not_come_across as Array<{ what: string; why: string }>).filter((d) => d.what.startsWith('File Projects.Drawings'));
+    expect(listed.length).toBe(2);
+    expect(listed.every((d) => /not one of monday.com's file hosts/.test(d.why))).toBe(true);
+    for (const x of fake.requests.filter((q) => q.host !== 'api.monday.com')) expect(x.authorization, x.host).toBeNull();
+    expect(JSON.stringify(fake.requests.filter((q) => q.host !== 'api.monday.com'))).not.toContain(TOKEN);
+    expect(JSON.stringify(r.report)).not.toContain(TOKEN);
+  });
+
   it('an expired file address is replaced by a fresh one asked for ONCE, and the file still arrives; the token goes to the API for that, never to the file host', async () => {
     const { ws } = await freshWorkspace('expired url', { member: false });
     const r = await runImport(ws, { updates: false }, () => fake.issueExpiredUrls(1), [`board:${B.projects}`]);
