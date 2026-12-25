@@ -64,7 +64,7 @@ export interface AsanaReport {
 }
 
 /** What every preview says about a task that sits in several of the chosen projects (the rule is the API's; the words are the screen's). */
-export const SEVERAL_PROJECTS_NOTE = 'A task that is in several of the projects you choose arrives once, in the chosen project with the lowest Asana id (or the one an earlier import already put it in), with a Projects relation to all of them. Its Status comes from its section in that project.';
+export const SEVERAL_PROJECTS_NOTE = 'A task that is in several of the projects you choose arrives once, in one of the chosen projects (always the same one, or the one an earlier import used), with a Projects relation to all of them. Its Status comes from its section in that project.';
 
 export interface ChooserRow {
   item: AsanaItem;

@@ -100,7 +100,7 @@ describe('the options and the preview (ticket #1505)', () => {
     expect(asanaHeadline({ ...base, total: null, counts: { workspaces: 1, teams: 1, projects: 1 } })).toEqual(['1 space', '1 team folder', '1 project', 'task count not known yet']);
   });
   it('says a task in several projects arrives once, before the list and in the preview', () => {
-    expect(SEVERAL_PROJECTS_NOTE).toMatch(/arrives once, in the chosen project with the lowest Asana id.*Projects relation to all of them/);
+    expect(SEVERAL_PROJECTS_NOTE).toMatch(/arrives once, in one of the chosen projects \(always the same one.*Projects relation to all of them/);
     const src = read('../components/settings/asana-import.tsx');
     expect(src.match(/SEVERAL_PROJECTS_NOTE/g)!.length).toBe(2);
     expect(src.indexOf('data-testid="asana-items"')).toBeLessThan(src.indexOf('<PreviewView preview'));
