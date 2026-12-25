@@ -65,6 +65,31 @@ Register it once: inject `ImportSourceRegistry` (export of `ImportsModule`) and 
 `options` (plain scalar values), `preview_id`, `run_id`, `invite_people`. Its listed description is one short lead; the long help is the
 get_started section `TOOL NOTES import_from_tool` (ticket #1262's description budget). No argument can carry a key.
 
+### How a report names things, and what a log may hold (ticket #1564)
+
+Five sources (ClickUp, Asana, Trello, Notion, monday.com) share one helper, `apps/api/src/imports/report-label.ts`. The rules, so the next
+source needs no new decision:
+
+- **An item is named by its title; its id appears only when the source sent no title** (or only spaces). "The row \"Quarterly plan\" of \"Tasks\"
+  was not imported completely" can be found in the source's own screen; "A row of \"Tasks\" (row-7)" cannot. With no title the line reads "The
+  row with id row-7 of \"Tasks\" ...". Notion sends `Untitled` for an empty title in the UI, but the importer treats an empty title as empty
+  (`NtPage.untitled`) so that case falls back to the id too. `kept_your_edit` entries use the same rule (`page` / `card` hold the title, or the id).
+- **A title is one plain line, cut at 80 characters** (`REPORT_TITLE_MAX`, the ellipsis counted in, never splitting a character). Control
+  characters, zero-width characters and bidirectional overrides are removed and runs of whitespace (line breaks too) become one space. A whole
+  problem line is bounded as well (`REPORT_LINE_MAX`, 400), whatever the names in it were.
+- **Markup is data, so it is left as typed.** The API never HTML-escapes a title and never strips `<b>x</b>`, a `<script>` tag or a
+  markdown link whose address starts with `javascript:`: a person must be able to find the item whose title really reads like that. The report is JSON text; **whoever shows it must
+  show it as plain text** (a React text node, `{line}`), never through `innerHTML`, `dangerouslySetInnerHTML` or a markdown renderer. The importer
+  screens do (`{p}` and `{l.what}`).
+- **Who may see the titles has not changed.** They are in the report, which is read through the routes the shell already guards (and the report's
+  `detail.spaces` through the sidebar's own door); no log carries them.
+- **Titles do not reach the server log.** A log line is read by more people than a report and under none of its access rule, and an error's
+  message can quote a title (or a value the database refused). So an importer logs a failed run through `errorForLog(error)`: the error's class,
+  its code, and its stack frames; **never its message**. The person-facing message stays in the report (`safeMessage`, 200 characters). The
+  importers' own tests capture every Logger level and the console while items with distinctive titles fail, and assert none appears.
+- **Every source's report lists the spaces it made** as `detail.spaces: [{ id, name }]`, once each, in the run's order, through
+  `SpacesService.list` (ticket #1558's shape; Airtable's is ticket #1533). A resumed or repeated run lists a space once.
+
 ## Per-source designs: Airtable, Notion, Monday, Fibery
 
 Migration designs for importing **into** StoryOS from four competitors (#169–#172).
@@ -317,6 +342,12 @@ updates and never duplicates (and a value removed in Asana is cleared here). Wha
 person deleted is put back, with a line in the report. The description is written only into a record that has none. A run whose process died is taken over
 by the next start for the same items and finished (compared record for record and link for link in the tests). A subtask that Asana also lists directly in
 a project is written once, through its parent.
+
+**Where it landed (ticket #1564).** The report's `detail.spaces` names the StoryOS spaces the run's projects were written into: `[{ id, name }]`, once
+each (one per Asana workspace chosen), in the run's project order, in the same shape as ClickUp's (ticket #1558, above). The ids come from the run
+state's `lists[...].space_id` for the run's `list_ids`, so a repeated, resumed or partial run lists a space once; the list goes through
+`SpacesService.list`, the sidebar's own door. Additive: `detail` gains a last key. Problem lines name a task by its title (the report conventions
+above); its gid is used only for a task with no title.
 
 **How each type maps** (the tables are data in `asana-mapping.ts`, so a recorded real answer needs no code change):
 

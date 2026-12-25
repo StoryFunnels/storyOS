@@ -21,6 +21,7 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import { MemberMatcher } from '../integrations/linear-import-support';
 import { markdownToBlocks } from '@storyos/schemas/markdown';
 import type { ImportContext, ImportListItem } from '../imports/import-source';
+import { errorForLog, itemRef, reportLine, reportTitle } from '../imports/report-label';
 import { MondayApiError, MondayClient, isMondayNumericId, UPDATE_BATCH_ITEMS, USER_BATCH } from './monday-client';
 import { FILE_FAILURE_WORDS, mondayFilePolicy } from './monday-files';
 import { hasTimeOfDay, peopleIn, titleOf } from './monday-mapping';
@@ -429,7 +430,7 @@ export class MondayImportService implements OnModuleInit, OnModuleDestroy {
         await this.start({ membership: member, workspaceId: stale.workspace_id, userId: run.started_by }, run.items, run.options);
         resumed++;
       } catch (e) {
-        this.log.warn(`Could not resume the monday.com import ${stale.run_id}: ${(e as Error).message}`);
+        this.log.warn(`Could not resume the monday.com import ${stale.run_id}: ${errorForLog(e)}`);
       }
     }
     return resumed;
@@ -506,14 +507,14 @@ export class MondayImportService implements OnModuleInit, OnModuleDestroy {
       run.error = error instanceof MondayApiError || error instanceof UnprocessableEntityException || error instanceof ConflictException
         ? error.message
         : 'The import stopped because of an unexpected error. Start it again to continue from where it stopped; if it stops again, the server log has the detail.';
-      if (!(error instanceof MondayApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`monday.com import ${runId} failed: ${(error as Error).stack ?? (error as Error).message}`);
+      if (!(error instanceof MondayApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`monday.com import ${runId} failed: ${errorForLog(error)}`);
       try {
         this.finalCounts(run, memory);
         tally(); // `client` can be unset when the failure came before it was made.
         state = { ...state, runs: { ...state.runs, [runId]: run } };
         await this.store.merge(ws, { runs: this.trim(state.runs, runId), spaces: state.spaces, tables: state.tables, relations: state.relations });
       } catch (e) {
-        this.log.error(`Could not save the failed state of monday.com import ${runId}: ${(e as Error).message}`);
+        this.log.error(`Could not save the failed state of monday.com import ${runId}: ${errorForLog(e)}`);
       }
     }
     await this.store.release(ws, runId);
@@ -803,7 +804,7 @@ export class MondayImportService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       if (e instanceof MondayApiError || e instanceof SimulatedKill) throw e; // a stop of the whole run is not one record's problem
       memory.failedRecords++;
-      if (memory.failedRecords <= FAILED_RECORDS_CAP) this.problem(run, `An item of "${spec.name}" (${item.id}) was not imported: ${this.safeMessage(e)}`);
+      if (memory.failedRecords <= FAILED_RECORDS_CAP) this.problem(run, `The ${itemRef('item', item.name, item.id)} of "${reportTitle(spec.name)}" was not imported: ${this.safeMessage(e)}`);
       if (memory.failedRecords === FAILED_RECORDS_CAP + 1) this.problem(run, `More items were not imported; only the first ${FAILED_RECORDS_CAP} are listed. Start the import again to retry them.`);
       return null;
     }
@@ -1051,7 +1052,8 @@ export class MondayImportService implements OnModuleInit, OnModuleDestroy {
   // ───── the report ─────
 
   private problem(run: RunState, text: string): void {
-    if (run.report.problems.length < REPORT_LINES_CAP && !run.report.problems.includes(text)) run.report.problems.push(text);
+    const line = reportLine(text); // ticket #1564: one plain line, bounded, whatever a source's names held
+    if (run.report.problems.length < REPORT_LINES_CAP && !run.report.problems.includes(line)) run.report.problems.push(line);
   }
 
   private finishReport(plans: BoardPlan[], tables: TableSpec[], run: RunState, wantUpdates: boolean, wantSubitems: boolean): void {

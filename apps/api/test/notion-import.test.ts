@@ -26,6 +26,9 @@ import type { WalkEnv } from '../src/notion-import/notion-blocks';
 import { planDatabase, planRelations, SCALAR_DESTINATIONS } from '../src/notion-import/notion-mapping';
 import { toBlock, toDatabase, toPage } from '../src/notion-import/notion-client';
 import { UNWRITABLE_FIELD_TYPES } from '@storyos/schemas';
+import { MARK, TITLES, captureLogs, idsOf, expectNoTitleInLogs, expectSpacesShape, expectTitleLines, failWritesOf } from './helpers/report-titles';
+import type { ReportLike } from './helpers/report-titles';
+import { SpacesService } from '../src/workspaces/spaces.service';
 
 /**
  * Ticket #258 - the Notion importer, through the REAL routes of the shared import shell (ticket #1503) and the REAL MCP tool, against a FAKE Notion.
@@ -849,5 +852,62 @@ describe('through the one MCP tool', () => {
     const viaArgument = await tool(ws, { action: 'preview', source: 'notion', items: ALL, api_key: TOKEN });
     expect(viaArgument.isError).toBe(true);
     expect(viaArgument.text).not.toContain(TOKEN);
+  });
+});
+
+// ───────────────────────── ticket #1564: a problem line names the item by its title ─────────────────────────
+describe('a problem line names the item by its title, and the logs hold no title (ticket #1564)', () => {
+  let ws: string;
+  let report: ReportLike;
+  let logs: ReturnType<typeof captureLogs>;
+  let restoreWrites: () => void;
+  const ids = { titled: '', long: '', markup: '', empty: '' };
+
+  beforeAll(async () => {
+    const made = await freshWorkspace('report titles');
+    ws = made.ws;
+    const f = makeFake(made.member);
+    const rows = f.rows[NT.projects]!;
+    const nameProp = (row: Record<string, any>) => Object.values(row['properties']).find((p: any) => p.type === 'title') as { title: unknown[] };
+    [TITLES.titled, TITLES.long, TITLES.markup, TITLES.empty].forEach((title, i) => {
+      nameProp(rows[i]!).title = title.trim() ? [{ type: 'text', text: { content: title, link: null }, plain_text: title, href: null }] : [];
+    });
+    Object.assign(ids, idsOf(rows.slice(0, 4).map((r) => String(r['id']))));
+    svc.seams = { transport: f.transport, sleep: async () => undefined };
+    logs = captureLogs();
+    restoreWrites = failWritesOf(app, Object.values(ids));
+    const run = await runImport(ws, undefined, [`database:${NT.projects}`]);
+    expect(run.status.state).toBe('done');
+    report = run.report;
+  }, 180_000);
+  afterAll(() => { restoreWrites?.(); logs?.restore(); });
+
+  it('names a titled row by its title, one with no title by its id, cuts a long title, and shows markup as the plain characters it is', () => {
+    expect(report.problems.filter((p) => p.includes('was not imported completely'))).toHaveLength(4);
+    expectTitleLines(report.problems, 'row', 'Projects', ids);
+  });
+
+  it('puts no title in a server log, not even through the message of the error that stopped the write', () => {
+    expect(report.problems.join('\n')).toContain(MARK);
+    expectNoTitleInLogs(logs.lines);
+  });
+
+  it('lists the spaces the run made as { id, name }', async () => {
+    await expectSpacesShape(report, pool, 1);
+    expect(report.detail.spaces[0]!.name).toBe('Notion');
+  });
+
+  it('a run that dies on an unexpected error logs where, not what: no title reaches the log', async () => {
+    const { ws: ws2 } = await freshWorkspace('report titles, a dying run');
+    svc.seams = { transport: makeFake(null).transport, sleep: async () => undefined };
+    const spy = vi.spyOn(app.get(SpacesService), 'create').mockRejectedValue(new Error(`could not create the space "${TITLES.titled}"`));
+    try {
+      const run = await runImport(ws2, undefined, [`database:${NT.projects}`]);
+      expect(run.status.state).toBe('failed');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(logs.lines.some((l) => l.includes('failed'))).toBe(true);
+    expectNoTitleInLogs(logs.lines);
   });
 });
