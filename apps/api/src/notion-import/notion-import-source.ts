@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
 import type { ImportContext, ImportListItem, ImportMappingLine, ImportPreviewResult, ImportReport, ImportRunStatus, ImportSelection, ImportSource, ImportStartRequest } from '../imports/import-source';
+import { reportTitle } from '../imports/report-label';
 import { ImportSourceRegistry } from '../imports/import-source';
 import { SpacesService } from '../workspaces/spaces.service';
 import { NOTION_PAGE_SIZE } from './notion-client';
@@ -186,15 +187,15 @@ export class NotionImportSource implements ImportSource, OnModuleInit {
       did_not_come_across: [
         ...r.did_not_come_across,
         ...r.static_copies.map((s) => ({ what: s.what, why: `copied once as plain values; ${s.why}` })),
-        ...r.dropped_blocks.map((d) => ({ what: `Block ${d.type} on page "${d.page}", ${d.where} (block ${d.block_id})${d.url ? `, ${d.url}` : ''}`, why: d.why })),
-        ...r.changed_blocks.map((c) => ({ what: `${c.count} \u00d7 ${c.type} on page "${c.page}" (first at ${c.where_first})`, why: `kept in another form: ${c.how}` })),
+        ...r.dropped_blocks.map((d) => ({ what: `Block ${d.type} on page "${reportTitle(d.page)}", ${d.where} (block ${d.block_id})${d.url ? `, ${d.url}` : ''}`, why: d.why })),
+        ...r.changed_blocks.map((c) => ({ what: `${c.count} \u00d7 ${c.type} on page "${reportTitle(c.page)}" (first at ${c.where_first})`, why: `kept in another form: ${c.how}` })),
         ...r.files.failures.map((f) => ({ what: `File ${f.what}`, why: f.why })),
         ...r.people.unmatched.map((p) => ({ what: `Person ${p.name}${p.email ? ` <${p.email}>` : ''} (${p.count} cell${p.count === 1 ? '' : 's'})`, why: 'not a member of this workspace, so the cell was left empty (nobody is invited)' })),
         ...r.cells_not_written.map((c) => ({ what: `${c.count} cell(s) of ${c.field}`, why: c.reason })),
       ],
       problems: [
         ...(run.state === 'failed' && run.error ? [run.error] : []),
-        ...r.kept_your_edit.map((k) => `Kept your edit: the body of "${k.page}" (${k.where}) was changed in StoryOS since the last import, so this run left it as it is.`),
+        ...r.kept_your_edit.map((k) => `Kept your edit: the body of "${reportTitle(k.page)}" (${k.where}) was changed in StoryOS since the last import, so this run left it as it is.`),
         ...r.problems,
       ],
       detail: {

@@ -22,6 +22,7 @@ import { fetchRemoteFile } from '../files/remote-file-fetch';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { MemberMatcher } from '../integrations/linear-import-support';
 import type { ImportContext } from '../imports/import-source';
+import { errorForLog, itemRef, reportLine, reportTitle, titleOrId } from '../imports/report-label';
 import { NotionApiError, NotionClient, normalizeNotionId } from './notion-client';
 import { FILE_FAILURE_WORDS, notionFilePolicy } from './notion-files';
 import { canonicalJson, walkBlocks } from './notion-blocks';
@@ -74,6 +75,8 @@ const FAILED_ROWS_CAP = 25;
 const CELLS_CAP = 200;
 const LINES_CAP = 300;
 const SPACE_NAME = 'Notion';
+/** A row's title as a report line names it: nothing when Notion sent none, so the line falls back to the id (ticket #1564). */
+const rowTitle = (row: NtPage): string => (row.untitled ? '' : row.title);
 const EMPTY_BODY = 'none';
 
 export const bodyHash = (content: unknown): string => (content === null || content === undefined || (Array.isArray(content) && content.length === 0) ? EMPTY_BODY : createHash('sha256').update(canonicalJson(content)).digest('hex'));
@@ -333,7 +336,7 @@ export class NotionImportService implements OnModuleInit, OnModuleDestroy {
         await this.start({ membership: member, workspaceId: stale.workspace_id, userId: run.started_by }, run.items, run.options);
         resumed++;
       } catch (e) {
-        this.log.warn(`Could not resume the Notion import ${stale.run_id}: ${(e as Error).message}`);
+        this.log.warn(`Could not resume the Notion import ${stale.run_id}: ${errorForLog(e)}`);
       }
     }
     return resumed;
@@ -412,7 +415,7 @@ export class NotionImportService implements OnModuleInit, OnModuleDestroy {
       run.error = error instanceof NotionApiError || error instanceof UnprocessableEntityException || error instanceof ConflictException
         ? error.message
         : 'The import stopped because of an unexpected error. Start it again to continue from where it stopped; if it stops again, the server log has the detail.';
-      if (!(error instanceof NotionApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`Notion import ${runId} failed: ${(error as Error).stack ?? (error as Error).message}`);
+      if (!(error instanceof NotionApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`Notion import ${runId} failed: ${errorForLog(error)}`);
       try {
         this.finalCounts(run, memory);
         run.api_calls = callsBefore + (client?.callCount ?? 0);
@@ -420,7 +423,7 @@ export class NotionImportService implements OnModuleInit, OnModuleDestroy {
         state = { ...state, runs: { ...state.runs, [runId]: run } };
         await this.store.merge(ws, { runs: this.trim(state.runs, runId), space_id: state.space_id, databases: state.databases, relations: state.relations, pages: state.pages, folders: state.folders });
       } catch (e) {
-        this.log.error(`Could not save the failed state of Notion import ${runId}: ${(e as Error).message}`);
+        this.log.error(`Could not save the failed state of Notion import ${runId}: ${errorForLog(e)}`);
       }
     }
     await this.store.release(ws, runId);
@@ -639,12 +642,12 @@ export class NotionImportService implements OnModuleInit, OnModuleDestroy {
         memory.edges.get(rs.rel.key)?.set(row.id, list);
       }
       if (decision === 'write') await this.writeRowBody(ctx, client, dm, row, id, known, run, memory);
-      else if (decision === 'kept') run.report.kept_your_edit.push({ page: row.title, where: `${plan.database.title} (record ${id})` });
+      else if (decision === 'kept') run.report.kept_your_edit.push({ page: titleOrId(rowTitle(row), row.id), where: `${reportTitle(plan.database.title)} (record ${id})` });
       for (const f of filesToCopy) await this.copyAttachments(ctx, plan.database.title, id, f, run);
     } catch (e) {
       if (e instanceof NotionApiError && (e.failure === 'call_limit' || e.failure === 'unauthorized' || e.failure === 'rate_limited')) throw e;
       memory.failedRows++;
-      if (memory.failedRows <= FAILED_ROWS_CAP) this.problem(run, `A row of "${plan.database.title}" (${row.id}) was not imported completely: ${this.safeMessage(e)}`);
+      if (memory.failedRows <= FAILED_ROWS_CAP) this.problem(run, `The ${itemRef('row', rowTitle(row), row.id)} of "${reportTitle(plan.database.title)}" was not imported completely: ${this.safeMessage(e)}`);
       if (memory.failedRows === FAILED_ROWS_CAP + 1) this.problem(run, `More rows had a problem; only the first ${FAILED_ROWS_CAP} are listed. Start the import again to retry them.`);
     }
   }
@@ -820,7 +823,7 @@ export class NotionImportService implements OnModuleInit, OnModuleDestroy {
       walk = { blocks: [], tally: { mapped: 0, changed: 0, dropped: 0 }, dropped: [], changed: [], childPages: [], files: { stored: 0, kept_as_links: [], failed: [] } };
     }
     if (decision === 'kept') {
-      run.report.kept_your_edit.push({ page: here.join(' / '), where: `document ${known!.doc_id}` });
+      run.report.kept_your_edit.push({ page: reportTitle(here.join(' / ')) || known!.doc_id, where: `document ${known!.doc_id}` });
       // The body was read only to find the sub-pages; its report lines would describe content that did not land.
       run.report.pages.pop();
       run.report.dropped_blocks = run.report.dropped_blocks.filter((d) => d.page !== here.join(' / '));
@@ -867,7 +870,8 @@ export class NotionImportService implements OnModuleInit, OnModuleDestroy {
   // ───── the report ─────
 
   private problem(run: RunState, text: string): void {
-    if (run.report.problems.length < LINES_CAP && !run.report.problems.includes(text)) run.report.problems.push(text);
+    const line = reportLine(text); // ticket #1564: one plain line, bounded, whatever a source's names held
+    if (run.report.problems.length < LINES_CAP && !run.report.problems.includes(line)) run.report.problems.push(line);
   }
 
   private reportSchema(plan: DatabasePlan, run: RunState): void {

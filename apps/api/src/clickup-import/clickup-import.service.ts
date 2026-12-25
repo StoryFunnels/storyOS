@@ -23,6 +23,7 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import { MemberMatcher } from '../integrations/linear-import-support';
 import { markdownToBlocks } from '@storyos/schemas/markdown';
 import type { ImportContext, ImportListItem } from '../imports/import-source';
+import { errorForLog, itemRef, reportLine, reportTitle } from '../imports/report-label';
 import { ClickUpApiError, ClickUpClient, isClickUpNumericId } from './clickup-client';
 import { clickupFilePolicy, FILE_FAILURE_WORDS } from './clickup-files';
 import { descriptionBlocks, msToDate, titleOf } from './clickup-mapping';
@@ -368,7 +369,7 @@ export class ClickUpImportService implements OnModuleInit, OnModuleDestroy {
         await this.start({ membership: member, workspaceId: stale.workspace_id, userId: run.started_by }, run.items, run.options);
         resumed++;
       } catch (e) {
-        this.log.warn(`Could not resume the ClickUp import ${stale.run_id}: ${(e as Error).message}`);
+        this.log.warn(`Could not resume the ClickUp import ${stale.run_id}: ${errorForLog(e)}`);
       }
     }
     return resumed;
@@ -436,7 +437,7 @@ export class ClickUpImportService implements OnModuleInit, OnModuleDestroy {
       run.error = error instanceof ClickUpApiError || error instanceof UnprocessableEntityException || error instanceof ConflictException
         ? error.message
         : 'The import stopped because of an unexpected error. Start it again to continue from where it stopped; if it stops again, the server log has the detail.';
-      if (!(error instanceof ClickUpApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`ClickUp import ${runId} failed: ${(error as Error).stack ?? (error as Error).message}`);
+      if (!(error instanceof ClickUpApiError) && !(error instanceof UnprocessableEntityException)) this.log.error(`ClickUp import ${runId} failed: ${errorForLog(error)}`);
       try {
         this.finalCounts(run, memory);
         // `client` can be unset when the failure came before it was made.
@@ -445,7 +446,7 @@ export class ClickUpImportService implements OnModuleInit, OnModuleDestroy {
         state = { ...state, runs: { ...state.runs, [runId]: run } };
         await this.store.merge(ws, { runs: this.trim(state.runs, runId), spaces: state.spaces, lists: state.lists, relations: state.relations });
       } catch (e) {
-        this.log.error(`Could not save the failed state of ClickUp import ${runId}: ${(e as Error).message}`);
+        this.log.error(`Could not save the failed state of ClickUp import ${runId}: ${errorForLog(e)}`);
       }
     }
     await this.store.release(ws, runId);
@@ -669,7 +670,7 @@ export class ClickUpImportService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       if (e instanceof ClickUpApiError || e instanceof SimulatedKill) throw e; // a stop of the whole run is not one record's problem
       memory.failedRecords++;
-      if (memory.failedRecords <= FAILED_RECORDS_CAP) this.problem(run, `A task of "${plan.info.name}" (${task.id}) was not imported: ${this.safeMessage(e)}`);
+      if (memory.failedRecords <= FAILED_RECORDS_CAP) this.problem(run, `The ${itemRef('task', task.name, task.id)} of "${reportTitle(plan.info.name)}" was not imported: ${this.safeMessage(e)}`);
       if (memory.failedRecords === FAILED_RECORDS_CAP + 1) this.problem(run, `More tasks were not imported; only the first ${FAILED_RECORDS_CAP} are listed. Start the import again to retry them.`);
     }
   }
@@ -877,7 +878,8 @@ export class ClickUpImportService implements OnModuleInit, OnModuleDestroy {
   // ───── the report ─────
 
   private problem(run: RunState, text: string): void {
-    if (run.report.problems.length < REPORT_LINES_CAP && !run.report.problems.includes(text)) run.report.problems.push(text);
+    const line = reportLine(text); // ticket #1564: one plain line, bounded, whatever a source's names held
+    if (run.report.problems.length < REPORT_LINES_CAP && !run.report.problems.includes(line)) run.report.problems.push(line);
   }
 
   private finishReport(plans: ListPlan[], run: RunState): void {

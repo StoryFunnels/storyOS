@@ -10,11 +10,10 @@ becomes a space, each **team** a folder in it, each **project** a database, each
 and every subtask, dependency and project membership **one real relation**. Nothing is written to Asana. You
 always see a **preview first**, and running the import again updates what it made instead of making a second copy.
 
-You can run it over the API or from a connected AI (the `import_from_tool` tool, `source: asana`). The screen
-for it is still being built; until it lands, connect Asana on its page under **Settings → Integrations** and run
-the steps below through the API or your AI.
+You can run it from the screen (**Settings → Integrations → Asana**, for admins), over the API, or from a
+connected AI (the `import_from_tool` tool, `source: asana`).
 
-**The steps.** Connect Asana (below), then:
+**From the screen.** Connect Asana on that page (below), then:
 
 1. **Choose what to import.** Your workspaces, teams and projects are listed. Choosing a workspace or a team
    takes every active project in it.

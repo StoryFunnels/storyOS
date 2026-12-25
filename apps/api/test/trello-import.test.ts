@@ -24,6 +24,9 @@ import { TrelloImportService } from '../src/trello-import/trello-import.service'
 import { CREDENTIAL_REFUSAL } from '../src/imports/credential-guard';
 import { CUSTOM_FIELD_TYPES, SCALAR_DESTINATIONS, createdAtOfId, paletteColorForTrello, planCustomFields } from '../src/trello-import/trello-mapping';
 import { UNWRITABLE_FIELD_TYPES } from '@storyos/schemas';
+import { MARK, TITLES, captureLogs, idsOf, expectNoTitleInLogs, expectSpacesShape, expectTitleLines, failWritesOf } from './helpers/report-titles';
+import type { ReportLike } from './helpers/report-titles';
+import { SpacesService } from '../src/workspaces/spaces.service';
 
 /**
  * Ticket #1490 - the Trello importer, through the REAL routes of the shared import shell (ticket #1503) and the REAL MCP tool, against a FAKE Trello.
@@ -960,5 +963,59 @@ describe('through the one MCP tool', () => {
     const viaArgument = await tool(ws, { action: 'preview', source: 'trello', items: ALL_BOARDS, api_key: KEY });
     expect(viaArgument.isError).toBe(true);
     noSecrets(viaArgument.text, 'the refusal');
+  });
+});
+
+// ───────────────────────── ticket #1564: a problem line names the item by its title ─────────────────────────
+describe('a problem line names the item by its title, and the logs hold no title (ticket #1564)', () => {
+  let ws: string;
+  let report: ReportLike;
+  let logs: ReturnType<typeof captureLogs>;
+  let restoreWrites: () => void;
+  const ids = { titled: '', long: '', markup: '', empty: '' };
+
+  beforeAll(async () => {
+    const made = await freshWorkspace('report titles');
+    ws = made.ws;
+    const f = makeFake(made.member, 4);
+    const cards = f.data.cards[TR.board]!.slice(-4);
+    [TITLES.titled, TITLES.long, TITLES.markup, TITLES.empty].forEach((title, i) => { cards[i]!.name = title; });
+    Object.assign(ids, idsOf(cards.map((c) => String(c.id))));
+    svc.seams = { transport: f.transport, sleep: async () => undefined };
+    logs = captureLogs();
+    restoreWrites = failWritesOf(app, Object.values(ids));
+    const run = await runImport(ws, { comments: false, files: false }, undefined, [`board:${TR.board}`]);
+    expect(run.status.state).toBe('done');
+    report = run.report;
+  }, 180_000);
+  afterAll(() => { restoreWrites?.(); logs?.restore(); });
+
+  it('names a titled card by its title, one with no title by its id, cuts a long title, and shows markup as the plain characters it is', () => {
+    expect(report.problems.filter((p) => p.includes('was not imported'))).toHaveLength(4);
+    expectTitleLines(report.problems, 'card', 'Website', ids);
+  });
+
+  it('puts no title in a server log, not even through the message of the error that stopped the write', () => {
+    expect(report.problems.join('\n')).toContain(MARK);
+    expectNoTitleInLogs(logs.lines);
+  });
+
+  it('lists the spaces the run made as { id, name }', async () => {
+    await expectSpacesShape(report, pool, 1);
+    expect(report.detail.spaces[0]!.name).toBe('Harbour Studio');
+  });
+
+  it('a run that dies on an unexpected error logs where, not what: no title reaches the log', async () => {
+    const { ws: ws2 } = await freshWorkspace('report titles, a dying run');
+    svc.seams = { transport: makeFake(null, 4).transport, sleep: async () => undefined };
+    const spy = vi.spyOn(app.get(SpacesService), 'create').mockRejectedValue(new Error(`could not create the space "${TITLES.titled}"`));
+    try {
+      const run = await runImport(ws2, { comments: false, files: false }, undefined, [`board:${TR.board}`]);
+      expect(run.status.state).toBe('failed');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(logs.lines.some((l) => l.includes('failed'))).toBe(true);
+    expectNoTitleInLogs(logs.lines);
   });
 });

@@ -46,4 +46,6 @@ export const OWN_SETUP_PAGES: ReadonlySet<string> = new Set([
   'airtable',
   'clickup',
   'notion',
+  'asana',
+  'monday',
 ]);

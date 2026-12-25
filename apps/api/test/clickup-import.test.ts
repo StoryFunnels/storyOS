@@ -28,6 +28,9 @@ import type { ImportContext } from '../src/imports/import-source';
 import { CREDENTIAL_REFUSAL } from '../src/imports/credential-guard';
 import { CUSTOM_FIELD_TYPES, SCALAR_DESTINATIONS, planCustomFields, paletteColorForHex } from '../src/clickup-import/clickup-mapping';
 import { UNWRITABLE_FIELD_TYPES } from '@storyos/schemas';
+import { MARK, TITLES, captureLogs, idsOf, expectNoTitleInLogs, expectSpacesShape, expectTitleLines, failWritesOf } from './helpers/report-titles';
+import type { ReportLike } from './helpers/report-titles';
+import { SpacesService } from '../src/workspaces/spaces.service';
 
 /**
  * Ticket #1504 - the ClickUp importer, through the REAL routes of the shared import shell (ticket #1503) and the REAL MCP tool, against a FAKE
@@ -1006,5 +1009,60 @@ describe('through the one MCP tool', () => {
     const viaArgument = await tool(ws, { action: 'preview', source: 'clickup', items: ALL, api_key: TOKEN });
     expect(viaArgument.isError).toBe(true);
     expect(viaArgument.text).not.toContain(TOKEN);
+  });
+});
+
+// ───────────────────────── ticket #1564: a problem line names the item by its title ─────────────────────────
+describe('a problem line names the item by its title, and the logs hold no title (ticket #1564)', () => {
+  let ws: string;
+  let report: ReportLike;
+  let logs: ReturnType<typeof captureLogs>;
+  let restoreWrites: () => void;
+  const ids = { titled: '', long: '', markup: '', empty: '' };
+
+  beforeAll(async () => {
+    const made = await freshWorkspace('report titles');
+    ws = made.ws;
+    const f = makeFake(made.member);
+    const list = f.tasks[CL.visits]!;
+    list[0]!.name = TITLES.titled; list[1]!.name = TITLES.long; list[2]!.name = TITLES.markup; list[3]!.name = TITLES.empty;
+    Object.assign(ids, idsOf(list.slice(0, 4).map((t) => String(t['id']))));
+    svc.seams = { transport: f.transport, sleep: async () => undefined };
+    logs = captureLogs();
+    restoreWrites = failWritesOf(app, Object.values(ids));
+    const run = await runImport(ws, { comments: false }, undefined, [`list:${CL.visits}`]);
+    expect(run.status.state).toBe('done');
+    report = run.report;
+  }, 180_000);
+  afterAll(() => { restoreWrites?.(); logs?.restore(); });
+
+  it('names a titled task by its title, a task with no title by its id, cuts a long title, and shows markup as the plain characters it is', () => {
+    expect(report.problems.filter((p) => p.includes('was not imported'))).toHaveLength(4);
+    expectTitleLines(report.problems, 'task', 'Site Visits', ids);
+  });
+
+  it('puts no title in a server log, not even through the message of the error that stopped the write', () => {
+    expect(report.problems.join('\n')).toContain(MARK); // the report keeps the person-facing message...
+    expectNoTitleInLogs(logs.lines); // ...the log does not
+  });
+
+  it('lists the spaces the run made as { id, name }', async () => {
+    await expectSpacesShape(report, pool, 1);
+    expect(report.detail.spaces[0]!.name).toBe('Pinewood Projects');
+  });
+
+  it('a run that dies on an unexpected error logs where, not what: no title reaches the log', async () => {
+    const { ws: ws2 } = await freshWorkspace('report titles, a dying run');
+    const f = makeFake(null);
+    svc.seams = { transport: f.transport, sleep: async () => undefined };
+    const spy = vi.spyOn(app.get(SpacesService), 'create').mockRejectedValue(new Error(`could not create the space "${TITLES.titled}"`));
+    try {
+      const run = await runImport(ws2, { comments: false }, undefined, [`list:${CL.visits}`]);
+      expect(run.status.state).toBe('failed');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(logs.lines.some((l) => l.includes('failed'))).toBe(true); // it did log; it just did not quote
+    expectNoTitleInLogs(logs.lines);
   });
 });

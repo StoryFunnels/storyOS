@@ -32,6 +32,8 @@ export interface NtPropertySchema {
 export interface NtPage {
   id: string;
   title: string;
+  /** True when Notion sent NO title (`title` then reads 'Untitled'): a report line names such a page by its id (ticket #1564). */
+  untitled?: true;
   created_time?: string;
   last_edited_time?: string;
   archived: boolean;

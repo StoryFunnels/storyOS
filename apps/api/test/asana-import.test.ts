@@ -11,7 +11,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Logger } from '@nestjs/common';
 import { createTestApp } from './helpers/app';
 import { signUpUser } from './helpers/users';
-import { call, joinAs } from './helpers/members';
+import { call, grant, joinAs, setRestricted } from './helpers/members';
 import type { Person } from './helpers/members';
 import { connectTestDb } from './helpers/db';
 import { ALL_PROJECTS, AS, makeAsanaFake, PEOPLE } from './helpers/asana-fake';
@@ -23,6 +23,14 @@ import { AsanaImportService } from '../src/asana-import/asana-import.service';
 import { CREDENTIAL_REFUSAL } from '../src/imports/credential-guard';
 import { CUSTOM_FIELD_TYPES, SCALAR_DESTINATIONS, planCustomFields, paletteColorForAsana } from '../src/asana-import/asana-mapping';
 import { UNWRITABLE_FIELD_TYPES } from '@storyos/schemas';
+import { MARK, TITLES, captureLogs, idsOf, expectNoTitleInLogs, expectSpacesShape, expectTitleLines, failWritesOf } from './helpers/report-titles';
+import type { ReportLike } from './helpers/report-titles';
+import { SpacesService } from '../src/workspaces/spaces.service';
+import { AsanaImportSource } from '../src/asana-import/asana-import-source';
+import { DB } from '../src/db/db.module';
+import { memberships } from '../src/db/schema';
+import { and, eq } from 'drizzle-orm';
+import type { ImportContext } from '../src/imports/import-source';
 
 /**
  * Ticket #1505 - the Asana importer, through the REAL routes of the shared import shell (ticket #1503) and the REAL MCP tool, against a FAKE Asana.
@@ -992,5 +1000,148 @@ describe('through the one MCP tool', () => {
     const viaArgument = await tool(ws, { action: 'preview', source: 'asana', items: ALL_PROJECTS, api_key: TOKEN });
     expect(viaArgument.isError).toBe(true);
     expect(viaArgument.text).not.toContain(TOKEN);
+  });
+});
+
+// ───────────────────────── ticket #1564: a problem line names the item by its title; the report names the spaces ─────────────────────────
+describe('a problem line names the item by its title, and the logs hold no title (ticket #1564)', () => {
+  let ws: string;
+  let report: ReportLike;
+  let logs: ReturnType<typeof captureLogs>;
+  let restoreWrites: () => void;
+  const ids = { titled: '', long: '', markup: '', empty: '' };
+
+  beforeAll(async () => {
+    const made = await freshWorkspace('report titles');
+    ws = made.ws;
+    const f = makeFake(made.member, 4);
+    const gids = f.data.projectTasks[AS.office]!.slice(0, 4);
+    [TITLES.titled, TITLES.long, TITLES.markup, TITLES.empty].forEach((title, i) => { f.data.tasks[gids[i]!].name = title; });
+    Object.assign(ids, idsOf(gids));
+    svc.seams = { transport: f.transport, sleep: async () => undefined };
+    logs = captureLogs();
+    restoreWrites = failWritesOf(app, Object.values(ids));
+    const run = await runImport(ws, { comments: false, files: false }, undefined, [`project:${AS.office}`]);
+    expect(run.status.state).toBe('done');
+    report = run.report;
+  }, 180_000);
+  afterAll(() => { restoreWrites?.(); logs?.restore(); });
+
+  it('names a titled task by its title, a task with no title by its id, cuts a long title, and shows markup as the plain characters it is', () => {
+    expect(report.problems.filter((p) => p.includes('was not imported'))).toHaveLength(4);
+    expectTitleLines(report.problems, 'task', 'Office admin', ids);
+  });
+
+  it('puts no title in a server log, not even through the message of the error that stopped the write', () => {
+    expect(report.problems.join('\n')).toContain(MARK);
+    expectNoTitleInLogs(logs.lines);
+  });
+
+  it('a run that dies on an unexpected error logs where, not what: no title reaches the log', async () => {
+    const { ws: ws2 } = await freshWorkspace('report titles, a dying run');
+    const f = makeFake(null);
+    svc.seams = { transport: f.transport, sleep: async () => undefined };
+    const spy = vi.spyOn(app.get(SpacesService), 'create').mockRejectedValue(new Error(`could not create the space "${TITLES.titled}"`));
+    try {
+      const run = await runImport(ws2, { comments: false, files: false }, undefined, [`project:${AS.office}`]);
+      expect(run.status.state).toBe('failed');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(logs.lines.some((l) => l.includes('failed'))).toBe(true);
+    expectNoTitleInLogs(logs.lines);
+  });
+});
+
+describe('the report names the spaces the import made (ticket #1564)', () => {
+  let ws: string;
+  let member: Person;
+  let runId: string;
+  let spaceId: string;
+  const reportAs = async (p: Person, id = runId) => {
+    const row = await app.get(DB).query.memberships.findFirst({ where: and(eq(memberships.workspaceId, ws), eq(memberships.userId, p.id)) });
+    const ctx: ImportContext = { membership: row!, workspaceId: ws, userId: p.id };
+    return (await app.get(AsanaImportSource).report(ctx, id)) as unknown as ReportLike;
+  };
+
+  beforeAll(async () => {
+    fake = makeFake(null);
+    svc.seams = { transport: fake.transport, sleep: async () => undefined };
+    const made = await freshWorkspace('spaces');
+    ws = made.ws;
+    member = made.member!;
+    runId = (await runImport(ws, { comments: false, files: false })).runId;
+    spaceId = (await q<{ id: string }>("select id from spaces where workspace_id = $1 and name = 'Harbour Studio'", [ws]))[0]!.id;
+  }, 180_000);
+
+  it('lists one { id, name } per Asana workspace the run made a space for, matching a hand count', async () => {
+    // Hand count: the fake holds ONE Asana workspace (Harbour Studio) with three projects in two teams: ONE space.
+    const r = await reportAs(member);
+    expect(r.detail.spaces).toEqual([{ id: spaceId, name: 'Harbour Studio' }]);
+    await expectSpacesShape(r, pool, 1);
+  });
+
+  it('adds spaces as the LAST key of detail and moves nothing else', async () => {
+    expect(Object.keys((await reportAs(member)).detail)).toEqual(['projects', 'attachments', 'comments', 'sections_not_used_as_status', 'people', 'api_calls', 'spaces']);
+  });
+
+  it('carries the same list through the shared route', async () => {
+    const res = await api(owner.token, ws, 'GET', `/imports/runs/asana/${runId}/report`);
+    expect(res.json().detail.spaces).toEqual([{ id: spaceId, name: 'Harbour Studio' }]);
+  });
+
+  it('names only the spaces the caller can open, and leaves out one deleted since', async () => {
+    await setRestricted(app, owner.token, ws, 'space', spaceId, true);
+    try {
+      expect((await reportAs(member)).detail.spaces).toEqual([]);
+      await grant(app, owner.token, ws, member.id, { space_id: spaceId }, 'viewer');
+      expect((await reportAs(member)).detail.spaces).toEqual([{ id: spaceId, name: 'Harbour Studio' }]);
+    } finally {
+      await setRestricted(app, owner.token, ws, 'space', spaceId, false);
+    }
+    await pool.query('update spaces set deleted_at = now() where id = $1', [spaceId]);
+    try {
+      const gone = await api(owner.token, ws, 'GET', `/imports/runs/asana/${runId}/report`);
+      expect(gone.statusCode).toBe(200);
+      expect(gone.json().detail.spaces).toEqual([]);
+    } finally {
+      await pool.query('update spaces set deleted_at = null where id = $1', [spaceId]);
+    }
+  });
+
+  it('lists the same space once when the import runs again over what it made', async () => {
+    svc.seams = { transport: makeFake(null).transport, sleep: async () => undefined };
+    const again = await runImport(ws, { comments: false, files: false });
+    expect(again.runId).not.toBe(runId);
+    expect(again.report.detail.spaces).toEqual([{ id: spaceId, name: 'Harbour Studio' }]);
+    expect(await count("select count(*) n from spaces where workspace_id = $1 and name = 'Harbour Studio' and deleted_at is null", [ws])).toBe(1);
+  });
+
+  it('lists the space once when a run is killed and resumed, and what a partial run holds so far', async () => {
+    const { ws: ws3 } = await freshWorkspace('spaces, killed', { member: false });
+    const f = makeFake(null);
+    svc.seams = { transport: f.transport, sleep: async () => undefined, killAfterRecords: 4 };
+    const p = await preview(ws3, ALL_PROJECTS, { comments: false });
+    const started = await begin(ws3, p.json().preview_id);
+    expect(started.statusCode, started.body).toBe(202);
+    await svc.settled(ws3); // the "process" died: the run is still marked running
+    const row = await app.get(DB).query.memberships.findFirst({ where: eq(memberships.workspaceId, ws3) }); // the workspace's only member: the person who made it
+    const ctx: ImportContext = { membership: row!, workspaceId: ws3, userId: row!.userId };
+    const partial = (await app.get(AsanaImportSource).report(ctx, started.json().run_id)) as unknown as ReportLike;
+    expect(partial.detail.spaces).toHaveLength(1); // the space of the projects reached so far, once
+    svc.seams = { transport: f.transport, sleep: async () => undefined, now: () => Date.now() + 10 * 60_000 };
+    const resumed = await begin(ws3, (await preview(ws3, ALL_PROJECTS, { comments: false })).json().preview_id);
+    expect(resumed.json().run_id).toBe(started.json().run_id);
+    await svc.settled(ws3);
+    const done = (await api(owner.token, ws3, 'GET', `/imports/runs/asana/${started.json().run_id}/report`)).json();
+    expect(done.state).toBe('done');
+    await expectSpacesShape(done, pool, 1);
+    expect(done.detail.spaces).toEqual(partial.detail.spaces); // the resume added nothing and listed nothing twice
+  });
+
+  it('an unknown run id answers as before and carries no spaces', async () => {
+    const res = await api(owner.token, ws, 'GET', '/imports/runs/asana/no-such-run/report');
+    expect(res.json().state).toBe('unknown');
+    expect(res.json().detail).toBeUndefined();
   });
 });

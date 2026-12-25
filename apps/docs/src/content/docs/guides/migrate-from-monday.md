@@ -11,9 +11,8 @@ and every connected-boards column and dependency **one real relation**. Updates 
 copied into StoryOS. Nothing is written to monday.com. You always see a **preview first**, and running the
 import again updates what it made instead of making a second copy.
 
-You can run it over the API or from a connected AI (the `import_from_tool` tool, `source: monday`). The screen
-for it is still being built; until it lands, connect monday.com on its page under **Settings → Integrations**
-and run the steps through the API or your AI.
+You can run it from the screen (**Settings → Integrations → monday.com**, for admins), over the API, or from a
+connected AI (the `import_from_tool` tool, `source: monday`).
 
 :::caution
 This importer was written from monday.com's public developer documentation. It has **not** yet been tried
