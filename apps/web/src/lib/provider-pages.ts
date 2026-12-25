@@ -271,7 +271,7 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
   {
     id: 'notion',
     label: 'Notion',
-    blurb: 'An internal integration token, to import databases and pages',
+    blurb: 'A Notion connection token, to import databases and pages',
     backing: { kind: 'connections', providers: ['notion'], connect: [{ providerId: 'notion', label: 'Connect Notion' }] },
     disconnectEffect: 'The Notion import stops being able to read your databases and pages. Everything already imported stays.',
   },

@@ -45,4 +45,5 @@ export const OWN_SETUP_PAGES: ReadonlySet<string> = new Set([
   'linkedin',
   'airtable',
   'clickup',
+  'notion',
 ]);
