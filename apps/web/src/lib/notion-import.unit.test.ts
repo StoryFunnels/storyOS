@@ -239,6 +239,7 @@ describe('the words (ticket #258, design review)', () => {
     const src = read('../components/settings/notion-import.tsx');
     expect(src).toContain('Most pages to take under one page');
     expect(src).toContain('on each row and page');
+    expect(src).toContain('if Notion lets the connection read them; any it cannot read are listed in the report');
     const page = read('../app/w/[ws]/settings/integrations/notion/page.tsx');
     expect(page).toContain('Read content');
     expect(page).toContain('Read user info (including email)');

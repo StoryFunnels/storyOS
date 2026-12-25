@@ -203,7 +203,7 @@ export function NotionImport({ ws }: { ws: string }) {
         )}
         {connected && groups.pages.length > 0 && (
           <>
-            <p className="mb-1 text-label text-muted">Pages. A page brings the pages under it, as documents in one space.</p>
+            <p className="mb-1 text-label text-muted">Pages. A page brings the pages under it, as documents in one space, if Notion lets the connection read them; any it cannot read are listed in the report.</p>
             <ul className="flex flex-col gap-1" data-testid="notion-pages">
               {groups.pages.map(row)}
             </ul>
