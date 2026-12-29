@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PURGE_NOT_BEFORE } from '../activity/activity-retention.service';
 import { windowClock } from '../activity/history-window';
@@ -55,6 +56,10 @@ function makeDb(opts: {
   const inserted: Array<{ table: string; values: unknown }> = [];
   const updated: Array<{ table: string; patch: unknown }> = [];
   let tableTag = '';
+  // ticket #1577: what the history-window read did. `joins` = how often historyFloor reached its workspace lookup (the join);
+  // `wheres` = the conditions the version-list query was built with.
+  const joins: unknown[] = [];
+  const wheres: unknown[] = [];
 
   const db = {
     query: {
@@ -81,15 +86,27 @@ function makeDb(opts: {
     // behaviour itself is exercised against a real database in test/keyset-siblings.test.ts.
     select: vi.fn(() => ({
       from: () => ({
-        where: () => ({
-          // #1180: restoreVersion by an agent source looks up whether the database is the Agents system database (.where().limit()):
-          // in this fake it is an ordinary database, so no row. The real refusal is tested in test/agent-tools-model.test.ts.
-          limit: async () => [],
-          orderBy: () => ({
-            limit: async () =>
-              (opts.versionRows ?? []).map((r) => ({ ...r, cursorTs: r.createdAt.toISOString().replace('Z', '000Z') })),
+        // ticket #1386 historyFloor: records JOIN databases -> the record's workspace. Only reached once the window is open.
+        innerJoin: () => ({
+          where: () => ({
+            limit: async () => {
+              joins.push(1);
+              return [{ workspaceId: WORKSPACE_ID }];
+            },
           }),
         }),
+        where: (cond: unknown) => {
+          wheres.push(cond);
+          return {
+            // #1180: restoreVersion by an agent source looks up whether the database is the Agents system database (.where().limit()):
+            // in this fake it is an ordinary database, so no row. The real refusal is tested in test/agent-tools-model.test.ts.
+            limit: async () => [],
+            orderBy: () => ({
+              limit: async () =>
+                (opts.versionRows ?? []).map((r) => ({ ...r, cursorTs: r.createdAt.toISOString().replace('Z', '000Z') })),
+            }),
+          };
+        },
       }),
     })),
     transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
@@ -118,10 +135,10 @@ function makeDb(opts: {
       return cb(tx);
     },
   };
-  return { db: db as unknown as Db, inserted, updated };
+  return { db: db as unknown as Db, inserted, updated, joins, wheres };
 }
 
-function makeService(db: Db) {
+function makeService(db: Db, historyRetentionDays = Infinity) {
   return new RecordsService(
     db,
     { notify: vi.fn() } as never,
@@ -131,7 +148,7 @@ function makeService(db: Db) {
     // #31: these unit tests exercise paths that never reach history capture;
     // an unlimited window keeps them honest either way (a 0 would silently
     // disable capture and make a future capture test pass for the wrong reason).
-    { getLimits: vi.fn().mockResolvedValue({ historyRetentionDays: Infinity }) } as never,
+    { getLimits: vi.fn().mockResolvedValue({ historyRetentionDays }) } as never,
     // #469: these unit tests never exercise a guest-scoped call (membership is
     // always omitted), so AccessService is never consulted.
     { effectiveForDatabase: vi.fn() } as never,
@@ -309,5 +326,55 @@ describe('RecordsService.listVersions', () => {
     expect(result.data).toHaveLength(2);
     expect(result.has_more).toBe(true);
     expect(result.next_cursor).not.toBeNull();
+  });
+});
+
+// ticket #1577 — BOTH sides of PURGE_NOT_BEFORE (ticket #1386), so pinning the clock before the date does not just hide the
+// after-date path. Before: no floor, and not even the workspace lookup. After: the join runs and the plan window is the floor.
+describe('RecordsService.listVersions — history window around PURGE_NOT_BEFORE', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const dialect = new PgDialect();
+  /** Instants bound into the version-list query (drizzle binds a timestamp as an ISO string): for a first page the plan-window floor is the only one. */
+  const dateParams = (cond: unknown) =>
+    dialect
+      .sqlToQuery(cond as never)
+      .params.filter((p): p is string => typeof p === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(p))
+      .map((p) => new Date(p));
+
+  const withClock = async (now: Date, run: () => Promise<void>) => {
+    const prev = windowClock.now;
+    windowClock.now = () => now;
+    try {
+      await run();
+    } finally {
+      windowClock.now = prev;
+    }
+  };
+
+  it('before the date: no floor and no workspace lookup, even for a 7-day plan', async () => {
+    await withClock(new Date(PURGE_NOT_BEFORE.getTime() - 1), async () => {
+      const { db, joins, wheres } = makeDb({ versionRows: [] });
+      await makeService(db, 7).listVersions(RECORD_ID, 50);
+      expect(joins).toHaveLength(0);
+      expect(dateParams(wheres[0])).toEqual([]);
+    });
+  });
+
+  it('on the date: the join runs and the plan window is the floor', async () => {
+    await withClock(PURGE_NOT_BEFORE, async () => {
+      const { db, joins, wheres } = makeDb({ versionRows: [] });
+      await makeService(db, 7).listVersions(RECORD_ID, 50);
+      expect(joins).toHaveLength(1);
+      expect(dateParams(wheres[0]).map((d) => d.getTime())).toEqual([PURGE_NOT_BEFORE.getTime() - 7 * DAY]);
+    });
+  });
+
+  it('after the date: an unlimited plan (self-hosted) still joins but applies no floor', async () => {
+    await withClock(new Date(PURGE_NOT_BEFORE.getTime() + 30 * DAY), async () => {
+      const { db, joins, wheres } = makeDb({ versionRows: [] });
+      await makeService(db, Infinity).listVersions(RECORD_ID, 50);
+      expect(joins).toHaveLength(1);
+      expect(dateParams(wheres[0])).toEqual([]);
+    });
   });
 });
