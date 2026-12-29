@@ -1,7 +1,22 @@
 import { NotFoundException } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { PURGE_NOT_BEFORE } from '../activity/activity-retention.service';
+import { windowClock } from '../activity/history-window';
 import type { Db } from '../db/client';
 import { RecordsService } from './records.service';
+
+// Ticket #1577 — these tests are about restore/preview/list, not the plan window (that is test/version-history-window.test.ts).
+// The window reads the REAL clock from PURGE_NOT_BEFORE (2026-12-27 UTC) on and then needs a join this fake db does not have, so
+// the file passed until that date and failed 10/10 from it. Pin the read-side clock to just before the date: the file no longer
+// depends on when it runs.
+let realWindowNow: typeof windowClock.now;
+beforeAll(() => {
+  realWindowNow = windowClock.now;
+  windowClock.now = () => new Date(PURGE_NOT_BEFORE.getTime() - 24 * 60 * 60 * 1000);
+});
+afterAll(() => {
+  windowClock.now = realWindowNow;
+});
 
 const WORKSPACE_ID = 'ws-1';
 const DATABASE_ID = 'db-1';
