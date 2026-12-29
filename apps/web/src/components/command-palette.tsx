@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Database, FileText, FolderOpen, Home, Keyboard, LayoutTemplate, Package, Plus, Search, Settings, UserPlus, UserRound, Sparkles} from 'lucide-react';
+import { CalendarDays, Database, FileText, FolderOpen, Home, Keyboard, LayoutTemplate, Package, Plus, Search, Settings, UserPlus, UserRound, Sparkles} from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import { useDatabases } from '@/lib/queries';
+import { useDatabases, useWorkspace } from '@/lib/queries';
+import { matchesTimeOff, timeOffSearchResult } from '@/lib/time-off-findable';
 import { EntityIcon } from '@/components/ui/icon-picker';
 import { useOpenRecord } from '@/components/entity/split-panel-context';
 import { recordSegment } from '@/lib/records';
@@ -129,6 +130,9 @@ export function CommandPalette() {
   // #253 — creating from the palette needs the workspace's databases. Only
   // fetched while the palette is open, so it costs nothing on a normal page.
   const databases = useDatabases(ws, open);
+  // Ticket #1576 — Time off is findable by what people call it. The role and the switch decide what the result opens.
+  const workspaceInfo = useWorkspace(ws);
+  const timeOffResult = timeOffSearchResult({ on: workspaceInfo.data?.settings?.time_off === true, role: workspaceInfo.data?.role });
 
   /**
    * #253 — create a record titled by the typed query, then jump straight into it.
@@ -268,13 +272,23 @@ export function CommandPalette() {
       ['Keyboard shortcuts', <Keyboard key="kbd" className="h-3.5 w-3.5" />, () => { setOpen(false); openShortcuts(); }],
     ];
     const q = debounced.trim().toLowerCase();
+    if (timeOffResult && matchesTimeOff(q)) {
+      out.push({
+        key: 'act:time-off',
+        group: 'Actions',
+        icon: <CalendarDays className="h-3.5 w-3.5" />,
+        label: timeOffResult.label,
+        hint: timeOffResult.hint,
+        run: () => go(timeOffResult.to === 'calendar' ? `/w/${ws}/time-off` : `/w/${ws}/settings/time-off`),
+      });
+    }
     for (const [label, icon, run] of actions) {
       if (!q || label.toLowerCase().includes(q)) {
         out.push({ key: `act:${label}`, group: 'Actions', icon, label, run });
       }
     }
     return out;
-  }, [search.data, recents.data, searching, debounced, ws, router, onDatabasePage, databases.data, currentDbId, createRecord]);
+  }, [search.data, recents.data, searching, debounced, ws, router, timeOffResult, onDatabasePage, databases.data, currentDbId, createRecord]);
 
   useEffect(() => setIndex(0), [rows.length, debounced]);
 

@@ -304,7 +304,8 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/billing/page.tsx": { button: 3, link: 2 },
   "app/w/[ws]/settings/connect-ai/page.tsx": { button: 7, link: 3, disclosure: 2, copy: 5 },
   "app/w/[ws]/settings/export/page.tsx": { link: 1 },
-  "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, switch: 1, disclosure: 1 }, // ticket #1404: the Time off switch (admins only)
+  "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, disclosure: 1 }, // ticket #1576: the Time off switch moved to its own page
+  "app/w/[ws]/settings/time-off/page.tsx": { switch: 1, link: 2 }, // ticket #1576: the switch (from General), the calendar link, the Time off settings link
   "app/w/[ws]/settings/integrations/[provider]/page.tsx": { link: 1 },
   "app/w/[ws]/settings/integrations/asana/page.tsx": { link: 1 }, // ticket #1505: the link to Asana's help for making a token
   "app/w/[ws]/settings/integrations/monday/page.tsx": { link: 1 }, // ticket #1506: the link to monday.com's help for finding the token
