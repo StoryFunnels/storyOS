@@ -7,6 +7,7 @@ import { CalendarDays, Database, FileText, FolderOpen, Home, Keyboard, LayoutTem
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useDatabases, useWorkspace } from '@/lib/queries';
+import { orderPaletteRows, PALETTE_GROUP_ORDER, type PaletteGroup } from '@/lib/palette-order';
 import { matchesTimeOff, timeOffSearchResult } from '@/lib/time-off-findable';
 import { EntityIcon } from '@/components/ui/icon-picker';
 import { useOpenRecord } from '@/components/entity/split-panel-context';
@@ -46,7 +47,7 @@ interface PlaceHit {
   space_name?: string | null;
 }
 
-type Group = 'Records' | 'Create' | 'Places' | 'Actions';
+type Group = PaletteGroup;
 
 interface Row {
   key: string;
@@ -56,8 +57,6 @@ interface Row {
   hint?: string;
   run: () => void;
 }
-
-const GROUP_ORDER: Group[] = ['Records', 'Create', 'Places', 'Actions'];
 
 /** Cmd+K palette (MN-048): search + navigate + quick actions, keyboard-first. */
 export function CommandPalette() {
@@ -275,7 +274,8 @@ export function CommandPalette() {
     if (timeOffResult && matchesTimeOff(q)) {
       out.push({
         key: 'act:time-off',
-        group: 'Actions',
+        // The answer to the typed words: first, so Enter opens it instead of "Create ...".
+        group: 'Best match',
         icon: <CalendarDays className="h-3.5 w-3.5" />,
         label: timeOffResult.label,
         hint: timeOffResult.hint,
@@ -287,7 +287,8 @@ export function CommandPalette() {
         out.push({ key: `act:${label}`, group: 'Actions', icon, label, run });
       }
     }
-    return out;
+    // One order for the screen AND the keys (Enter, arrows): see orderPaletteRows.
+    return orderPaletteRows(out);
   }, [search.data, recents.data, searching, debounced, ws, router, timeOffResult, onDatabasePage, databases.data, currentDbId, createRecord]);
 
   useEffect(() => setIndex(0), [rows.length, debounced]);
@@ -301,7 +302,7 @@ export function CommandPalette() {
 
   const grouped: Array<{ group: Group; items: Array<{ row: Row; i: number }> }> = [];
   let flat = 0;
-  for (const group of GROUP_ORDER) {
+  for (const group of PALETTE_GROUP_ORDER) {
     const items: Array<{ row: Row; i: number }> = [];
     for (const row of rows) {
       if (row.group === group) items.push({ row, i: flat++ });
