@@ -15,6 +15,11 @@ export interface ProviderBrand {
   slug: string;
   color?: string;
   dark?: string;
+  /**
+   * The logo is the brand's own multi-colour artwork, shown as an image and never painted one colour (a mask would flatten it).
+   * The value is the file's extension in `public/brand-icons`. Slack, LinkedIn and monday.com.
+   */
+  image?: 'svg' | 'png';
 }
 
 export const PROVIDER_BRAND: Partial<Record<ProviderPageId, ProviderBrand>> = {
@@ -27,6 +32,9 @@ export const PROVIDER_BRAND: Partial<Record<ProviderPageId, ProviderBrand>> = {
   // Meta brings Facebook pages and Instagram accounts; one mark, Facebook's.
   meta: { slug: 'facebook', color: '#0866FF' },
   x: { slug: 'x-twitter' },
+  slack: { slug: 'slack', image: 'svg' },
+  linkedin: { slug: 'linkedin', image: 'png' },
+  monday: { slug: 'monday', image: 'svg' },
   apify: { slug: 'apify', color: '#246DFF', dark: '#6C9CFF' },
   airtable: { slug: 'airtable', color: '#18BFFF' },
   clickup: { slug: 'clickup', color: '#7B68EE' },
@@ -40,11 +48,10 @@ export const PROVIDER_BRAND: Partial<Record<ProviderPageId, ProviderBrand>> = {
 export const NEUTRAL_PROVIDERS: ReadonlyArray<ProviderPageId> = ['email', 'custom-api', 'delegate-agent'];
 
 /**
- * Real tools whose official logo is not in the vendored set yet, so they keep a generic icon for now. This is the ticket's open
- * list, not a decision: the brands' own downloads were looked for and none offers an SVG a mask can use (LinkedIn publishes PNGs
- * only; Slack's and monday.com's brand pages have no direct download). A test pins this list, so it can only shrink.
+ * Real tools whose logo is not in the vendored set yet, so they keep a generic icon for now. Empty since ticket #1575 was finished;
+ * a test pins it empty, so a new tool needs its logo (or a neutral icon) the day it is added.
  */
-export const LOGO_PENDING: ReadonlyArray<ProviderPageId> = ['slack', 'linkedin', 'monday'];
+export const LOGO_PENDING: ReadonlyArray<ProviderPageId> = [];
 
 /** Every provider page is in exactly one of the three lists above; a test fails for a tool added to none. */
 export function providerMarkKind(id: ProviderPageId): 'brand' | 'neutral' | 'pending' | 'missing' {
@@ -57,6 +64,10 @@ export const ALL_PROVIDER_IDS: ReadonlyArray<ProviderPageId> = PROVIDER_PAGES.ma
 
 export function ProviderMark({ id, className }: { id: ProviderPageId; className?: string }) {
   const brand = PROVIDER_BRAND[id];
+  if (brand?.image) {
+    // A tiny static brand file, drawn as a plain image: it keeps its own colours, which a CSS mask would flatten.
+    return <img src={`/brand-icons/${brand.slug}.${brand.image}`} alt="" aria-hidden className={cn('shrink-0 object-contain', className)} />;
+  }
   if (brand) {
     const style = brand.color
       ? ({ '--brand': brand.color, ...(brand.dark ? { '--brand-dark': brand.dark } : {}) } as CSSProperties)

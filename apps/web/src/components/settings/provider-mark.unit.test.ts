@@ -14,8 +14,8 @@ describe('provider logos (ticket #1575)', () => {
     expect(missing).toEqual([]);
   });
 
-  it('the logos still to come are exactly Slack, LinkedIn and monday.com: the list can shrink, never grow', () => {
-    expect([...LOGO_PENDING].sort()).toEqual(['linkedin', 'monday', 'slack']);
+  it('no logo is still pending: a new tool brings its logo or a neutral icon', () => {
+    expect([...LOGO_PENDING]).toEqual([]);
     for (const id of LOGO_PENDING) expect(PROVIDER_BRAND[id], `${id} has a logo: take it off the pending list`).toBeUndefined();
   });
 
@@ -26,11 +26,16 @@ describe('provider logos (ticket #1575)', () => {
 
   it('every logo points at a real vendored svg (a mask paints it in one colour, so a brand file may carry its own fills)', () => {
     for (const [id, brand] of Object.entries(PROVIDER_BRAND)) {
-      const file = join(PUBLIC, `${brand!.slug}.svg`);
-      expect(existsSync(file), `${id}: public/brand-icons/${brand!.slug}.svg`).toBe(true);
+      const ext = brand!.image ?? 'svg';
+      const file = join(PUBLIC, `${brand!.slug}.${ext}`);
+      expect(existsSync(file), `${id}: public/brand-icons/${brand!.slug}.${ext}`).toBe(true);
+      if (ext === 'png') {
+        expect(readFileSync(file).subarray(1, 4).toString('latin1'), `${id}: not a png`).toBe('PNG');
+        continue;
+      }
       const svg = readFileSync(file, 'utf8');
       expect(svg, `${id}: not an svg`).toContain('<svg');
-      expect(svg, `${id}: runs script`).not.toMatch(/<script|onload=/i);
+      expect(svg, `${id}: runs script or pulls in another file`).not.toMatch(/<script|onload=|<image|href=/i);
     }
   });
 
@@ -43,6 +48,15 @@ describe('provider logos (ticket #1575)', () => {
       }
     }
     for (const id of ['github', 'x', 'notion', 'openai'] as const) expect(PROVIDER_BRAND[id]?.color, id).toBeUndefined();
+  });
+
+  it('the multi-colour brands are images, never painted one colour; the single-colour ones are masks', () => {
+    for (const id of ['slack', 'linkedin', 'monday'] as const) {
+      expect(PROVIDER_BRAND[id]?.image, id).toBeDefined();
+      expect(PROVIDER_BRAND[id]?.color, `${id}: an image has no colour to paint`).toBeUndefined();
+    }
+    expect(PROVIDER_BRAND.linkedin?.image).toBe('png');
+    for (const id of ['github', 'x', 'notion', 'openai', 'stripe', 'trello'] as const) expect(PROVIDER_BRAND[id]?.image, id).toBeUndefined();
   });
 
   it('Meta shows Facebook', () => {
