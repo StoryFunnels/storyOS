@@ -986,6 +986,18 @@ html[data-modality='pointer'] :focus-visible:not(input, textarea, select, [conte
 }
 
 /*
+ * Ticket #1575 — a tool's logo in the brand's own colour. `--brand` is the colour on the light page; `--brand-dark` is the one
+ * on the dark page, set only where the brand's own colour would not read there (a navy or aubergine mark on a near-black page).
+ * A brand whose mark is black or white has neither: it keeps the row's ink and follows the theme by itself.
+ */
+.brand-mark {
+  color: var(--brand);
+}
+:root[data-theme='dark'] .brand-mark {
+  color: var(--brand-dark, var(--brand));
+}
+
+/*
  * #338 — code blocks follow the theme.
  *
  * BlockNote hard-codes `color:#fff; background-color:#161616` on

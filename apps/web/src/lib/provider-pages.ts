@@ -157,7 +157,7 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
   {
     id: 'shopify',
     label: 'Shopify',
-    blurb: 'Orders and products into a database',
+    blurb: 'Products, variants and collections into a database',
     backing: { kind: 'connections', providers: ['shopify'], connect: [{ providerId: 'shopify', label: 'Connect Shopify' }] },
     disconnectEffect: 'Syncs from Shopify stop, so the product catalogue stops updating. Databases and records already created stay.',
   },
