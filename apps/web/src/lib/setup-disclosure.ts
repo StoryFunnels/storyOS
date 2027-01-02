@@ -48,4 +48,5 @@ export const OWN_SETUP_PAGES: ReadonlySet<string> = new Set([
   'notion',
   'asana',
   'monday',
+  'trello',
 ]);

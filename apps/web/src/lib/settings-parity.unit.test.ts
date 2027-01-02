@@ -286,6 +286,8 @@ const PINS: Record<string, Counts> = {
   "components/members/teams-exceptions-fields.tsx": { button: 3 },
   // Ticket #548: the Airtable import. Buttons: Preview, Import, and Preview again to resume after a failed run. Fields: the base checkboxes and "Count the rows". The one disclosure is the per-field mapping; the link opens the workspace where the new spaces are.
   "components/settings/airtable-import.tsx": { button: 3, field: 2, disclosure: 1, link: 2 },
+  // Ticket #1491: the Trello import, the same screen. Buttons: Preview, Import, and Preview again to resume. Fields: the board/workspace checkboxes, and the one checkbox the three options ("Comments", "Files", "Archived cards and lists") are drawn from. No disclosure (the mapping is drawn open); links open the new spaces or the workspace.
+  "components/settings/trello-import.tsx": { button: 3, field: 2, link: 2 },
   // Ticket #1504: the ClickUp import, the same screen. Buttons: Preview, Import, and Preview again to resume. Fields: the space/folder/list checkboxes, "Bring the comments", and the most-calls box. Disclosures: each list's task count, and the mapping. Links: the new spaces (or the workspace home when the report names none).
   // Ticket #258: the run and the report moved to the shared import-run.tsx, so the Resume button and the two links live there.
   "components/settings/clickup-import.tsx": { button: 2, field: 3, disclosure: 2 },
@@ -330,7 +332,7 @@ const PINS: Record<string, Counts> = {
   "components/account-menu.tsx": { button: 2, field: 1, menuitem: 6 },
   "components/connections/base-url-dialog.tsx": { button: 3, field: 1 },
   "components/connections/replace-key-dialog.tsx": { button: 4, field: 1 },
-  "components/connections/connect-dialogs.tsx": { button: 6, link: 1, field: 18, choice: 2, disclosure: 3 },
+  "components/connections/connect-dialogs.tsx": { button: 6, link: 1, field: 19, choice: 2, disclosure: 3 },
   "components/entity/trash-list.tsx": { button: 2 },
   "components/settings/my-work-email-box.tsx": { choice: 3, link: 1, switch: 1 },
   "components/free-guest-tip.tsx": { button: 1, link: 1 },
