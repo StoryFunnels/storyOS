@@ -19,9 +19,17 @@ describe('Who is out on Home (ticket #1551)', () => {
     const r = whoIsOut(cal([b('u1', '2026-12-24', '2026-12-24', { status: 'pending' }), b('u2', '2026-12-24', '2026-12-24', { status: 'declined' }), b('u3', '2026-12-24', '2026-12-24', { status: 'approved' })]), '2026-12-24');
     expect(r.today.map((t) => t.name)).toEqual(['Cy']);
   });
-  it('a swap day is not a range and is left out; a person is named once', () => {
+  it('a person is named once; a swap with no pairs adds nobody', () => {
     const r = whoIsOut(cal([{ id: 's', user_id: 'u1', kind: 'swap', pairs: [] }, b('u2', '2026-12-20', '2026-12-25'), b('u2', '2026-12-24', '2026-12-31')]), '2026-12-24');
     expect(r.today.map((t) => t.name)).toEqual(['Ben']);
+  });
+  it('a swap counts by its day off only: out on that day, not on the day worked or between; the next off is a day off', () => {
+    const swap = (status?: string) => ({ id: 's', user_id: 'u1', kind: 'swap', pairs: [{ off: '2027-01-19', work: '2027-01-02' }, { off: '2027-02-05', work: '2027-02-20' }], ...(status ? { status } : {}) });
+    expect(whoIsOut(cal([swap()]), '2027-01-19').today).toEqual([{ name: 'Ana', until: '2027-01-19' }]);
+    expect(whoIsOut(cal([swap()]), '2027-01-02').today).toEqual([]);
+    expect(whoIsOut(cal([swap()]), '2027-01-10').today).toEqual([]);
+    expect(whoIsOut(cal([swap()]), '2027-01-10').next).toEqual({ name: 'Ana', from: '2027-01-19' });
+    expect(whoIsOut(cal([swap('pending')]), '2027-01-19').today).toEqual([]);
   });
   it('carries no kind of leave and no balance', () => {
     const r = whoIsOut(cal([b('u1', '2026-12-24', '2026-12-24', { kind: 'sick' })]), '2026-12-24');

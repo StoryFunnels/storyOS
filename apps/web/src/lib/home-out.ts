@@ -3,7 +3,8 @@ import type { TimeOffCalendar } from '@storyos/schemas';
 /**
  * Ticket #1551: "Who is out" on Home, from the time-off calendar read that already exists. Names and days only: no kind of leave (sick
  * is nobody's business on Home), no balances, no terms. Only bookings that are in force count: a request still waiting, or declined,
- * is not "out". A swap day is a worked-back day off, not a range, and is left out.
+ * is not "out". A swap counts only by its days off, each its own single day (the same rule as Who's away): the day worked instead
+ * and the days between are not absences.
  */
 export interface OutToday {
   name: string;
@@ -28,9 +29,17 @@ export function whoIsOut(c: Pick<TimeOffCalendar, 'people' | 'bookings'>, todayI
   const today: OutToday[] = [];
   let next: OutNext | null = null;
   for (const b of c.bookings) {
-    if (b.kind === 'swap' || !inForce(b.status)) continue;
+    if (!inForce(b.status)) continue;
     const name = names.get(b.user_id);
     if (!name) continue;
+    if (b.kind === 'swap') {
+      for (const p of b.pairs ?? []) {
+        if (p.off === todayIso) {
+          if (!today.some((t) => t.name === name)) today.push({ name, until: p.off });
+        } else if (p.off > todayIso && (!next || p.off < next.from)) next = { name, from: p.off };
+      }
+      continue;
+    }
     if (b.start <= todayIso && b.end >= todayIso) {
       if (!today.some((t) => t.name === name)) today.push({ name, until: b.end, ...(b.half_day ? { half: b.half_day } : {}) });
     } else if (b.start > todayIso && (!next || b.start < next.from)) next = { name, from: b.start };
