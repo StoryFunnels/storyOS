@@ -79,7 +79,7 @@ export function TimeOffFirstRun() {
         <label className="flex flex-wrap items-center gap-2 text-body text-ink">
           Everyone's approver:
           <Select aria-label="Everyone's approver" size="sm" value={d.approverId ?? ''} onChange={(e) => set({ approverId: e.target.value || null })}>
-            <option value="">Nobody yet</option>
+            <option value="">Pick later</option>
             {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select>
           <span className="text-label text-muted">You can change it per person after.</span>
