@@ -15,19 +15,10 @@ import { TeamTimeline } from './team-timeline';
 import { SOFT_ICON } from './month-grid';
 import { FeedDialog } from './feed-dialog';
 import { YEAR, fromBookings } from './model';
-import { useLeaveTypes, usePersonTermsYears } from '@/lib/time-off-terms-api';
+import { TimeOffProvider } from './time-off-provider';
 import { useWorkspace } from '@/lib/queries';
 import { useRequests } from '@/lib/time-off-approvals-api';
-import {
-  TimeOffContext,
-  type TimeOffContextValue,
-  DEFAULT_TERMS_CONTEXT,
-  NO_APPROVAL,
-  TimeOffUnavailable,
-  peopleOf,
-  useCommit,
-  useTimeOffCalendar,
-} from './time-off-data';
+import { TimeOffUnavailable, useCommit, useTimeOffCalendar } from './time-off-data';
 
 export function TimeOffPage() {
   const { ws } = useParams<{ ws: string }>();
@@ -61,6 +52,9 @@ export function TimeOffPage() {
             />
           )}
           <ApprovalLinks ws={ws} />
+          {calendar.data && (
+            <Button onClick={() => router.push(`/w/${ws}/time-off/new`)}>+ Take time off</Button>
+          )}
           <Button
             variant="ghost"
             aria-label={dark ? 'Light theme' : 'Dark theme'}
@@ -130,32 +124,10 @@ function ApprovalLinks({ ws }: { ws: string }) {
 
 function Loaded({ ws, data, view, onAdd }: { ws: string; data: TimeOffCalendar; view: 'month' | 'team'; onAdd: () => void }) {
   const entries = useMemo(() => fromBookings(data.bookings), [data.bookings]);
-  const people = useMemo(() => peopleOf(data), [data]);
-  const years = [YEAR - 1, YEAR, YEAR + 1];
-  const mine = usePersonTermsYears(ws, data.me, years);
-  const types = useLeaveTypes(ws);
-  const approval = useMemo(() => ({ requires: data.requires_approval ?? NO_APPROVAL.requires, approverName: data.approver_name ?? null }), [data.requires_approval, data.approver_name]);
-  const mineKey = mine.map((q) => q.dataUpdatedAt).join(',');
-  const ctx = useMemo<TimeOffContextValue>(() => {
-    const ok = mine.map((q) => q.data).filter((d): d is NonNullable<typeof d> => Boolean(d));
-    const own = ok.find((_, i) => years[i] === YEAR) ?? ok[0];
-    if (!own) return { me: data.me, people, ...DEFAULT_TERMS_CONTEXT, leaveTypes: types.data?.custom ?? [], approval };
-    const t = own.terms;
-    const holidays = new Set(ok.flatMap((d) => (d.holidays ?? []).map((h) => h.date)));
-    const holidayNames = Object.fromEntries(ok.flatMap((d) => (d.holidays ?? []).map((h) => [h.date, h.name] as const)));
-    const extra = own.extra_days.filter((e) => e.year === YEAR);
-    return {
-      me: data.me, people,
-      counting: { weekdays: t.working_weekdays, holidays },
-      allowance: t.allowance_days + extra.reduce((n, e) => n + e.days, 0),
-      terms: t, extraDays: extra, leaveTypes: types.data?.custom ?? [], holidayNames, isDefault: own.is_default,
-      approval,
-    };
-  }, [data.me, people, mineKey, types.data, approval]);
   const commit = useCommit(ws, data.me, entries);
   return (
-    <TimeOffContext.Provider value={ctx}>
+    <TimeOffProvider ws={ws} data={data}>
       {view === 'team' ? <TeamTimeline entries={entries} onAdd={onAdd} /> : <CalendarView entries={entries} commit={commit} />}
-    </TimeOffContext.Provider>
+    </TimeOffProvider>
   );
 }
