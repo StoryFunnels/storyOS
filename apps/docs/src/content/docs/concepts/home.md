@@ -25,7 +25,7 @@ From the top:
 - **Recently used.** The last six places you opened: databases, views, documents and records, newest first, each with
   its kind, its space and how long ago. It is yours alone: nobody else sees it, an admin included, and a connected AI
   cannot read it. A place you can no longer open is left out. A person who has opened nothing yet sees no card.
-- **Who is out.** Who is off today and the day they are back, or **Everyone is in** and who is off next. Names and days
+- **Who is out.** Who is off today and the day they are back (a booking that ends on a Friday says back Monday, never Saturday), or **Everyone is in** and who is off next. Names and days
   only: no kind of leave, no balance. It shows only where [Time off](/guides/time-off/) is switched on, and not to a guest.
 - **All places.** Every database you can open, grouped by space. A name two databases share also says which space it is in. On
   a phone each space folds to one row with its count.
