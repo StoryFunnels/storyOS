@@ -352,7 +352,7 @@ function Month({ first, pick, onPick, mine, holidayNames, weekdays, swap }: { fi
     <div>
       <div className="mb-1 text-center text-body font-semibold text-ink" aria-live="polite">{fmtMonthYear(first)}</div>
       <div className="grid grid-cols-7 text-center text-label text-muted">{WEEKDAYS.map((d) => <span key={d}>{d}</span>)}</div>
-      <div className="grid grid-cols-7 gap-y-0.5">
+      <div className="grid grid-cols-7 gap-x-0.5 gap-y-0.5">
         {weeks.flat().map((d) => {
           if (!inMonth(d)) return <span key={d} />;
           const wk = new Date(`${d}T00:00:00Z`).getUTCDay() || 7;
@@ -379,8 +379,7 @@ function Month({ first, pick, onPick, mine, holidayNames, weekdays, swap }: { fi
               onClick={() => onPick(d)}
               className={cn(
                 'flex h-12 flex-col items-center justify-center rounded-md text-body',
-                !works && !inRange && 'text-muted',
-                end ? 'bg-primary font-semibold text-[var(--text-on-dark)]' : inRange ? 'bg-[color-mix(in_srgb,var(--primary)_16%,var(--bg-card))] text-ink' : 'text-ink hover:bg-hover',
+                end ? 'bg-primary font-semibold text-[var(--text-on-dark)]' : inRange ? 'bg-[color-mix(in_srgb,var(--primary)_16%,var(--bg-card))] text-ink' : cn('hover:bg-hover', works ? 'text-ink' : 'text-muted'),
                 d === TODAY && !end && 'underline underline-offset-4',
                 workDay && 'border-2 border-solid border-ink font-semibold',
                 booking && (waiting ? 'border border-dashed border-warning' : 'border-b-2 border-ink'),
@@ -388,7 +387,7 @@ function Month({ first, pick, onPick, mine, holidayNames, weekdays, swap }: { fi
               )}
             >
               <span>{Number(d.slice(8))}</span>
-              {tag && <i className={cn('text-[10px] not-italic leading-none', end ? 'text-[var(--text-on-dark)]' : 'text-muted')}>{tag}</i>}
+              {tag && <i className={cn('text-[9px] not-italic leading-none sm:text-[10px]', end ? 'text-[var(--text-on-dark)]' : 'text-muted')}>{tag}</i>}
             </button>
           );
         })}
