@@ -285,7 +285,7 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
   {
     id: 'trello',
     label: 'Trello',
-    blurb: 'An API key and a token, to import boards',
+    blurb: 'Your Trello API key and a token, to import boards',
     backing: { kind: 'connections', providers: ['trello'], connect: [{ providerId: 'trello', label: 'Connect Trello' }] },
     disconnectEffect: 'The Trello import stops being able to read your boards. Everything already imported stays.',
   },

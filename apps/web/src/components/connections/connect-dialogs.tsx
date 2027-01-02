@@ -39,6 +39,8 @@ export function ApiKeyConnectDialog({
   const [apiKey, setApiKey] = useState('');
   // #110 — Shopify's api_key connection isn't a bare `{ api_key }`: it's the store domain + Admin API access token.
   const isShopify = provider.id === 'shopify';
+  // Ticket #1491 — Trello's connection is the person's own API key AND token (two values), as its provider stores them.
+  const isTrello = provider.id === 'trello';
   const [shopDomain, setShopDomain] = useState('');
   const [accessToken, setAccessToken] = useState('');
   // MN-256: Resend-only optional extras: a from_address (needed before a send_email action can use this connection; its domain must
@@ -78,7 +80,9 @@ export function ApiKeyConnectDialog({
         ? { host, port: Number(port), user: smtpUser || undefined, pass: smtpPass || undefined, from_address: smtpFrom }
         : isShopify
           ? { shop_domain: shopDomain.trim(), access_token: accessToken.trim() }
-          : {
+          : isTrello
+            ? { api_key: apiKey.trim(), token: accessToken.trim() }
+            : {
               api_key: apiKey,
               ...(fromAddress.trim() ? { from_address: fromAddress.trim() } : {}),
               ...(webhookSecret.trim() ? { webhook_secret: webhookSecret.trim() } : {}),
@@ -102,7 +106,9 @@ export function ApiKeyConnectDialog({
     ? name.trim() && host.trim() && port.trim() && smtpFrom.trim()
     : isShopify
       ? name.trim() && shopDomain.trim() && accessToken.trim()
-      : name.trim() && apiKey.trim();
+      : isTrello
+        ? name.trim() && apiKey.trim() && accessToken.trim()
+        : name.trim() && apiKey.trim();
 
   return (
     <Dialog
@@ -187,6 +193,13 @@ export function ApiKeyConnectDialog({
                 <Label htmlFor="conn-key">API key</Label>
                 <Input id="conn-key" autoFocus required type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
               </div>
+              {isTrello && (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="trello-token">Token</Label>
+                  <Input id="trello-token" required type="password" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} />
+                  <p className="text-meta text-muted">From authorizing your Trello key with read access. Read-only; deleted when the import ends.</p>
+                </div>
+              )}
               {provider.id === 'resend' && (
                 <>
                   <div className="flex flex-col gap-1.5">
