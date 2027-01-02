@@ -129,3 +129,19 @@ export function useCommit(ws: string, me: string, shown: Entry[]): Commit {
     [me, run],
   );
 }
+
+/**
+ * Ticket #1583: book or change ONE booking and wait for the answer, so the "Take time off" page can stay open and say what went
+ * wrong. `id` = the booking being changed (one atomic PUT), absent = a new one. Returns the server's booking id.
+ */
+export function useBook(ws: string) {
+  const qc = useQueryClient();
+  return useCallback(
+    async (input: TimeOffBookingInput, id?: string): Promise<string | undefined> => {
+      const made = await send(ws, id ? { op: 'replace', id, input, was: null } : { op: 'create', input });
+      await Promise.all([qc.invalidateQueries({ queryKey: ['time-off', ws] }), qc.invalidateQueries({ queryKey: REQUESTS_KEY(ws) })]);
+      return made ?? id;
+    },
+    [ws, qc],
+  );
+}
