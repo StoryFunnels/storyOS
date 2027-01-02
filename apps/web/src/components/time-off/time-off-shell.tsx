@@ -30,9 +30,6 @@ export function TimeOffShell({ children }: { children: ReactNode }) {
   const isApprover = isAdmin || waiting > 0 || (decided.data?.pages[0]?.data.length ?? 0) > 0;
   const tabs = tabsFor({ base, pathname, isAdmin, approvalsOn, isApprover, waiting });
 
-  // The old month calendar keeps its own page (and header) until a swap has a place in the new one (part C).
-  if (pathname === `${base}/calendar`) return <>{children}</>;
-
   if (firstRun)
     return (
       <div className="flex h-full flex-col">

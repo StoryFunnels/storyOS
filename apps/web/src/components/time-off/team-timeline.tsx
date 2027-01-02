@@ -8,7 +8,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { leaveColor, toneColor } from './marks';
-import { SOFT_BTN, SOFT_ICON, THIS_MONTH, leaveLabel } from './month-grid';
+import { SOFT_BTN, SOFT_ICON, THIS_MONTH, leaveLabel } from './labels';
 import { TODAY, fmtMonthYear, fmtRange, isWeekend, type Entry, type Iso, type Person } from './model';
 import { barsFor, fmtLeft, holidaysIn, legendFor, monthDays, shiftMonth, showLeftColumn, type TimelineBar } from './team-timeline-model';
 import { useTimeOff } from './time-off-data';

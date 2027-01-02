@@ -54,7 +54,7 @@ function Mine({ ws, entries }: { ws: string; entries: Entry[] }) {
   const costOf = (r: MineRow) => (r.kind === 'swap' ? 'no days used' : r.kind === 'vacation' ? fmtDays(r.days) : `${fmtDays(r.days)}, not from your allowance`);
   const statusOf = (r: MineRow) =>
     r.pending ? <Status tone="wait">Waiting for {r.approver?.split(' ')[0] ?? approver ?? 'approval'}</Status> : r.to < TODAY ? <Status>Taken</Status> : <Status tone="ok">{approvalsOn ? 'Approved' : 'Booked'}</Status>;
-  const change = (r: MineRow) => (r.kind === 'swap' ? `/w/${ws}/time-off/calendar` : `/w/${ws}/time-off/new?edit=${r.id}`);
+  const change = (r: MineRow) => `/w/${ws}/time-off/new?edit=${r.id}`;
   const cancel = (r: MineRow) => {
     setCancelling(null);
     commit(entries.filter((e) => e.group !== r.id), r.pending ? 'Request withdrawn' : 'Time off cancelled');

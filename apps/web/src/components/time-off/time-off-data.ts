@@ -8,7 +8,8 @@ import { toast } from 'sonner';
 import { TIME_OFF_DEFAULT_DAYS, type TimeOffBookingInput, type TimeOffCalendar, type TimeOffExtraDay, type TimeOffTerms } from '@storyos/schemas';
 import { api, apiErrorMessage } from '@/lib/api';
 import { REQUESTS_KEY } from '@/lib/time-off-approvals-api';
-import type { Commit } from './draft';
+/** Hand the whole list of entries back with a message; what changed is worked out and sent (the calendar's one write path). */
+export type Commit = (next: Entry[], message: string) => void;
 import { type BookingOp, type Counting, type Entry, type Iso, type Person, DEFAULT_COUNTING, TODAY, diffBookings, inverseOf } from './model';
 
 /** Who is looking and who is on the calendar: read by every part of the page through useTimeOff(). */
