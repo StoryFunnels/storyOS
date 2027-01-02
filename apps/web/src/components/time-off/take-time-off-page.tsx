@@ -99,7 +99,7 @@ function Form({ ws, entries }: { ws: string; entries: Entry[] }) {
     setSwap(r.draft);
     setAsk(r.ask);
     setSwapNote(r.note);
-    setAdding(true);
+    setAdding(Boolean(r.draft.off || r.draft.work));
   };
 
   const me_ = people.find((p) => p.id === me);
@@ -187,7 +187,7 @@ function Form({ ws, entries }: { ws: string; entries: Entry[] }) {
           {ask && (
             <div role="group" aria-label="Use this day as the day worked?" className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-border-default bg-surface px-3 py-2">
               <span className="text-body text-ink">{ask.message}</span>
-              <Button onClick={() => { setSwap(fill(swap, ask.field, ask.day)); setAsk(null); setSwapNote(null); }}>{ask.actionLabel}</Button>
+              <Button onClick={() => { const f = fill(swap, ask.field, ask.day); setSwap(f); setAdding(Boolean(f.off || f.work)); setAsk(null); setSwapNote(null); }}>{ask.actionLabel}</Button>
               <Button variant="secondary" onClick={() => setAsk(null)}>No</Button>
             </div>
           )}

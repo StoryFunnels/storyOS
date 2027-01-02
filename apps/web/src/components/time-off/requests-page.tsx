@@ -153,7 +153,7 @@ export function RequestsPage() {
 
       {approvalsOff && waiting.length === 0 && (
         <EmptyState
-          variant="list"
+          variant="card"
           title="Approvals are off."
           body={`Time off counts as soon as someone adds it. ${workspace?.role === 'admin' ? 'Turn approvals on in Setup.' : 'An admin can turn approvals on.'}`}
           {...(workspace?.role === 'admin' ? { action: { label: 'Open Setup', onClick: () => router.push(`/w/${ws}/time-off/settings`) } } : {})}
