@@ -7,6 +7,9 @@ export interface Tab {
   count?: number;
 }
 
+/** Who is an approver, for the tab and the page: an admin, anyone the server says approves for someone (ticket #1583), or anyone something waits for. */
+export const isApproverOf = (o: { isAdmin: boolean; approvesForAnyone: boolean | undefined; waiting: number }) => o.isAdmin || o.approvesForAnyone === true || o.waiting > 0;
+
 export function tabsFor(o: { base: string; pathname: string; isAdmin: boolean; approvalsOn: boolean; isApprover: boolean; waiting: number }): Tab[] {
   const at = (p: string) => o.pathname === p || o.pathname.startsWith(`${p}/`);
   // "Take time off" (/new) belongs to Mine: that is where a person comes from and goes back to.

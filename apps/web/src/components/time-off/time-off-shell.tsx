@@ -9,8 +9,11 @@ import { useParams, usePathname } from 'next/navigation';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/lib/queries';
-import { useDecidedRequests, useRequests } from '@/lib/time-off-approvals-api';
-import { tabsFor } from './time-off-tabs';
+import { useRequests } from '@/lib/time-off-approvals-api';
+import { useTimeOffCalendar } from './time-off-data';
+import { WINDOW } from './time-off-frame';
+import { YEAR } from './model';
+import { isApproverOf, tabsFor } from './time-off-tabs';
 import { TimeOffFirstRun } from './time-off-first-run';
 
 export function TimeOffShell({ children }: { children: ReactNode }) {
@@ -24,10 +27,11 @@ export function TimeOffShell({ children }: { children: ReactNode }) {
   const timeOffOn = (workspace?.settings as Record<string, unknown> | undefined)?.['time_off'] === true;
   const firstRun = workspace !== undefined && isAdmin && !timeOffOn;
   const requests = useRequests(ws, timeOffOn);
-  const decided = useDecidedRequests(ws, 'approver', undefined, !isAdmin && timeOffOn);
+  // The same read the pages make (one cache entry), so the server's own answer to "do I approve for anyone" costs nothing extra.
+  const calendar = useTimeOffCalendar(ws, YEAR, WINDOW.from, WINDOW.to);
   const waiting = requests.data?.waiting_for_me.length ?? 0;
-  // An approver is an admin, someone with a request waiting, or someone who has decided one (the server answers a member who decides nothing with an empty list).
-  const isApprover = isAdmin || waiting > 0 || (decided.data?.pages[0]?.data.length ?? 0) > 0;
+  // An approver is an admin, or anyone the server says is the named approver of someone (approves_for_anyone, ticket #1583), even with nothing waiting.
+  const isApprover = isApproverOf({ isAdmin, approvesForAnyone: calendar.data?.approves_for_anyone, waiting });
   const tabs = tabsFor({ base, pathname, isAdmin, approvalsOn, isApprover, waiting });
 
   if (firstRun)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tabsFor } from './time-off-tabs';
+import { isApproverOf, tabsFor } from './time-off-tabs';
 
 const base = '/w/x/time-off';
 const t = (o: Partial<Parameters<typeof tabsFor>[0]> = {}) => tabsFor({ base, pathname: base, isAdmin: false, approvalsOn: true, isApprover: false, waiting: 0, ...o });
@@ -29,5 +29,13 @@ describe('tabsFor', () => {
     expect(cur(`${base}/away`)).toBe('away');
     expect(cur(`${base}/requests`)).toBe('requests');
     expect(cur(`${base}/settings`)).toBe('setup');
+  });
+
+  it('isApproverOf: an admin, a member the server says approves for someone (even with nothing waiting), or one something waits for; not a member who approves for nobody', () => {
+    expect(isApproverOf({ isAdmin: true, approvesForAnyone: false, waiting: 0 })).toBe(true);
+    expect(isApproverOf({ isAdmin: false, approvesForAnyone: true, waiting: 0 })).toBe(true);
+    expect(isApproverOf({ isAdmin: false, approvesForAnyone: false, waiting: 0 })).toBe(false);
+    expect(isApproverOf({ isAdmin: false, approvesForAnyone: undefined, waiting: 0 })).toBe(false);
+    expect(isApproverOf({ isAdmin: false, approvesForAnyone: false, waiting: 1 })).toBe(true);
   });
 });

@@ -17,9 +17,10 @@ import { decidedBy, decidedDay, decidedWhen, windowWords, type DecidedRow } from
 import { useLeaveTypes } from '@/lib/time-off-terms-api';
 import { swapLines } from '@/lib/time-off-decided';
 import { fromBookings, fmtRange, YEAR, type Iso } from './model';
+import { isApproverOf } from './time-off-tabs';
 import { WINDOW } from './time-off-frame';
 import { Group } from './time-off-ui';
-import { useTimeOffCalendar } from './time-off-data';
+import { TimeOffUnavailable, useTimeOffCalendar } from './time-off-data';
 
 const KIND: Record<TimeOffRequest['kind'], string> = { vacation: 'Vacation', sick: 'Sick leave', unpaid: 'Unpaid leave', custom: 'Leave', swap: 'Day off swap' };
 /** What a request is called: a custom leave by the admin's own name for it (as the calendar says it), else the kind's word. */
@@ -59,11 +60,13 @@ export function RequestsPage() {
   const entries = useMemo(() => (calendar.data ? fromBookings(calendar.data.bookings) : []), [calendar.data]);
   const names = useMemo(() => Object.fromEntries((calendar.data?.people ?? []).map((p) => [p.user_id, p.name])), [calendar.data]);
 
+  // A guest (or a workspace with Time off off) gets the same plain sentence the other tabs give, not "could not load".
+  if (calendar.error instanceof TimeOffUnavailable) return <p role="status" className="p-6 text-body text-muted">{calendar.error.message}.</p>;
   if (requests.isPending) return <p role="status" className="p-6 text-body text-muted">Loading…</p>;
   if (requests.isError || !requests.data) return <p role="alert" className="p-6 text-body text-error">Could not load the requests. Try again in a moment.</p>;
   const { mine, waiting_for_me: waiting } = requests.data;
   // An approver is an admin, someone with a request waiting, or someone who has decided one (the server answers a member who decides nothing with an empty list).
-  const isApprover = workspace?.role === 'admin' || waiting.length > 0 || (approverDecided.data?.pages[0]?.data.length ?? 0) > 0;
+  const isApprover = isApproverOf({ isAdmin: workspace?.role === 'admin', approvesForAnyone: calendar.data?.approves_for_anyone, waiting: waiting.length });
   const declined = mine.filter((r) => r.status === 'declined' && !dismissed.includes(r.id));
 
   const alsoOff = (r: TimeOffRequest) => {
@@ -168,7 +171,7 @@ export function RequestsPage() {
           <h2 id="waiting-heading" className="text-body font-semibold text-ink">Waiting for you <span className="font-normal text-muted">{mine_.length > 0 && mine_.length}</span></h2>
           <p className="mb-2 text-label text-muted">Time off requests you can approve or decline.</p>
           {mine_.length === 0 ? (
-            <EmptyState variant="list" title="Nothing is waiting for you." body="New requests you can decide show here." />
+            <EmptyState variant="list" title="Nothing waits for you." body="New requests you can decide show here." />
           ) : (
           <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
             {mine_.map(rowOf)}
