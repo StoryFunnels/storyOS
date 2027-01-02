@@ -1,12 +1,12 @@
 ---
 title: Hiring an agent
-description: The Agents list under AI, and the Hire an agent page — name, job, what wakes the agent, where it works, what it asks about first and which Runner it runs on — and what the card tells you if a step fails after the agent is hired.
+description: The Agents list under AI, choosing who to hire from the ready-made agents, and the Hire an agent form — name, job, what wakes the agent, where it works, what it asks about first and which Runner it runs on — and what the card tells you if a step fails after the agent is hired.
 sidebar:
   order: 12
 ---
 
-**AI › Agents** lists the agents in your workspace, and **Hire an agent** at the top opens one card
-where you set the whole agent up. This page covers both. To get a computer ready to run the agent,
+**AI › Agents** lists the agents in your workspace, and **Hire an agent** at the top opens a page of
+ready-made agents to choose from, or a blank form where you set the whole agent up yourself. This page covers both. To get a computer ready to run the agent,
 see [Adding and removing a Runner](/guides/adding-and-removing-a-runner/).
 
 ## The Agents list
@@ -34,9 +34,32 @@ definition as a table.
 Members and admins see the **Hire an agent** button. Guests do not, and the server refuses a
 guest's hire.
 
-## The Hire an agent page
+## Choosing who to hire
 
-**Hire an agent** opens a page of its own (the address ends `/agents/hire`), with a **back to Agents** link at the top, not a pop-up. It opens filled in with an example you edit in place, not blanks:
+**Hire an agent** first shows the agents this workspace can really hire, as cards, with **← Agents** at the top and a
+bar at the bottom. A card is a ready-made agent: its name and job, a line of the work it does, its three dials (how it
+comes across) and where it works. The small label on the card says whether it is a **Template** or comes with a pack, and the filters
+above the cards (**All**, **Templates**, **From packs**) each show their count. Cards with a raven drawn come first.
+A card that needs something first says what, under it, instead of being hidden: that a pack comes with it (and what the
+pack adds), or that it needs a database with a kind of field you do not have yet.
+
+Pick a card and press **Hire** in the bar (it says **Choose one to hire** until you do), or press **start from blank** in the
+bar for the form below. A picked agent opens its own page, **Hire** and its name, where you can change:
+
+- **Name.** It starts as the agent's own.
+- **Where it works.** The databases it works in, ticked by you; nothing is guessed, and it reaches no others. Only
+  databases that fit what the agent needs are offered. If none fits, the page says so, or that the pack below adds one.
+- **Comes with a pack.** For an agent that ships in a pack that is not installed, a box you tick to install it. The box says what it adds,
+  and nothing is installed unless you tick it. Only an admin can.
+
+The page also reads out what it asks you first, what it does and what it will not do, and that changes to records wait
+for your approval. The dials can be changed on the agent's own page after you hire it. If something stops the hire,
+the page says what, before you press the button, and nothing is created when a hire does not go through. It starts on your own AI.
+Hiring is for members and admins; a guest is told to ask an admin.
+
+## Starting from blank
+
+**start from blank** opens a form of its own (the address ends `/agents/hire/blank`), with a **back to Agents** link at the top, not a pop-up. It opens filled in with an example you edit in place, not blanks:
 a name, a job, a weekday-morning schedule and every "Asks before" box ticked. **Cancel** takes you back to the list.
 
 1. **Name.** Required; **Hire** stays off until it has one.
