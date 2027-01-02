@@ -46,4 +46,14 @@ describe('backOn / awayOn', () => {
     expect(awayOn([span('x', '2027-01-15', '2027-01-18')], '2027-01-16')).toEqual([]);
     expect(awayOn([span('x', '2027-01-15', '2027-01-18')], '2027-01-18')).toHaveLength(1);
   });
+
+  it('a pair more than a week apart, and several pairs: each day off is its own one-day entry, nothing in between', () => {
+    const e: Entry[] = [
+      { id: 'g:o0', group: 'g', person: 'tom', kind: 'off', day: '2027-01-19', pair: 'g:w0', status: 'pending' },
+      { id: 'g:w0', group: 'g', person: 'tom', kind: 'work', day: '2027-01-10', pair: 'g:o0', status: 'pending' },
+      { id: 'g:o1', group: 'g', person: 'tom', kind: 'off', day: '2027-02-05', pair: 'g:w1', status: 'pending' },
+      { id: 'g:w1', group: 'g', person: 'tom', kind: 'work', day: '2027-02-20', pair: 'g:o1', status: 'pending' },
+    ];
+    expect(spansOf(e).map((x) => [x.kind, x.from, x.to])).toEqual([['swap', '2027-01-19', '2027-01-19'], ['swap', '2027-02-05', '2027-02-05']]);
+  });
 });

@@ -89,4 +89,14 @@ describe('ticket #1447 — the team timeline', () => {
     const bars = barsFor([vac('a', 'dana', '2026-12-03', '2026-12-03', { leave: 'custom', status: 'pending', half: 'am' })], 'dana', dec);
     expect(legendFor(bars)).toEqual({ named: true, swap: false, pending: true, half: true });
   });
+
+  it('several pairs more than a week apart: one single-day bar per day off, none for the days worked', () => {
+    const entries: Entry[] = [
+      { id: 'g:o0', group: 'g', person: 'dana', kind: 'off', day: '2026-12-22', pair: 'g:w0' },
+      { id: 'g:w0', group: 'g', person: 'dana', kind: 'work', day: '2026-12-05', pair: 'g:o0' },
+      { id: 'g:o1', group: 'g', person: 'dana', kind: 'off', day: '2026-12-28', pair: 'g:w1' },
+      { id: 'g:w1', group: 'g', person: 'dana', kind: 'work', day: '2026-12-12', pair: 'g:o1' },
+    ];
+    expect(barsFor(entries, 'dana', dec).map((b) => [b.look, b.from, b.to])).toEqual([['swap-off', 22, 22], ['swap-off', 28, 28]]);
+  });
 });
