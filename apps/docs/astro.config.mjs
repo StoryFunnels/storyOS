@@ -171,6 +171,7 @@ export default defineConfig({
         {
           label: 'Concepts',
           items: [
+            { label: 'Home', slug: 'concepts/home' },
             { label: 'Workspaces, spaces & databases', slug: 'concepts/workspaces-spaces-databases' },
             { label: 'Databases & fields', slug: 'concepts/databases-and-fields' },
             { label: 'Relations', slug: 'concepts/relations' },

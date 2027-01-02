@@ -279,6 +279,9 @@ changing a record held for your approval on every one of its databases, together
 Runners is connected you are told so before you hire: it can be hired, but it will not do any work until one is. Hiring the same
 candidate twice gives two separate agents; a name that is taken is numbered.
 
+**In the app**, **Hire an agent** on the **Agents** page opens the same list as cards to pick from; see
+[Choosing who to hire](/guides/hiring-an-agent/#choosing-who-to-hire).
+
 An agent that comes with a pack that is not installed says what hiring would add (databases, views, automations, agents and triggers,
 which install switched off). The pack is installed only when you confirm it, and only a workspace admin can. With the API it is `GET`
 `/api/v1/workspaces/{ws}/agents/candidates`, then `POST` `.../candidates/{key}/prepare` (a dry run) and `.../candidates/{key}/hire`.
@@ -346,9 +349,17 @@ page, whose address ends `/contract`, shows who signed the version in force and 
 - **Already in force**: changes that give the agent less. They took effect when they were saved; signing only writes them
   into the next version.
 
-Each row shows the signed value crossed out and the value now. **Read version N in full**
+A row reads in names, never ids: a database or space is its name (or "a database you cannot open"), and for a list
+(**Works in**, **Asks you first**) the entries that stay are outlined, the ones added carry a **+**, and the ones taken away are
+struck through and marked **removed**. For a text or a number the signed value is crossed out and the value now follows. A row
+that says who made the change says **Changed by** a person, **Changed by the agent** and its name, or **Changed by an
+automation**, with the time; it says nothing when the history cannot show it (a personality change, or a change older than the
+history). On the agent's page the **Contract** card carries a gold **· N waiting** when something waits and, if you
+cannot sign, who can. **Read version N in full**
 opens the five things as the agent works to them now. The bar at the bottom has **Change these settings**, which opens
-the agent's page (there is no way to discard a draft: to go back, change the settings back), and **Sign version N**.
+the agent's page (there is no way to discard a draft: to go back, change the settings back), and **Sign version N**. On the agent's
+page, **Change budget** (or **Raise budget** and **Set a budget**) is greyed out with the line saying who manages the agent when you cannot
+change it, not hidden.
 
 **Sign** is always on the page. If you cannot sign (only the person who manages the agent, or a workspace admin, can) or
 there is nothing to sign, it is greyed out with the reason beside it. A signature covers only what you saw: if someone
@@ -360,7 +371,9 @@ settings exactly as they are; signing records them as version 1 and changes noth
 one before; **Read** opens one in full. A version cannot be unsigned.
 
 With the API it is `GET /api/v1/workspaces/{ws}/agents/{agent}/contract` (the state: `unsigned`, `signed` or `draft`, the
-signed version, the settings now, what runs use right now and every difference), `GET .../contract/versions`,
+signed version, the settings now, what runs use right now and every difference, each with `changed_by` and `changed_at`
+when the field's history proves who made the newest edit: a `member`, an `agent` or an `automation`, and both are `null`
+otherwise), `GET .../contract/versions`,
 `GET .../contract/versions/{version}` and `POST .../contract/sign` with the `review_hash` you read. Over MCP it is
 `get_agent_contract`.
 
@@ -544,7 +557,8 @@ empty. `totals` and every other number stay the period's own, and an agent you c
 **The Usage tab.** Open **Agents** and choose **Usage** (the address ends `?tab=usage`, so you can link to it).
 Pick **This month**, **Last month** or **12 weeks**. Three tiles give the runs, the tokens (in and out) and the
 estimated cost for the period. Switch **Group by** between **By agent** and **By model**: each agent row also shows its
-budget this month (and **Over 80%** when it is past the warning line) and the agent that cost the most is marked
+budget this month (and **Over 80%** when it is past the warning line, or **Paused** with a plain chip when it used up
+its runs or tokens; a paused budget's bar is faint grey, and it says when it **resumes**) and the agent that cost the most is marked
 **Used the most**. **By model** also says, for each model, which agents used it (the first four names, then "and 3
 more"), and a model the tool did not report comes last. Click an agent to see its runs split by model. A weekly chart,
 **Is it going up?**, draws the estimated cost of the last eight weeks, the week still running striped, with a one-line
@@ -554,6 +568,8 @@ above cover. A week with no cost reported is labelled "no cost", not drawn as ze
 StoryOS**, and StoryOS does not charge for it. With no runs in the period the tab says so and offers **Add a Runner**.
 You see only the agents you can see; if that is none, the tab says usage is not available to you. On a phone each row
 is the agent's name with its runs, tokens and budget state under it, and the cost; the columns come back on a wider screen.
+
+A budget reads as the figures the columns use ("2.41M of 3M" tokens), and an agent with limits on neither runs nor tokens says **No budget**.
 
 On an agent's own page, the budget card ends with one line: that agent's estimate this month and **See usage for all
 agents →**. It is left out when the agent has no cost to show.
