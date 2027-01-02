@@ -231,6 +231,7 @@ function ApproverRow({ ws, person, roster, nameOf }: { ws: string; person: Terms
       <span className="flex flex-col gap-0.5">
         <Select
           aria-label={`Approver for ${person.name}`}
+          aria-invalid={legacy ? true : undefined}
           size="sm"
           value={current ?? ''}
           disabled={save.isPending}
@@ -240,7 +241,7 @@ function ApproverRow({ ws, person, roster, nameOf }: { ws: string; person: Terms
           {legacy && <option value={legacy.id}>{nameOf(legacy.id)} (guest)</option>}
           {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </Select>
-        {legacy && <span className="text-label text-muted">A guest can no longer be picked. Choose a member to replace them.</span>}
+        {legacy && <span role="alert" className="text-label font-medium text-error">Guests can't open Time off, so an admin has to answer these requests. Choose a member instead.</span>}
       </span>
       <Link href={`/w/${ws}/settings/members/${person.user_id}`} className="text-body font-semibold text-primary-text hover:underline">Own terms</Link>
     </li>

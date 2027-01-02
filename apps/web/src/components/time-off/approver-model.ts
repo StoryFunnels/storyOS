@@ -1,5 +1,5 @@
 // Ticket #1583 — who can be picked as someone's approver: members and admins, never a guest. The server refuses a NEW guest or agent
-// approver (422 time_off_approver_invalid) but one who is already set keeps working, so the list keeps that one, labelled, rather
+// approver (422 time_off_approver_invalid) but one who is already set stays on the person. A guest gets a 403 on every Time off route, so such an approver can neither see nor answer the requests: only an admin can. The list keeps that one, labelled, rather
 // than silently showing "Nobody" for a person who has an approver.
 
 export interface ApproverCandidate { id: string; name: string; role: 'admin' | 'member' | 'guest' }
