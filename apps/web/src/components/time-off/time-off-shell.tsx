@@ -13,7 +13,7 @@ import { useRequests } from '@/lib/time-off-approvals-api';
 import { useTimeOffCalendar } from './time-off-data';
 import { WINDOW } from './time-off-frame';
 import { YEAR } from './model';
-import { tabsFor } from './time-off-tabs';
+import { isApproverOf, tabsFor } from './time-off-tabs';
 import { TimeOffFirstRun } from './time-off-first-run';
 
 export function TimeOffShell({ children }: { children: ReactNode }) {
@@ -31,7 +31,7 @@ export function TimeOffShell({ children }: { children: ReactNode }) {
   const calendar = useTimeOffCalendar(ws, YEAR, WINDOW.from, WINDOW.to);
   const waiting = requests.data?.waiting_for_me.length ?? 0;
   // An approver is an admin, or anyone the server says is the named approver of someone (approves_for_anyone, ticket #1583), even with nothing waiting.
-  const isApprover = isAdmin || calendar.data?.approves_for_anyone === true || waiting > 0;
+  const isApprover = isApproverOf({ isAdmin, approvesForAnyone: calendar.data?.approves_for_anyone, waiting });
   const tabs = tabsFor({ base, pathname, isAdmin, approvalsOn, isApprover, waiting });
 
   if (firstRun)
