@@ -166,9 +166,10 @@ function Form({ ws, entries }: { ws: string; entries: Entry[] }) {
                     {t.name}
                   </Button>
                 ))
-              : leaveTypes.length > 0 && <Button variant="secondary" onClick={() => setMore(true)}>More kinds…</Button>}
+              : <Button variant="secondary" aria-expanded={more} onClick={() => setMore(true)}>More kinds…</Button>}
             <Button variant={swapMode ? 'primary' : 'secondary'} aria-pressed={swapMode} disabled={Boolean(editId) && !editingSwap} onClick={() => setSwapMode(true)}>Swap a day</Button>
           </div>
+          {more && leaveTypes.length === 0 && <p className="mt-2 text-body text-muted">Your admin has not named any other kinds. They add them in Setup.</p>}
           {/* Ticket #1583, fix 2: this line has a reserved height for the longest help, so choosing Sick never moves the calendar below it. */}
           <p className="mt-2 min-h-[2.75rem] text-body text-muted sm:min-h-[1.5rem]" data-testid="kind-help">{swapMode ? 'Take a day off and work another day instead. No days come from your allowance.' : (KIND_HELP[leave] ?? '')}</p>
         </Step>
@@ -192,6 +193,8 @@ function Form({ ws, entries }: { ws: string; entries: Entry[] }) {
             </div>
           )}
           <Calendars month={month} setMonth={setMonth} pick={NO_PICK} onPick={onSwapTap} mine={mineOther} holidayNames={holidayNames} weekdays={counting.weekdays} swap={swap} />
+          <p className="mt-2 text-label text-muted sm:hidden" data-testid="calendar-key">Dashed orange outline: waiting for approval. Underlined: already booked.</p>
+
           {swap.pairs.length > 0 && (
             <div className="mt-4" aria-label="Swaps in this request" role="group">
               <p className="mb-1 text-body font-semibold text-ink">Swaps in this request</p>
@@ -218,6 +221,8 @@ function Form({ ws, entries }: { ws: string; entries: Entry[] }) {
           </div>
           <p role="status" className="mt-2 text-body font-medium text-primary-text">{promptFor(pick, fmtDay)}</p>
           <Calendars month={month} setMonth={setMonth} pick={pick} onPick={(d) => setPick((p) => pickDay(p, d))} mine={mineOther} holidayNames={holidayNames} weekdays={counting.weekdays} />
+          <p className="mt-2 text-label text-muted sm:hidden" data-testid="calendar-key">Dashed orange outline: waiting for approval. Underlined: already booked.</p>
+
           {one && (
             <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Part of the day">
               {HALVES.map((h) => (
@@ -387,7 +392,7 @@ function Month({ first, pick, onPick, mine, holidayNames, weekdays, swap }: { fi
               )}
             >
               <span>{Number(d.slice(8))}</span>
-              {tag && <i className={cn('text-[9px] not-italic leading-none sm:text-[10px]', end ? 'text-[var(--text-on-dark)]' : 'text-muted')}>{tag}</i>}
+              {tag && <i className={cn('text-[9px] not-italic leading-none sm:text-[10px]', (tag === 'waiting' || tag === 'booked') && 'hidden sm:inline', end ? 'text-[var(--text-on-dark)]' : 'text-muted')}>{tag}</i>}
             </button>
           );
         })}
