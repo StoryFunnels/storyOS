@@ -18,21 +18,16 @@ export interface Span {
 }
 
 export function spansOf(entries: Entry[]): Span[] {
-  const swaps = new Map<string, Span>();
   const out: Span[] = [];
   for (const e of entries) {
     if (e.kind === 'vacation') {
       out.push({ id: e.group, person: e.person, from: e.from, to: e.to, kind: leaveOf(e), leaveTypeId: e.leaveTypeId, half: e.half, pending: e.status === 'pending', ...(e.requestNote ? { note: e.requestNote } : {}), ...(e.approver ? { approver: e.approver.name } : {}) });
-    } else {
-      const s = swaps.get(e.group);
-      if (!s) swaps.set(e.group, { id: e.group, person: e.person, from: e.day, to: e.day, kind: 'swap', pending: e.status === 'pending' });
-      else {
-        if (e.day < s.from) s.from = e.day;
-        if (e.day > s.to) s.to = e.day;
-      }
+    } else if (e.kind === 'off') {
+      // Dara's design: a swap shows only its day off. The day worked instead is not an absence, so it is never a span.
+      out.push({ id: e.id, person: e.person, from: e.day, to: e.day, kind: 'swap', pending: e.status === 'pending' });
     }
   }
-  return [...out, ...swaps.values()].sort((a, b) => (a.from === b.from ? a.person.localeCompare(b.person) : a.from < b.from ? -1 : 1));
+  return out.sort((a, b) => (a.from === b.from ? a.person.localeCompare(b.person) : a.from < b.from ? -1 : 1));
 }
 
 export interface Bucket {

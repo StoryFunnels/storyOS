@@ -16,7 +16,7 @@ import { useSidebarMutations } from '@/lib/queries';
 import { usePeople } from '@/lib/teams-api';
 import { applyFirstRunTerms } from '@/lib/time-off-terms-api';
 import { COUNTRY_NAME } from '@/lib/time-off-terms-model';
-import { FIRST_RUN_DEFAULT, allowanceValid, planOf, stepSummary, type FirstRun } from './first-run-model';
+import { FIRST_RUN_DEFAULT, allowanceValid, planOf, stepReady, stepSummary, type FirstRun } from './first-run-model';
 
 const COUNTRIES = Object.keys(COUNTRY_NAME) as TimeOffCountry[];
 const TITLES = ['How many days a year', 'Which public holidays', 'Does time off need approval', 'Turn it on'];
@@ -62,12 +62,12 @@ export function TimeOffFirstRun() {
     <div key="1" className="flex flex-col gap-3">
       <div role="group" aria-label="Public holidays" className="flex flex-wrap gap-2">
         {[...COUNTRIES, null].map((c) => (
-          <button key={c ?? 'none'} type="button" aria-pressed={d.country === c} onClick={() => set({ country: c })} className={cn('rounded-full border px-3 py-1 text-body', d.country === c ? 'border-ink bg-hover font-semibold text-ink' : 'border-border-default text-ink-secondary hover:bg-hover')}>
+          <button key={c ?? 'none'} type="button" aria-pressed={d.countryChosen && d.country === c} onClick={() => set({ country: c, countryChosen: true })} className={cn('rounded-full border px-3 py-1 text-body', d.countryChosen && d.country === c ? 'border-ink bg-hover font-semibold text-ink' : 'border-border-default text-ink-secondary hover:bg-hover')}>
             {c ? COUNTRY_NAME[c] : 'None'}
           </button>
         ))}
       </div>
-      <p className="text-label text-muted">They are not counted as days off. People in another country can have their own.</p>
+      <p className="text-label text-muted">{d.countryChosen ? 'They are not counted as days off. People in another country can have their own.' : 'Pick one, or None, to go on.'}</p>
     </div>,
     <div key="2" className="flex flex-col gap-3">
       <div role="group" aria-label="Approval" className="flex flex-wrap gap-2">
@@ -107,7 +107,7 @@ export function TimeOffFirstRun() {
                   {body[i]}
                   {i < 3 && (
                     <div className="mt-3 flex gap-2">
-                      <Button onClick={() => next(i + 1)} disabled={i === 0 && !allowanceValid(d.allowance)}>Next</Button>
+                      <Button onClick={() => next(i + 1)} disabled={!stepReady(i, d)}>Next</Button>
                       {i > 0 && <Button variant="secondary" onClick={() => setStep(i - 1)}>Back</Button>}
                     </div>
                   )}

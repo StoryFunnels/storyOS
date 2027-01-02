@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_RUN_DEFAULT, allowanceValid, planOf, stepSummary } from './first-run-model';
+import { FIRST_RUN_DEFAULT, allowanceValid, planOf, stepReady, stepSummary } from './first-run-model';
 
 describe('first-run plan', () => {
   it('turns Time off on, with approvals as chosen', () => {
@@ -21,9 +21,17 @@ describe('first-run plan', () => {
   it('words the finished steps', () => {
     const n = () => 'Ukraine';
     expect(stepSummary(0, FIRST_RUN_DEFAULT, n, null)).toBe('24 days, carry over on');
-    expect(stepSummary(1, { ...FIRST_RUN_DEFAULT, country: 'UA' }, n, null)).toBe('Ukraine');
-    expect(stepSummary(1, FIRST_RUN_DEFAULT, n, null)).toBe('No public holidays');
+    expect(stepSummary(1, { ...FIRST_RUN_DEFAULT, country: 'UA', countryChosen: true }, n, null)).toBe('Ukraine');
+    expect(stepSummary(1, { ...FIRST_RUN_DEFAULT, countryChosen: true }, n, null)).toBe('No public holidays');
+    expect(stepSummary(1, FIRST_RUN_DEFAULT, n, null)).toBe('Not answered yet');
     expect(stepSummary(2, { ...FIRST_RUN_DEFAULT, approvals: true }, n, 'Maya')).toBe('Yes, Maya approves');
     expect(stepSummary(2, FIRST_RUN_DEFAULT, n, null)).toBe('No approval');
+  });
+
+  it('Next on the holiday step needs an answer, a country or None, so nothing is stored unasked', () => {
+    expect(stepReady(1, FIRST_RUN_DEFAULT)).toBe(false);
+    expect(stepReady(1, { ...FIRST_RUN_DEFAULT, countryChosen: true })).toBe(true);
+    expect(stepReady(0, { ...FIRST_RUN_DEFAULT, allowance: -1 })).toBe(false);
+    expect(stepReady(2, FIRST_RUN_DEFAULT)).toBe(true);
   });
 });

@@ -15,6 +15,7 @@ import { useWorkspace } from '@/lib/queries';
 import { useDecide, useDecidedRequests, useRequests } from '@/lib/time-off-approvals-api';
 import { decidedBy, decidedDay, decidedWhen, windowWords, type DecidedRow } from '@/lib/time-off-decided';
 import { useLeaveTypes } from '@/lib/time-off-terms-api';
+import { swapLines } from '@/lib/time-off-decided';
 import { fromBookings, fmtRange, YEAR, type Iso } from './model';
 import { WINDOW } from './time-off-frame';
 import { Group } from './time-off-ui';
@@ -25,7 +26,7 @@ const KIND: Record<TimeOffRequest['kind'], string> = { vacation: 'Vacation', sic
 export const requestKindName = (r: Pick<TimeOffRequest, 'kind' | 'leave_type_id'>, types: { id: string; name: string }[]): string =>
   r.kind === 'custom' ? (types.find((t) => t.id === r.leave_type_id)?.name ?? KIND.custom) : KIND[r.kind];
 const stamp = (iso: string | null) => (iso ? formatDayLabel(new Date(iso), 'monthDay') : '');
-const words = (r: TimeOffRequest) => (r.kind === 'swap' ? `${r.pairs?.length ?? 0} ${r.pairs?.length === 1 ? 'day' : 'days'} off` : fmtRange(r.start, r.end));
+const words = (r: TimeOffRequest) => (r.kind === 'swap' ? swapLines(r.pairs ?? []) : fmtRange(r.start, r.end));
 /** Weekdays a range covers, as the page can honestly say it: the requester's own working week is theirs, not ours. */
 const weekdaysIn = (a: Iso, b: Iso) => {
   let n = 0;
@@ -99,7 +100,9 @@ export function RequestsPage() {
         <Avatar userId={r.user_id} name={r.name} size={26} />
         <div className="min-w-0 flex-1 basis-56">
           <p className="text-body font-semibold text-ink">{r.name}</p>
-          <p className="text-label text-ink-secondary">{words(r)} · {kindInSentence(r)}{size(r) && ` · ${size(r)}`}</p>
+          {r.kind === 'swap'
+                      ? <><p className="text-label text-ink-secondary">Swap a day · {r.pairs?.length ?? 0} {r.pairs?.length === 1 ? 'swap' : 'swaps'}</p><p data-testid="swap-lines" className="whitespace-pre-line text-label text-ink-secondary">{words(r)}</p></>
+                      : <p className="text-label text-ink-secondary">{words(r)} · {kindInSentence(r)}{size(r) && ` · ${size(r)}`}</p>}
           {/* Ticket #1459: what the days are drawn from. The requester's balance is visible here and nowhere else to a member approver; absent = not shown, never a 0. */}
           {r.days_left !== undefined && <p data-testid="requester-days-left" className="text-label tabular-nums text-ink-secondary">{num(r.days_left)} {r.days_left === 1 ? 'day' : 'days'} left before this request</p>}
           {r.request_note && <p data-testid="request-note" className="mt-1 text-body text-ink">“{r.request_note}”</p>}

@@ -6,14 +6,14 @@ const vac = (id: string, person: string, from: string, to: string, extra: Partia
 const span = (id: string, from: string, to: string): Span => ({ id, person: id, from, to, kind: 'vacation', pending: false });
 
 describe('spansOf', () => {
-  it('a swap is one span from its first to its last day, and pending carries over', () => {
+  it('a swap shows only its day off (never the day worked), and pending carries over', () => {
     const e: Entry[] = [
       { id: 'a:o0', group: 'a', person: 'tom', kind: 'off', day: '2027-01-15', status: 'pending' },
       { id: 'a:w0', group: 'a', person: 'tom', kind: 'work', day: '2027-01-09', status: 'pending' },
       vac('b', 'ana', '2027-01-11', '2027-01-11', { leave: 'sick' }),
     ];
     const s = spansOf(e);
-    expect(s.map((x) => [x.id, x.kind, x.from, x.to, x.pending])).toEqual([['a', 'swap', '2027-01-09', '2027-01-15', true], ['b', 'sick', '2027-01-11', '2027-01-11', false]]);
+    expect(s.map((x) => [x.id, x.kind, x.from, x.to, x.pending])).toEqual([['b', 'sick', '2027-01-11', '2027-01-11', false], ['a:o0', 'swap', '2027-01-15', '2027-01-15', true]]);
   });
 });
 

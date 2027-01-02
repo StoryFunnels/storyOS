@@ -10,7 +10,7 @@ describe('decided rows (ticket #1451)', () => {
   it('says the days, and says so when the booking was removed after the decision', () => {
     expect(decidedWhen(row())).toBe('28–31 Dec');
     expect(decidedWhen(row({ start: null, end: null, booking_status: null }))).toBe('Days since removed');
-    expect(decidedWhen(row({ kind: 'swap', pairs: [{ off: '2026-12-26', work: '2027-01-02' }] }))).toBe('1 day off');
+    expect(decidedWhen(row({ kind: 'swap', pairs: [{ off: '2026-12-26', work: '2027-01-02' }] }))).toBe('Sat 26 Dec off, work Sat 2 Jan');
   });
   it('names who decided, as "you" for the viewer, and an automatic approval as what it was', () => {
     expect(decidedBy(row(), 'x')).toBe('Approved by Dana Okafor');

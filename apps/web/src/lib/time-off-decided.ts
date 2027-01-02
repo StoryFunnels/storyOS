@@ -6,9 +6,12 @@ import { fmtDay, fmtRange } from '@/components/time-off/model';
 export type DecidedRow = TimeOffDecidedRow;
 export type DecidedPage = TimeOffDecided;
 
+/** One line per swap, as the approver reads them: "Fri 19 Feb off, work Sat 20 Feb". */
+export const swapLines = (pairs: { off: string; work: string }[]): string => pairs.map((p) => `${fmtDay(p.off)} off, work ${fmtDay(p.work)}`).join('\n');
+
 /** When the days are, in the page's words; a booking removed after the decision has no days to show, and says so instead of going blank. */
 export function decidedWhen(r: Pick<DecidedRow, 'kind' | 'pairs' | 'start' | 'end'>): string {
-  if (r.kind === 'swap') return r.pairs?.length ? `${r.pairs.length} ${r.pairs.length === 1 ? 'day' : 'days'} off` : 'Days since removed';
+  if (r.kind === 'swap') return r.pairs?.length ? swapLines(r.pairs) : 'Days since removed';
   if (!r.start || !r.end) return 'Days since removed';
   return fmtRange(r.start, r.end);
 }

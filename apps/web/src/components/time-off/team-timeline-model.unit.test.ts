@@ -48,14 +48,13 @@ describe('ticket #1447 — the team timeline', () => {
     expect(r!.half).toBeUndefined();
   });
 
-  it('a swap is its day off and its day worked, two single days; pending shows', () => {
+  it('a swap draws only its day off (the day worked is not an absence); pending shows', () => {
     const entries: Entry[] = [
       { id: 's:o0', group: 's', person: 'dana', kind: 'off', day: '2026-12-10', pair: 's:w0', status: 'pending' },
       { id: 's:w0', group: 's', person: 'dana', kind: 'work', day: '2026-12-12', pair: 's:o0', status: 'pending' },
     ];
     expect(barsFor(entries, 'dana', dec).map((b) => [b.look, b.from, b.pending])).toEqual([
       ['swap-off', 10, true],
-      ['swap-work', 12, true],
     ]);
   });
 
