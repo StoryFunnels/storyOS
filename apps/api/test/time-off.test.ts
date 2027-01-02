@@ -181,12 +181,26 @@ describe('bookings', () => {
   });
 
   // How the year starts (Anton, 2026-12-08): no one types a balance in; each person marks the days they already used, after the fact.
+  // Ticket #1578. This test books "3 days ago" by the REAL clock, so it must not share a person with the fixed-date tests below: on
+  // 31 Dec - 7 Jan that day falls inside 2026-12-28..2027-01-04 and `member`'s own window was refused as an overlap (409).
+  // A person of its own cannot collide with a fixed window whatever day it runs.
   it('a day already past this year can be marked, and reads back like any other', async () => {
+    const early = await joinAs(app, admin.token, ws, 'TimeOff Early', 'member');
     const past = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
-    const res = await book(member, vacation(past, past));
+    const res = await book(early, vacation(past, past));
     expect(res.statusCode).toBe(201);
     const seen = (await calendar(other, `year=${past.slice(0, 4)}&from=${past}&to=${past}`)).json().bookings;
-    expect(seen).toContainEqual({ id: res.json().id, user_id: member.id, kind: 'vacation', start: past, end: past });
+    expect(seen).toContainEqual({ id: res.json().id, user_id: early.id, kind: 'vacation', start: past, end: past });
+    expect((await book(early, vacation(past, past))).statusCode).toBe(409); // still refused for the same person: the overlap rule is intact
+  });
+
+  // Ticket #1578: the day the real-clock test above can land on (31 Dec) is pinned here so it does not depend on when this runs.
+  it('the same day marked by two people is not an overlap, and the same person cannot mark it twice', async () => {
+    const a = await joinAs(app, admin.token, ws, 'TimeOff Same Day A', 'member');
+    const b = await joinAs(app, admin.token, ws, 'TimeOff Same Day B', 'member');
+    expect((await book(a, vacation('2026-12-31', '2026-12-31'))).statusCode).toBe(201);
+    expect((await book(b, vacation('2026-12-28', '2027-01-04'))).statusCode).toBe(201);
+    expect((await book(a, vacation('2026-12-28', '2027-01-04'))).statusCode).toBe(409);
   });
 
   it('returns only bookings that touch the window asked for', async () => {

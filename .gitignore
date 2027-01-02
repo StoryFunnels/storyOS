@@ -43,3 +43,8 @@ apps/api/data/
 # Local corepack shim dir (symlinks into a machine-local path). It was committed by
 # accident once (ticket #1100) and broke every other checkout.
 .tmp-pm-bin/
+
+# Importer recording scripts (ticket #1557) write what a vendor's real API answered, scrubbed in memory but NOT yet read by a person. Their
+# output folder is never committed by accident: a person reads it, then adds the files with `git add -f`.
+real-recording/
+apps/api/test/fixtures/**/real/

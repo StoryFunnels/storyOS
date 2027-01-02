@@ -1,16 +1,20 @@
 import { airtableProvider } from './airtable';
 import { apifyProvider } from './apify';
+import { asanaProvider } from './asana';
 import { clickupProvider } from './clickup';
 import { googleProvider } from './google';
 import { googleCalendarProvider } from './google-calendar';
 import { httpProvider } from './http';
+import { notionProvider } from './notion';
 import { linkedinProvider } from './linkedin';
 import { metaProvider } from './meta';
+import { mondayProvider } from './monday';
 import { openaiProvider } from './openai';
 import { resendProvider } from './resend';
 import { shopifyProvider } from './shopify';
 import { smtpProvider } from './smtp';
 import { stripeProvider } from './stripe';
+import { trelloProvider } from './trello';
 import { xProvider } from './x';
 import { youtubeProvider } from './youtube';
 import type { ProviderDescriptor } from './types';
@@ -20,8 +24,16 @@ export { availabilityFor } from './availability';
 export type { AvailabilityContext } from './availability';
 export { airtableProvider, AIRTABLE_API_HOST } from './airtable';
 export type { AirtableAuth } from './airtable';
+export { asanaProvider, ASANA_API_HOST } from './asana';
+export type { AsanaAuth } from './asana';
+export { trelloProvider, TRELLO_API_HOST, trelloAuthorization } from './trello';
+export type { TrelloAuth } from './trello';
 export { clickupProvider, CLICKUP_API_HOST } from './clickup';
 export type { ClickUpAuth } from './clickup';
+export { mondayProvider, MONDAY_API_HOST, MONDAY_API_VERSION } from './monday';
+export type { MondayAuth } from './monday';
+export { notionProvider, NOTION_API_HOST, NOTION_VERSION } from './notion';
+export type { NotionAuth } from './notion';
 export { apifyProvider } from './apify';
 export type { ApifyAuth } from './apify';
 export { resendProvider } from './resend';
@@ -58,6 +70,10 @@ export const PROVIDER_REGISTRY: ReadonlyMap<string, ProviderDescriptor> = new Ma
     apifyProvider,
     airtableProvider,
     clickupProvider,
+    mondayProvider,
+    asanaProvider,
+    trelloProvider,
+    notionProvider,
     resendProvider,
     googleProvider,
     googleCalendarProvider,

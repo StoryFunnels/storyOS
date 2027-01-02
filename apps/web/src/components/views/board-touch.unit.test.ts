@@ -16,6 +16,6 @@ describe('the board with a finger (ticket #1554)', () => {
     expect(src).toMatch(/max-md:snap-start/);
   });
   it('a cancelled drag clears the lifted card', () => {
-    expect(src).toMatch(/onDragCancel=\{\(\) => setDragging\(null\)\}/);
+    expect(src).toMatch(/onDragCancel=\{\(\) => \{\s*setDragging\(null\);\s*setTouchStep\(null\);/);
   });
 });

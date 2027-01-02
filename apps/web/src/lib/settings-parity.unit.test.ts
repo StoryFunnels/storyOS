@@ -286,6 +286,16 @@ const PINS: Record<string, Counts> = {
   "components/members/teams-exceptions-fields.tsx": { button: 3 },
   // Ticket #548: the Airtable import. Buttons: Preview, Import, and Preview again to resume after a failed run. Fields: the base checkboxes and "Count the rows". The one disclosure is the per-field mapping; the link opens the workspace where the new spaces are.
   "components/settings/airtable-import.tsx": { button: 3, field: 2, disclosure: 1, link: 2 },
+  // Ticket #1504: the ClickUp import, the same screen. Buttons: Preview, Import, and Preview again to resume. Fields: the space/folder/list checkboxes, "Bring the comments", and the most-calls box. Disclosures: each list's task count, and the mapping. Links: the new spaces (or the workspace home when the report names none).
+  // Ticket #258: the run and the report moved to the shared import-run.tsx, so the Resume button and the two links live there.
+  "components/settings/clickup-import.tsx": { button: 2, field: 3, disclosure: 2 },
+  "components/settings/import-run.tsx": { button: 1, link: 2 },
+  // Ticket #258: the Notion import. Buttons: Preview and Import. Fields: the database/page checkboxes, "Count the rows", "Bring each page's body", and the two limit boxes. Disclosure: the mapping. Links: Notion's help for making a connection, and each kept document.
+  // Ticket #1505: the Asana import. Buttons: Preview and Import. Fields: the workspace/team/project checkboxes, "Bring the comments", "Bring the files" and the most-calls box. Disclosure: the mapping.
+  "components/settings/asana-import.tsx": { button: 2, field: 4, disclosure: 1 },
+  // Ticket #1506: the monday.com import. Buttons: Preview and Import. Fields: the workspace/board checkboxes, "Bring the updates", "Bring the subitems" and the most-calls box. Disclosure: the mapping.
+  "components/settings/monday-import.tsx": { button: 2, field: 4, disclosure: 2 },
+  "components/settings/notion-import.tsx": { button: 2, field: 5, disclosure: 1, link: 2 },
   "components/views/query-error.tsx": { button: 1 },
   "app/w/[ws]/settings/account/page.tsx": { button: 8, field: 5, disclosure: 1, confirm: 2 },
   "app/w/[ws]/settings/agent-rules/page.tsx": { switch: 1, link: 1, disclosure: 1 },
@@ -294,8 +304,11 @@ const PINS: Record<string, Counts> = {
   "app/w/[ws]/settings/billing/page.tsx": { button: 3, link: 2 },
   "app/w/[ws]/settings/connect-ai/page.tsx": { button: 7, link: 3, disclosure: 2, copy: 5 },
   "app/w/[ws]/settings/export/page.tsx": { link: 1 },
-  "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, switch: 1, disclosure: 1 }, // ticket #1404: the Time off switch (admins only)
+  "app/w/[ws]/settings/general/page.tsx": { button: 2, field: 5, disclosure: 1 }, // ticket #1576: the Time off switch moved to its own page
+  "app/w/[ws]/settings/time-off/page.tsx": { switch: 1, link: 2 }, // ticket #1576: the switch (from General), the calendar link, the Time off settings link
   "app/w/[ws]/settings/integrations/[provider]/page.tsx": { link: 1 },
+  "app/w/[ws]/settings/integrations/asana/page.tsx": { link: 1 }, // ticket #1505: the link to Asana's help for making a token
+  "app/w/[ws]/settings/integrations/monday/page.tsx": { link: 1 }, // ticket #1506: the link to monday.com's help for finding the token
   "app/w/[ws]/settings/integrations/delegate-agent/page.tsx": { button: 1, link: 1 },
   "app/w/[ws]/settings/integrations/github/page.tsx": { button: 5, link: 1, field: 3, choice: 3, switch: 4, disclosure: 1 }, // ticket #1285: the review settings sit in the shared AdvancedSection; ticket #1348: their three native selects are MenuSelects
   "app/w/[ws]/settings/integrations/google-calendar/page.tsx": { button: 8, link: 1, field: 2, nativeSelect: 8, confirm: 1 },

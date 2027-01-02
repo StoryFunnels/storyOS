@@ -22,6 +22,8 @@ import { takePendingShare } from '@/lib/pending-share';
 import { useSession } from '@/lib/auth-client';
 import { greeting, homeSubLine } from '@/lib/greeting';
 import { ShareWorkspaceCard } from '@/components/onboarding/share-workspace-card';
+import { useBlockReserve } from '@/components/home/block-reserve';
+import { cn } from '@/lib/utils';
 import { AllPlaces, BLOCK_CARD, BLOCK_TITLE, DueToday, FavouritesRow, HomeLinks, NeedsYou, RecentlyUsed, WhoIsOut } from '@/components/home/home-sections';
 
 export default function WorkspaceHome() {
@@ -104,6 +106,15 @@ export default function WorkspaceHome() {
   const steps = gs ? buildActivationSteps(gs, { ws, firstDbId: firstDb?.id }) : [];
   // A guest cannot invite, connect an AI or install a pack: Getting started is not shown to one (the design's guest state).
   const showChecklist = Boolean(workspace.data) && canInstall && shouldShowChecklist(steps, dismissed);
+  // Ticket #1551: the checklist arrives after three reads and pushes everything below it down, so its place is held while they load
+  // (and a device that last saw no checklist holds nothing). On a device that has never seen this page nothing says whether a
+  // checklist is coming, so the blocks stay invisible (still laid out, not drawn) until those reads land: nothing visible moves.
+  const checklistLoading = workspace.isPending || onboarding.isPending || preferences.isPending;
+  const checklistReserve = useBlockReserve('checklist', checklistLoading);
+  // All places is drawn from the database and space lists, which arrive after the rest: its place is held the same way.
+  const placesLoading = databases.isPending || spaces.isPending;
+  const placesReserve = useBlockReserve('places', placesLoading);
+  useEffect(() => checklistReserve.settle(showChecklist || checklistLoading), [checklistReserve.settle, showChecklist, checklistLoading]);
 
   return (
     /* #663 — LEFT-ALIGNED, and no longer capped at 672px. `mx-auto max-w-2xl`
@@ -136,8 +147,9 @@ export default function WorkspaceHome() {
 
       {showShare && <ShareWorkspaceCard ws={ws} onDone={() => setShowShare(false)} />}
 
+      {checklistLoading && checklistReserve.placeholder && <div className="mb-4">{checklistReserve.placeholder}</div>}
       {showChecklist && (
-        <div className={`${BLOCK_CARD} mb-4`}>
+        <div ref={checklistReserve.ref} className={`${BLOCK_CARD} mb-4`}>
           <div className="mb-3 flex items-center justify-between">
             <h2 className={BLOCK_TITLE}>
               Getting started · {completedCount(steps)}/{steps.length}
@@ -175,7 +187,7 @@ export default function WorkspaceHome() {
 
       {/* Ticket #1551, the final Home design (ticket #1547): favourites row, then what needs you, then every place. On a phone that is
           the order on screen; from lg up the middle is two stacks side by side. */}
-      <div className="flex flex-col gap-4" data-testid="home-blocks">
+      <div className={cn('flex flex-col gap-4', ((checklistLoading && !checklistReserve.known) || (placesLoading && !placesReserve.known)) && 'invisible')} data-testid="home-blocks">
         {/* Phone order is the DOM order: favourites, Needs you, Due, Recently used, Who is out, All places. From lg up the two middle
             groups are two stacks side by side, each card directly under the one above (the design), so a tall Due list never pushes a
             card on the other side down. `contents` dissolves the stacks on a phone, and a wrapper with nothing in it is hidden. */}
@@ -194,7 +206,9 @@ export default function WorkspaceHome() {
             <div className="empty:hidden lg:order-1">{canInstall && <WhoIsOut ws={ws} />}</div>
           </div>
         </div>
-        <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />
+        <div ref={placesReserve.ref} className="empty:hidden">
+          {placesLoading ? placesReserve.placeholder : <AllPlaces ws={ws} databases={databases.data ?? []} spaces={spaces.data ?? []} />}
+        </div>
         <div>
           <HomeLinks
             ws={ws}

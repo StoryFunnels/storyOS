@@ -9,6 +9,8 @@ export interface OutToday {
   name: string;
   /** The last day of the booking as stored (ISO date). */
   until: string;
+  /** Present only on a half day: `am` is out this morning, `pm` this afternoon. */
+  half?: 'am' | 'pm';
 }
 export interface OutNext {
   name: string;
@@ -30,9 +32,59 @@ export function whoIsOut(c: Pick<TimeOffCalendar, 'people' | 'bookings'>, todayI
     const name = names.get(b.user_id);
     if (!name) continue;
     if (b.start <= todayIso && b.end >= todayIso) {
-      if (!today.some((t) => t.name === name)) today.push({ name, until: b.end });
+      if (!today.some((t) => t.name === name)) today.push({ name, until: b.end, ...(b.half_day ? { half: b.half_day } : {}) });
     } else if (b.start > todayIso && (!next || b.start < next.from)) next = { name, from: b.start };
   }
   today.sort((a, b) => a.name.localeCompare(b.name));
   return { today, next };
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+const shift = (iso: string, n: number): string => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+export const weekdayOf = (iso: string): string => WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()]!;
+const isWeekend = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  return d === 0 || d === 6;
+};
+
+/** The person's own calendar day (the browser's zone, which is the one their screen and their time-off dates are in), as YYYY-MM-DD. */
+export function localToday(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * When someone who is out today is back, as the row says it.
+ *  - a half day is out this morning or this afternoon, and is back the same day or the next working day, not "after <date>";
+ *  - otherwise it is the first working day (Monday to Friday) after the last day: `tomorrow` when that is tomorrow, else the day name
+ *    and the date, so a booking that ends on a Friday reads "back Monday", never "back Saturday" (a weekend is not a working day).
+ * The caller formats the date with the person's date format; this only decides which day and which words.
+ */
+export type BackWords = { kind: 'morning' } | { kind: 'afternoon' } | { kind: 'tomorrow' } | { kind: 'on'; day: string; weekday: string };
+
+export function backWords(o: Pick<OutToday, 'until' | 'half'>, todayIso: string): BackWords {
+  if (o.half === 'am') return { kind: 'morning' };
+  if (o.half === 'pm') return { kind: 'afternoon' };
+  let back = shift(o.until, 1);
+  while (isWeekend(back)) back = shift(back, 1);
+  if (back === shift(todayIso, 1)) return { kind: 'tomorrow' };
+  return { kind: 'on', day: back, weekday: weekdayOf(back) };
+}
+
+/** The words on the right of a Who is out row. `formatDate` is the person's own date format. */
+export function backLine(w: BackWords, formatDate: (iso: string) => string): string {
+  switch (w.kind) {
+    case 'morning':
+      return 'out this morning';
+    case 'afternoon':
+      return 'out this afternoon';
+    case 'tomorrow':
+      return 'back tomorrow';
+    case 'on':
+      return `back ${w.weekday}, ${formatDate(w.day)}`;
+  }
 }

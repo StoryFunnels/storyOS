@@ -15,7 +15,7 @@ import { ReplaceKeyDialog } from '@/components/connections/replace-key-dialog';
 import { useConnections, useIntegrationFacts, useProviders } from '@/components/connections/use-connections';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { PROVIDER_ICONS } from '@/components/settings/provider-icons';
+import { ProviderMark } from '@/components/settings/provider-mark';
 import { confirmDisconnectProvider } from '@/lib/settings-confirmations';
 import { friendlySlackTestError } from '@/lib/integration-facts';
 import { subLineClass, type PillTone } from '@/lib/connection-card';
@@ -227,7 +227,6 @@ function Card({ ws, def }: { ws: string; def: ProviderPageDef }) {
   }
   if (!snapshot) return <div className="rounded-[var(--radius-card)] border border-border-default bg-card px-3.5 py-3 text-body text-muted">Loading…</div>;
 
-  const Icon = PROVIDER_ICONS[def.id];
   const showConnect = snapshot.rows.length === 0 || (def.backing.kind === 'connections' && def.backing.addAnother);
 
   async function askAndDisconnect(row: CardRow) {
@@ -247,7 +246,7 @@ function Card({ ws, def }: { ws: string; def: ProviderPageDef }) {
         <ConnectionRowView
           key={row.key}
           row={row}
-          icon={<Icon className="h-3.5 w-3.5" aria-hidden />}
+          icon={<ProviderMark id={def.id} className="h-3.5 w-3.5" />}
           testLabel={def.backing.kind === 'integration' && def.backing.test === 'status' ? 'Refresh status' : 'Test'}
           busy={disconnect.isPending || test.isPending}
           onTest={() => test.mutate(row)}
@@ -261,7 +260,7 @@ function Card({ ws, def }: { ws: string; def: ProviderPageDef }) {
       {snapshot.rows.length === 0 && (
         <div className="flex min-h-[46px] flex-wrap items-center gap-3 px-3.5 py-2 text-body">
           <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[var(--radius-chip)] bg-hover text-ink-secondary">
-            <Icon className="h-3.5 w-3.5" aria-hidden />
+            <ProviderMark id={def.id} className="h-3.5 w-3.5" />
           </span>
           <span className="flex min-w-0 flex-1 basis-48 flex-col leading-[1.35]">
             <b className="font-medium text-ink">{def.label}</b>

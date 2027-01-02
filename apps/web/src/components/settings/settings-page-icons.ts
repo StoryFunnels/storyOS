@@ -1,4 +1,5 @@
 import {
+  CalendarDays,
   Bell,
   Bot,
   ChartColumn,
@@ -35,6 +36,7 @@ export const SETTINGS_PAGE_ICONS: Record<SettingsPageId, LucideIcon> = {
   members: Users,
   teams: UsersRound,
   access: Grid3x3,
+  'time-off': CalendarDays,
   billing: ChartColumn,
   packs: Package,
   'connect-ai': Sparkles,

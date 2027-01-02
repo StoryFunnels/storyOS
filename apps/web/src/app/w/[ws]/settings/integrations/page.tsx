@@ -11,7 +11,7 @@ import { settingsPageHref } from '@/lib/settings-nav';
 import { PROVIDER_PAGES, providerPageHref, providerPageSnapshot, type IntegrationEndpoint, type IntegrationFacts, type PageSnapshot } from '@/lib/provider-pages';
 import { buttonVariants } from '@/components/ui/button';
 import { useConnections, useIntegrationFacts, useProviders } from '@/components/connections/use-connections';
-import { PROVIDER_ICONS } from '@/components/settings/provider-icons';
+import { ProviderMark } from '@/components/settings/provider-mark';
 import { SettingsPill } from '@/components/settings/provider-card';
 import { cn } from '@/lib/utils';
 import { subLineClass, type ConnectionCardState } from '@/lib/connection-card';
@@ -20,10 +20,9 @@ import { EmptyState } from '@/components/ui/empty-state';
 const ROW = 'flex min-h-[46px] flex-wrap items-center gap-3 border-t border-border-default px-3.5 py-2 text-body first:border-t-0';
 
 function Logo({ snapshot }: { snapshot: PageSnapshot }) {
-  const Icon = PROVIDER_ICONS[snapshot.def.id];
   return (
     <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[var(--radius-chip)] bg-hover text-ink-secondary">
-      <Icon className="h-3.5 w-3.5" aria-hidden />
+      <ProviderMark id={snapshot.def.id} className="h-3.5 w-3.5" />
     </span>
   );
 }

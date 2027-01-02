@@ -4,11 +4,11 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, apiErrorMessage } from '@/lib/api';
 import { useDateFormat } from '@/lib/preferences';
 import { Button } from '@/components/ui/button';
+import { ImportProblem as Problem, ImportSection as Section } from './import-parts';
 import {
   START_FAILURE_WORDS,
   classifyStartFailure,
@@ -34,27 +34,6 @@ interface SourceRow {
   allowed: boolean;
   connected?: boolean;
   requires_role?: string;
-}
-
-function Section({ step, title, children }: { step: number; title: string; children: React.ReactNode }) {
-  return (
-    <section className="mt-6 border-t border-border-default pt-5">
-      <h2 className="mb-2 text-body font-semibold text-ink">
-        {step}. {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-/** A problem that must not be skimmed past: a marker and ink-coloured words, not coloured text (the same as the Linear page). */
-function Problem({ children }: { children: React.ReactNode }) {
-  return (
-    <p role="alert" className="flex gap-2 text-body text-ink">
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-error" aria-hidden />
-      <span>{children}</span>
-    </p>
-  );
 }
 
 /**

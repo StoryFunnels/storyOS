@@ -24,7 +24,7 @@ export type ProviderPageId =
   | 'github' | 'linear' | 'slack'
   | 'youtube' | 'google-calendar' | 'shopify' | 'stripe'
   | 'email' | 'custom-api' | 'meta' | 'x' | 'linkedin'
-  | 'apify' | 'airtable' | 'clickup' | 'openai'
+  | 'apify' | 'airtable' | 'clickup' | 'monday' | 'notion' | 'asana' | 'trello' | 'openai'
   | 'delegate-agent';
 
 export interface ConnectionRow {
@@ -157,7 +157,7 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
   {
     id: 'shopify',
     label: 'Shopify',
-    blurb: 'Orders and products into a database',
+    blurb: 'Products, variants and collections into a database',
     backing: { kind: 'connections', providers: ['shopify'], connect: [{ providerId: 'shopify', label: 'Connect Shopify' }] },
     disconnectEffect: 'Syncs from Shopify stop, so the product catalogue stops updating. Databases and records already created stay.',
   },
@@ -260,6 +260,34 @@ export const PROVIDER_PAGES: ReadonlyArray<ProviderPageDef> = [
     blurb: 'A personal API token, to import spaces, folders and lists',
     backing: { kind: 'connections', providers: ['clickup'], connect: [{ providerId: 'clickup', label: 'Connect ClickUp' }] },
     disconnectEffect: 'The ClickUp import stops being able to read your spaces. Everything already imported stays.',
+  },
+  {
+    id: 'monday',
+    label: 'monday.com',
+    blurb: 'A personal API token, to import boards, items and updates',
+    backing: { kind: 'connections', providers: ['monday'], connect: [{ providerId: 'monday', label: 'Connect monday.com' }] },
+    disconnectEffect: 'The monday.com import stops being able to read your boards. Everything already imported stays.',
+  },
+  {
+    id: 'notion',
+    label: 'Notion',
+    blurb: 'A Notion connection token, to import databases and pages',
+    backing: { kind: 'connections', providers: ['notion'], connect: [{ providerId: 'notion', label: 'Connect Notion' }] },
+    disconnectEffect: 'The Notion import stops being able to read your databases and pages. Everything already imported stays.',
+  },
+  {
+    id: 'asana',
+    label: 'Asana',
+    blurb: 'A personal access token, to import workspaces, teams and projects',
+    backing: { kind: 'connections', providers: ['asana'], connect: [{ providerId: 'asana', label: 'Connect Asana' }] },
+    disconnectEffect: 'The Asana import stops being able to read your projects. Everything already imported stays.',
+  },
+  {
+    id: 'trello',
+    label: 'Trello',
+    blurb: 'An API key and a token, to import boards',
+    backing: { kind: 'connections', providers: ['trello'], connect: [{ providerId: 'trello', label: 'Connect Trello' }] },
+    disconnectEffect: 'The Trello import stops being able to read your boards. Everything already imported stays.',
   },
   {
     id: 'openai',

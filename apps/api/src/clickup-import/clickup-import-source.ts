@@ -6,6 +6,8 @@ import { clickupImportOptionsSchema, DEFAULT_MAX_API_CALLS } from './clickup-opt
 import type { ClickUpImportOptions } from './clickup-options';
 import { ClickUpImportService } from './clickup-import.service';
 import { droppedOf } from './clickup-plan';
+import { SpacesService } from '../workspaces/spaces.service';
+import type { RunState } from './clickup-run-store';
 
 /**
  * Ticket #1504 - ClickUp as an `ImportSource` on the shared shell (ticket #1503): the generic routes and the ONE MCP tool (`import_from_tool`)
@@ -25,6 +27,7 @@ export class ClickUpImportSource implements ImportSource, OnModuleInit {
 
   constructor(
     private readonly clickup: ClickUpImportService,
+    private readonly spaces: SpacesService,
     private readonly registry: ImportSourceRegistry,
   ) {}
 
@@ -152,6 +155,21 @@ export class ClickUpImportSource implements ImportSource, OnModuleInit {
     };
   }
 
+  /**
+   * Ticket #1558 - the spaces this run's lists landed in, so the screen can link to each. One `{ id, name }` per StoryOS space, in the order the
+   * run took its lists, once each; a partial run lists what exists so far.
+   *
+   * WHO MAY SEE A SPACE is the sidebar's own door, `SpacesService.list` (`visibleSpaceIds` plus another member's personal space, never
+   * `assertSpace`): a space the caller's sidebar would not show is not named. A space deleted since the import is not in that list either, so
+   * it is left out, not an error. The name is the space's own, as it reads in the sidebar the link lands on.
+   */
+  private async spacesOf(ctx: ImportContext, run: RunState): Promise<Array<{ id: string; name: string }>> {
+    const ids = await this.clickup.spaceIdsOf(ctx.workspaceId, run);
+    if (ids.length === 0) return [];
+    const open = new Map((await this.spaces.list(ctx.membership)).map((s) => [s.id, s.name] as const));
+    return ids.filter((id) => open.has(id)).map((id) => ({ id, name: open.get(id)! }));
+  }
+
   async report(ctx: ImportContext, runId: string): Promise<ImportReport> {
     const run = await this.clickup.runOf(ctx.workspaceId, runId);
     if (!run) return { state: 'unknown', counts: {}, did_not_come_across: [], problems: ['StoryOS has no ClickUp import with that id.'] };
@@ -174,6 +192,7 @@ export class ClickUpImportSource implements ImportSource, OnModuleInit {
         comments: r.comments,
         people: { seen: r.people.seen, matched_to_members: r.people.matched, not_members: r.people.unmatched.length },
         api_calls: { used: run.api_calls, rate_limited_waits: run.rate_limited },
+        spaces: await this.spacesOf(ctx, run),
       },
     };
   }
