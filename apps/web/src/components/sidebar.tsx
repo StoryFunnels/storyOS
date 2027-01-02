@@ -79,6 +79,7 @@ import { SidebarRowMenu } from '@/components/sidebar-row-menu';
 import { PersonalSection } from '@/components/personal-section';
 import { SidebarAiSection } from '@/components/sidebar-ai-section';
 import { TimeOffOffer } from '@/components/time-off/time-off-offer';
+import { showTimeOffCalendar } from '@/lib/time-off-findable';
 import { SettingsSidebarMenu } from '@/components/settings/settings-sidebar-menu';
 import { sidebarBody } from '@/lib/settings-menu';
 import { isSettingsPath } from '@/lib/settings-nav';
@@ -395,7 +396,7 @@ export function Sidebar({ onCloseMobile }: { onCloseMobile?: () => void } = {}) 
     <SidebarRail
       ws={ws}
       workspaceName={workspace.data?.name}
-      timeOff={workspace.data?.settings?.time_off === true && workspace.data?.role !== 'guest'}
+      timeOff={showTimeOffCalendar({ on: workspace.data?.settings?.time_off === true, role: workspace.data?.role })}
       unreadCount={unread.data ?? 0}
       onOpenInbox={() => setInboxOpen(true)}
       panelHidden={panelHidden}
@@ -459,6 +460,8 @@ export function Sidebar({ onCloseMobile }: { onCloseMobile?: () => void } = {}) 
       {onSettingsBody && <SettingsSidebarMenu ws={ws} />}
       <nav className={cn('scroll-quiet flex-1 overflow-y-auto pb-2 pt-0.5', onSettingsBody && 'hidden')}>
         <FavoritesSection ws={ws} />
+        {/* Ticket #1576 — the calendar by name in the open panel; the rail icon above is only a tooltip on desktop. */}
+        {showTimeOffCalendar({ on: workspace.data?.settings?.time_off === true, role: workspace.data?.role }) && <TimeOffRow ws={ws} />}
         {/* #967 — "Collections" is gone: the AI layer has its own gold section (Skills, Agent runs,
             Business Packs; "Connect your AI" shows until the workspace has a connected AI). */}
         <SidebarAiSection ws={ws} canConnectAi={canEdit} />
@@ -1055,6 +1058,22 @@ function HiddenSection({
         </div>
       )}
     </div>
+  );
+}
+
+function TimeOffRow({ ws }: { ws: string }) {
+  const pathname = usePathname();
+  const href = `/w/${ws}/time-off`;
+  const active = pathname === href || !!pathname?.startsWith(`${href}/`);
+  return (
+    <SidebarRow depth={0} active={active}>
+      <Link href={href} aria-current={active ? 'page' : undefined} className="flex min-w-0 flex-1 items-center gap-2">
+        <GlyphSlot>
+          <CalendarDays className="h-3.5 w-3.5" />
+        </GlyphSlot>
+        <span className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">Time off</span>
+      </Link>
+    </SidebarRow>
   );
 }
 

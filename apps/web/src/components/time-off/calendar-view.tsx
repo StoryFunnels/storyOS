@@ -7,6 +7,14 @@ import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { cn } from '@/lib/utils';
+import {
+  type EdgeRoll,
+  IDLE_EDGE,
+  leaveEdge,
+  moveEdge,
+  pressEdge,
+  rollDirection,
+} from './calendar-edge';
 import { type Commit, type Draft, type End, countDays, useDraft } from './draft';
 import {
   MarkPopover,
@@ -61,8 +69,6 @@ const weekOf = (d: Iso) =>
 const SHOWN = 6;
 /** A phone's row is fixed; on a wide screen six rows share the height there is. */
 const PHONE_ROW = 84;
-/** How close to the top or bottom edge the pointer has to be, while picking, to roll the weeks on by itself. */
-const EDGE = 36;
 
 /** The month most of these days belong to: what the title says. */
 function mainMonth(days: Iso[]): Iso {
@@ -158,6 +164,8 @@ export function CalendarView({ entries, commit }: { entries: Entry[]; commit: Co
   }, [drag, setWaiting]);
 
   const onDayDown = (day: Iso, mouse: boolean) => {
+    // A press is not a move toward an edge: the weeks roll only after the pointer has travelled away from here.
+    if (mouse) edge.current = pressEdge(edge.current);
     if (d.swap) return d.pickWork(day);
     setPin(day);
     if (from && to && waiting) {
@@ -185,22 +193,22 @@ export function CalendarView({ entries, commit }: { entries: Entry[]; commit: Co
   // While an end is being chosen, a pointer held at the bottom (top) edge rolls the weeks on (back), one week at a time; the
   // range then follows to the day that came under the pointer.
   const picking = Boolean(from && (waiting || drag || d.swap));
-  const edge = useRef({ dir: 0, x: 0, y: 0 });
+  const edge = useRef<EdgeRoll>(IDLE_EDGE);
   const live = useRef({ picking, onDayEnter, row });
   live.current = { picking, onDayEnter, row };
   const onEdgeMove = (e: React.PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
-    const r = scroller.current!.getBoundingClientRect();
-    edge.current = {
-      dir: e.clientY > r.bottom - EDGE ? 1 : e.clientY < r.top + EDGE ? -1 : 0,
-      x: e.clientX,
-      y: e.clientY,
-    };
+    edge.current = moveEdge(
+      edge.current,
+      { x: e.clientX, y: e.clientY },
+      scroller.current!.getBoundingClientRect(),
+    );
   };
   useEffect(() => {
     const id = setInterval(() => {
-      const { dir, x, y } = edge.current;
-      if (!dir || !live.current.picking) return;
+      const { x, y } = edge.current;
+      const dir = rollDirection(edge.current, live.current.picking);
+      if (!dir) return;
       scroller.current?.scrollBy({ top: dir * live.current.row, behavior: 'smooth' });
       setTimeout(() => {
         const day = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-day]')
@@ -278,7 +286,9 @@ export function CalendarView({ entries, commit }: { entries: Entry[]; commit: Co
           >
             Today
           </Button>
-          <div className="ml-auto flex min-h-11 items-center max-lg:ml-0 max-lg:w-full">
+          {/* The bar's room is kept even while it is empty. Without it the line wrapped only once a day was picked, the strip dropped
+              52px and the days moved under a pointer that had not (ticket #1582). */}
+          <div className="ml-auto flex min-h-11 items-center lg:min-w-[22rem] max-lg:ml-0 max-lg:w-full">
             {a && b && <RangeBar d={d} range={[a, b]} count={count} waiting={waiting} />}
           </div>
         </div>
@@ -299,7 +309,7 @@ export function CalendarView({ entries, commit }: { entries: Entry[]; commit: Co
             aria-label={`Weeks, ${fmtMonthYear(month)}`}
             onScroll={onScroll}
             onPointerMove={onEdgeMove}
-            onPointerLeave={() => ((edge.current.dir = 0), setHover(null))}
+            onPointerLeave={() => ((edge.current = leaveEdge(edge.current)), setHover(null))}
             // A mark's menu is pinned where it opened: a scroll by hand closes it.
             onWheel={() => setOpened(null)}
             onTouchMove={() => setOpened(null)}
