@@ -5,10 +5,6 @@ sidebar:
   order: 8
 ---
 
-:::caution
-Not available on app.storyos.dev yet.
-:::
-
 StoryOS reads Trello through Trello's own API and builds what you choose: each **Trello Workspace** becomes a
 space, each **board** a database, each **card** a record, and each **list** an option of the card's **Status**.
 Nothing is written to Trello. You always see a **preview first**, and running the import again updates what it

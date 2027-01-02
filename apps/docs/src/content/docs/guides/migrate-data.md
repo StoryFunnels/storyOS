@@ -8,6 +8,36 @@ sidebar:
 StoryOS imports CSV — and the reference tool exports every database to CSV, including relation
 columns as **target names**. That pair is the whole migration path.
 
+## Moving from another tool, without a CSV
+
+For **Linear, Airtable, ClickUp, Notion, Asana, monday.com and Trello** StoryOS can read the other tool
+directly, so there is no export step and the relations come across as real relations. Each has its own page:
+[Linear](/guides/migrate-from-linear/), [Airtable](/guides/migrate-from-airtable/),
+[ClickUp](/guides/migrate-from-clickup/), [Notion](/guides/migrate-from-notion/),
+[Asana](/guides/migrate-from-asana/), [monday.com](/guides/migrate-from-monday/) and
+[Trello](/guides/migrate-from-trello/).
+
+They all work the same way, and the same steps run from a connected AI (the `import_from_tool` tool):
+
+1. **Connect.** An admin connects the other tool once, under **Settings → Integrations**. The key or token is
+   typed only there; no import route or AI tool ever accepts or returns it. If you ask your AI to import from
+   a tool that is not connected, it gives you the link to that page and stops.
+2. **Choose and preview.** The AI lists what can be imported (boards, lists, bases or teams, with the other
+   tool's own counts), then runs a **preview**. A preview writes nothing: it shows how everything maps, **what
+   will not come across**, and how many calls to the other tool the import needs. A preview is good for 30
+   minutes.
+3. **Say yes, then start.** The import starts only from a preview you have seen, made by you in the same
+   workspace. It never invites anyone: a person is matched to an existing member by email, and anyone else is
+   listed in the report. If you did want people invited, name them.
+4. **Follow it and read the report.** The AI can check progress while it runs and read the report at the end:
+   what was created, what did not come across and why, and any problems.
+
+Running an import again **updates** what it made instead of duplicating it. A long import stops cleanly at a
+limit and carries on when started again. Only an admin can import, and an agent run cannot.
+
+The screen for each tool is built one at a time, so the page for the tool you want says whether the screen is
+there yet. The steps above work for every one of them over the API and from your AI today.
+
 ## Export from your current tool
 
 For each database: open its grid view → `⋯` → **Export** → CSV. You get one file per database

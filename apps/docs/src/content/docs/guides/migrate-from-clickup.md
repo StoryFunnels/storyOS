@@ -5,10 +5,6 @@ sidebar:
   order: 6
 ---
 
-:::caution
-Not available on app.storyos.dev yet.
-:::
-
 StoryOS reads ClickUp through ClickUp's own API and builds what you choose: each **space** becomes a space,
 each **folder** a folder in it, each **list** a database, each **task** (and subtask) a record, and every
 task link, dependency and subtask **one real relation**. Nothing is written to ClickUp. You always see a

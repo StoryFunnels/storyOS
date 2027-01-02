@@ -5,10 +5,6 @@ sidebar:
   order: 7
 ---
 
-:::caution
-Not available on app.storyos.dev yet.
-:::
-
 StoryOS reads Notion through Notion's own API and builds what you choose: each **database** becomes a database
 whose rows are records, **the text of each row's page becomes that record's document**, and a **page with its
 sub-pages** becomes documents in sidebar folders. Everything lands in one space called **Notion**. Nothing is
@@ -16,7 +12,8 @@ written to Notion. You always see a **preview first**, and running the import ag
 of making a second copy.
 
 You can run it from the screen (**Settings → Integrations → Notion**, for admins), over the API, or from a
-connected AI (the `import_from_tool` tool, `source: notion`).
+connected AI (the `import_from_tool` tool, `source: notion`). The screen shows the sharing note below, then
+the preview and the report.
 
 ## Connect Notion
 
