@@ -36,6 +36,8 @@ export function barsFor(entries: Entry[], person: PersonId, days: Iso[]): Timeli
   const out: TimelineBar[] = [];
   for (const e of entries) {
     if (e.person !== person) continue;
+    // Dara's design: only the day off is an absence; the day worked instead is not drawn.
+    if (e.kind === 'work') continue;
     const start = e.kind === 'vacation' ? e.from : e.day;
     const end = e.kind === 'vacation' ? e.to : e.day;
     if (end < first || start > last) continue;

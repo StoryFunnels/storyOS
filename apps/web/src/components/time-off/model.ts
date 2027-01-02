@@ -60,6 +60,8 @@ export interface Person {
   booked?: number;
   /** Ticket #1447: days left for the year, where the API sends it (my own row; every row for an admin). Absent for a teammate of a plain member, never 0. */
   daysLeft?: number;
+  /** Ticket #1583: vacation days asked for and waiting for approval (not counted yet). Only where `used` is; absent = none. */
+  requested?: number;
 }
 
 // Today is the real local date. Computed once per page load: a page left open over midnight keeps yesterday until a reload.

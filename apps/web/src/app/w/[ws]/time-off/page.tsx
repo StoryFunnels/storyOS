@@ -1,13 +1,8 @@
-// Time off (ticket #1404) — the team calendar; the page itself says so when the workspace's admin has not turned it on.
+// Time off (ticket #1583) — the Mine tab.
 'use client';
 
-import { Suspense } from 'react';
-import { TimeOffPage } from '@/components/time-off/time-off-page';
+import { TimeOffMine } from '@/components/time-off/time-off-mine';
 
 export default function Page() {
-  return (
-    <Suspense fallback={null}>
-      <TimeOffPage />
-    </Suspense>
-  );
+  return <TimeOffMine />;
 }

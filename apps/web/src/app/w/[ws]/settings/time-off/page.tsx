@@ -50,13 +50,11 @@ export default function Page() {
           </SettingsRow>
           <SettingsRow
             title="Calendar"
-            description={on ? 'Where everyone marks days off. It is in the sidebar too.' : 'Turn Time off on to open the calendar.'}
+            description={on ? 'Where everyone marks days off. It is in the sidebar too.' : 'Turn Time off on here, or go through the four short setup steps.'}
           >
-            {on && (
-              <Link href={calendar} className="text-body text-primary-text hover:underline">
-                Open calendar
-              </Link>
-            )}
+            <Link href={calendar} className="text-body text-primary-text hover:underline">
+              {on ? 'Open calendar' : 'Set up Time off'}
+            </Link>
           </SettingsRow>
           <SettingsRow title="Holidays, allowance and approvals" description="The workspace's default days off and who approves them.">
             <Link href={`/w/${ws}/time-off/settings`} className="text-body text-primary-text hover:underline">

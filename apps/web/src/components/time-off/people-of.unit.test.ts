@@ -3,7 +3,7 @@ import type { TimeOffCalendar } from '@storyos/schemas';
 import { peopleOf } from './time-off-data';
 import { fromBookings } from './model';
 import { requestKindName } from './requests-page';
-import { leaveLabel } from './month-grid';
+import { leaveLabel } from './labels';
 
 type P = TimeOffCalendar['people'][number];
 const person = (over: Partial<P>): P => ({ user_id: 'u', name: 'Omar Haddad', carried_over: 3, days_left: 17.5, holidays: [], ...over }) as P;

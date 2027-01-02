@@ -1,5 +1,6 @@
 'use client';
 
+import { withDisplayName } from '@/lib/system-databases';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import type { EffectiveRole } from './access';
@@ -150,6 +151,8 @@ export function useDatabases(ws: string, enabled = true) {
         await api.GET('/api/v1/workspaces/{ws}/databases', { params: { path: { ws } } }),
       ),
     enabled: enabled && Boolean(ws),
+    // Ticket #1583: one place for the display rename of the Time off records, so every consumer of the list shows the same name.
+    select: (rows) => rows.map(withDisplayName),
   });
 }
 

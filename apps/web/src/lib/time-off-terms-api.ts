@@ -99,3 +99,29 @@ export function useWorkspaceTermsMutation(ws: string) {
     onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: KEY(ws) }), qc.invalidateQueries({ queryKey: ['time-off', ws] })]),
   });
 }
+
+/** Ticket #1583: name a new kind of leave, or delete one no booking uses (the server refuses the rest and says so). */
+export function useLeaveTypeMutations(ws: string) {
+  const qc = useQueryClient();
+  const done = () => Promise.all([qc.invalidateQueries({ queryKey: KEY(ws, 'leave-types') }), qc.invalidateQueries({ queryKey: ['time-off', ws] })]);
+  const create = useMutation({
+    mutationFn: (name: string) => read(api.POST(`${BASE}/leave-types` as never, { params: { path: { ws } }, body: { name } } as never) as never, 'Could not add the kind of leave'),
+    onSuccess: done,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => read(api.DELETE(`${BASE}/leave-types/{type}` as never, { params: { path: { ws, type: id } } } as never) as never, 'Could not remove the kind of leave'),
+    onSuccess: done,
+  });
+  const rename = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => read(api.PATCH(`${BASE}/leave-types/{type}` as never, { params: { path: { ws, type: id } }, body: { name } } as never) as never, 'Could not rename the kind of leave'),
+    onSuccess: done,
+  });
+  return { create, remove, rename };
+}
+
+/** Ticket #1583 (first-run setup): write the workspace default, then give each person `approverId` as their approver. One call per person; stops at the first refusal. */
+export async function applyFirstRunTerms(ws: string, terms: TimeOffTermsPatch, approverFor: string[], approverId: string | null): Promise<void> {
+  await read(api.PATCH(`${BASE}/workspace-terms` as never, { params: { path: { ws } }, body: terms } as never) as never, 'Could not save the workspace default');
+  for (const user of approverFor)
+    await read(api.PATCH(`${BASE}/terms/{user}` as never, { params: { path: { ws, user } }, body: { approver_id: approverId } } as never) as never, 'Could not set the approver');
+}
