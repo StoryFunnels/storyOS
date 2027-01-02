@@ -4,16 +4,16 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import type { TimeOffBookingInput } from '@storyos/schemas';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { TimeOffGate } from './time-off-frame';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { TimeOffProvider } from './time-off-provider';
-import { TimeOffUnavailable, useBook, useTimeOff, useTimeOffCalendar } from './time-off-data';
+import { useBook, useTimeOff } from './time-off-data';
 import {
   type Entry,
   type Iso,
@@ -24,14 +24,12 @@ import {
   fmtDay,
   fmtMonthYear,
   fmtSpan,
-  fromBookings,
   leaveOf,
   sixWeeks,
   vacationUse,
 } from './model';
 import { NO_PICK, type Pick, blockedReason, costOf, pickDay, promptFor } from './take-time-off-model';
 
-const WINDOW = { from: `${YEAR}-01-01`, to: `${YEAR + 1}-12-31` };
 const FIRST_MONTH = `${YEAR}-01-01`;
 const LAST_MONTH = `${YEAR + 1}-12-01`;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -50,28 +48,7 @@ const half = (n: number) => String(n).replace('.5', '½').replace(/^0½/, '½');
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 export function TakeTimeOffPage() {
-  const { ws } = useParams<{ ws: string }>();
-  const calendar = useTimeOffCalendar(ws, YEAR, WINDOW.from, WINDOW.to);
-  return (
-    <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border-default px-4">
-        <h1 className="text-sm font-semibold text-ink">Time off</h1>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {calendar.data ? (
-          <TimeOffProvider ws={ws} data={calendar.data}>
-            <Form ws={ws} entries={fromBookings(calendar.data.bookings)} />
-          </TimeOffProvider>
-        ) : calendar.error instanceof TimeOffUnavailable ? (
-          <EmptyState variant="big" title={calendar.error.message} body="Time off is for the members of a workspace where an admin turned it on." />
-        ) : calendar.error ? (
-          <EmptyState variant="big" title="Time off did not load" body={calendar.error.message} action={{ label: 'Try again', onClick: () => void calendar.refetch() }} />
-        ) : (
-          <p role="status" className="p-6 text-body text-muted">Loading…</p>
-        )}
-      </div>
-    </div>
-  );
+  return <TimeOffGate>{({ ws, entries }) => <Form ws={ws} entries={entries} />}</TimeOffGate>;
 }
 
 function Form({ ws, entries }: { ws: string; entries: Entry[] }) {
