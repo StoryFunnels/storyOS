@@ -129,6 +129,12 @@ export default defineConfig({
             { label: 'Creating a workspace', slug: 'guides/creating-a-workspace' },
             { label: 'Migrating your data', slug: 'guides/migrate-data' },
             { label: 'Migrate from Linear', slug: 'guides/migrate-from-linear' },
+            { label: 'Migrate from Airtable', slug: 'guides/migrate-from-airtable' },
+            { label: 'Migrate from ClickUp', slug: 'guides/migrate-from-clickup' },
+            { label: 'Migrate from Notion', slug: 'guides/migrate-from-notion' },
+            { label: 'Migrate from Asana', slug: 'guides/migrate-from-asana' },
+            { label: 'Migrate from monday.com', slug: 'guides/migrate-from-monday' },
+            { label: 'Migrate from Trello', slug: 'guides/migrate-from-trello' },
             { label: 'Removing a member, and GDPR', slug: 'guides/removing-a-member' },
             { label: 'Keyboard shortcuts', slug: 'guides/keyboard-shortcuts' },
             { label: 'Webhooks', slug: 'guides/webhooks' },
@@ -165,6 +171,7 @@ export default defineConfig({
         {
           label: 'Concepts',
           items: [
+            { label: 'Home', slug: 'concepts/home' },
             { label: 'Workspaces, spaces & databases', slug: 'concepts/workspaces-spaces-databases' },
             { label: 'Databases & fields', slug: 'concepts/databases-and-fields' },
             { label: 'Relations', slug: 'concepts/relations' },

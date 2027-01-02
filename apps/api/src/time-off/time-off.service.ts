@@ -214,8 +214,11 @@ export class TimeOffService {
     const settings = await this.approvalSettings(workspaceId);
     const myApprover = settings.on ? ((await storedTermsOf(this.db, workspaceId, [me])).get(me)?.approverId ?? null) : null;
     const asks = (kind: TimeOffBookingInput['kind']) => needsApproval(settings, myApprover !== null, kind);
+    // Ticket #1583: is the CALLER the named approver of anyone (another active person)? A yes/no about the caller, never who.
+    const approvees = ids.length > 0 ? [...(await storedTermsOf(this.db, workspaceId, ids.filter((id) => id !== me))).values()].filter((t) => t.approverId === me) : [];
     return {
       me,
+      approves_for_anyone: approvees.length > 0,
       requires_approval: { vacation: asks('vacation'), sick: asks('sick'), unpaid: asks('unpaid'), custom: asks('custom'), swap: asks('swap') },
       approver_name: myApprover ? (names.get(myApprover) ?? null) : null,
       people: people.map((p) => ({

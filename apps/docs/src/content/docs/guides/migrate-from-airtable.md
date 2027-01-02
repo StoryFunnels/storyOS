@@ -21,8 +21,8 @@ connected AI (the `import_from_tool` tool, `source: airtable`).
 2. **Preview what will happen.** **Preview import** writes nothing and lists every field that will not come
    across. A preview is good until the time it names; if you change the choice after it, or it runs out,
    preview again.
-3. **Import.** Each base becomes its own space, and the page follows the run and ends with a report: the
-   records per table, **What went wrong**, and **What did not come across**. If a run fails, what was
+3. **Import.** Each base becomes its own space, and the page follows the run and ends with a report: the records per table, a link to each space
+   it made (by name; only spaces you can open, and one deleted since is left out), **What went wrong**, and **What did not come across**. If a run fails, what was
    already copied stays; **Preview again to resume** carries on from where it stopped and never duplicates a row.
 
 Only an admin can import; anyone else sees a line saying so.
@@ -88,7 +88,8 @@ it stopped.
 
 ## The report
 
-When it finishes, the report lists what was created and updated, the Airtable API calls it used, every field
+When it finishes, the report names the space each base made, and over the API and MCP its `detail.spaces` lists them as `id` and `name`
+(the spaces made so far, if the run is still going or stopped part-way). It lists what was created and updated, the Airtable API calls it used, every field
 that did not come across, each file that could not be copied (too large, a type StoryOS does not accept, or
 a link that had expired), the people who are not members, and any link that pointed at a record that was not
 in the import.

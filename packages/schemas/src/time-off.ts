@@ -211,6 +211,8 @@ export const timeOffCalendarSchema = z.object({
   requires_approval: timeOffRequiresApprovalSchema,
   /** The caller's OWN approver's name: null when there is none, when approvals are off, or when the approver has left (an admin decides then). Never anyone else's. */
   approver_name: z.string().nullable(),
+  /** Ticket #1583: whether the CALLER is the named approver of at least one other active person. About the caller only: it never says who. Independent of the approvals switch. */
+  approves_for_anyone: z.boolean(),
   /** Every member and admin of the workspace (no guests), the caller included. */
   people: z.array(timeOffPersonSchema),
   /** Bookings of those people that touch the requested window. */
