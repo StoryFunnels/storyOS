@@ -252,7 +252,8 @@ const BUILT_IN_KINDS = ['Vacation', 'Sick', 'Unpaid', 'Swap a day'];
 /** Kinds of leave: the four built in, and the ones an admin names (tracked and shown, never counted against the days). Adds and removes on the spot. */
 function KindsOfLeave({ ws }: { ws: string }) {
   const types = useLeaveTypes(ws);
-  const { create, remove } = useLeaveTypeMutations(ws);
+  const { create, remove, rename } = useLeaveTypeMutations(ws);
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const custom = types.data?.custom ?? [];
@@ -264,15 +265,24 @@ function KindsOfLeave({ ws }: { ws: string }) {
   return (
     <div className="rounded-[var(--radius-card)] border border-border-default bg-card px-4 py-3">
       <p className="text-body font-semibold text-ink">Kinds of leave</p>
-      <p className="text-label text-muted">What people can pick. Your own kinds are shown on the calendar and never use up the days.</p>
+      <p className="text-label text-muted">What people can pick. Your own kinds are shown on the calendar and never use up the days. Click a name to rename it.</p>
       <ul className="mt-2 flex flex-wrap gap-2" aria-label="Kinds of leave">
         {BUILT_IN_KINDS.map((k) => <li key={k} className="rounded-full border border-border-default bg-surface px-3 py-1 text-body text-ink">{k}</li>)}
-        {custom.map((c) => (
-          <li key={c.id} className="flex items-center gap-1 rounded-full border border-border-default bg-surface py-1 pl-3 pr-1 text-body text-ink">
-            {c.name}
-            <button type="button" aria-label={`Remove ${c.name}`} disabled={remove.isPending} className="rounded-full px-1.5 text-muted hover:text-ink" onClick={() => remove.mutate(c.id, { onSuccess: () => toast.success(`${c.name} removed`), onError: (e) => toast.error(apiErrorMessage(e, 'Could not remove it. A kind that bookings use stays.')) })}>×</button>
-          </li>
-        ))}
+        {custom.map((c) =>
+          editing?.id === c.id ? (
+            <li key={c.id} className="flex items-center gap-1">
+              <Input aria-label={`New name for ${c.name}`} className="w-44" maxLength={60} autoFocus value={editing.name} onChange={(e) => setEditing({ id: c.id, name: e.target.value })}
+                onKeyDown={(e) => { if (e.key === 'Escape') setEditing(null); if (e.key === 'Enter' && editing.name.trim()) rename.mutate({ id: c.id, name: editing.name.trim() }, { onSuccess: () => { setEditing(null); toast.success('Renamed'); }, onError: (err) => toast.error(apiErrorMessage(err, 'Could not rename it')) }); }} />
+              <Button disabled={!editing.name.trim() || rename.isPending} onClick={() => rename.mutate({ id: c.id, name: editing.name.trim() }, { onSuccess: () => { setEditing(null); toast.success('Renamed'); }, onError: (err) => toast.error(apiErrorMessage(err, 'Could not rename it')) })}>Save</Button>
+              <Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
+            </li>
+          ) : (
+            <li key={c.id} className="flex items-center gap-1 rounded-full border border-border-default bg-surface py-1 pl-3 pr-1 text-body text-ink">
+              <button type="button" aria-label={`Rename ${c.name}`} className="hover:underline" onClick={() => setEditing({ id: c.id, name: c.name })}>{c.name}</button>
+              <button type="button" aria-label={`Remove ${c.name}`} disabled={remove.isPending} className="rounded-full px-1.5 text-muted hover:text-ink" onClick={() => remove.mutate(c.id, { onSuccess: () => toast.success(`${c.name} removed`), onError: (e) => toast.error(apiErrorMessage(e, 'Could not remove it. A kind that bookings use stays.')) })}>×</button>
+            </li>
+          ),
+        )}
       </ul>
       {adding ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">

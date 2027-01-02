@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/lib/queries';
 import { useDecidedRequests, useRequests } from '@/lib/time-off-approvals-api';
 import { tabsFor } from './time-off-tabs';
+import { TimeOffFirstRun } from './time-off-first-run';
 
 export function TimeOffShell({ children }: { children: ReactNode }) {
   const { ws } = useParams<{ ws: string }>();
@@ -19,8 +20,11 @@ export function TimeOffShell({ children }: { children: ReactNode }) {
   const workspace = useWorkspace(ws).data;
   const isAdmin = workspace?.role === 'admin';
   const approvalsOn = (workspace?.settings as Record<string, unknown> | undefined)?.['time_off_approvals'] === true;
-  const requests = useRequests(ws, true);
-  const decided = useDecidedRequests(ws, 'approver', undefined, !isAdmin);
+  // While Time off is off, an admin gets the first-run setup in place of every page; everyone else gets the "off" sentence from the page itself.
+  const timeOffOn = (workspace?.settings as Record<string, unknown> | undefined)?.['time_off'] === true;
+  const firstRun = workspace !== undefined && isAdmin && !timeOffOn;
+  const requests = useRequests(ws, timeOffOn);
+  const decided = useDecidedRequests(ws, 'approver', undefined, !isAdmin && timeOffOn);
   const waiting = requests.data?.waiting_for_me.length ?? 0;
   // An approver is an admin, someone with a request waiting, or someone who has decided one (the server answers a member who decides nothing with an empty list).
   const isApprover = isAdmin || waiting > 0 || (decided.data?.pages[0]?.data.length ?? 0) > 0;
@@ -28,6 +32,14 @@ export function TimeOffShell({ children }: { children: ReactNode }) {
 
   // The old month calendar keeps its own page (and header) until a swap has a place in the new one (part C).
   if (pathname === `${base}/calendar`) return <>{children}</>;
+
+  if (firstRun)
+    return (
+      <div className="flex h-full flex-col">
+        <div className="shrink-0 px-4 pt-4 sm:px-8"><div className="mx-auto max-w-5xl"><h1 className="text-xl font-semibold text-ink">Time off</h1></div></div>
+        <div className="min-h-0 flex-1 overflow-y-auto"><TimeOffFirstRun /></div>
+      </div>
+    );
 
   return (
     <div className="flex h-full flex-col">

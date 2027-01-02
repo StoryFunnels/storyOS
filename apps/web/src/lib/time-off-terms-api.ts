@@ -112,5 +112,16 @@ export function useLeaveTypeMutations(ws: string) {
     mutationFn: (id: string) => read(api.DELETE(`${BASE}/leave-types/{type}` as never, { params: { path: { ws, type: id } } } as never) as never, 'Could not remove the kind of leave'),
     onSuccess: done,
   });
-  return { create, remove };
+  const rename = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => read(api.PATCH(`${BASE}/leave-types/{type}` as never, { params: { path: { ws, type: id } }, body: { name } } as never) as never, 'Could not rename the kind of leave'),
+    onSuccess: done,
+  });
+  return { create, remove, rename };
+}
+
+/** Ticket #1583 (first-run setup): write the workspace default, then give each person `approverId` as their approver. One call per person; stops at the first refusal. */
+export async function applyFirstRunTerms(ws: string, terms: TimeOffTermsPatch, approverFor: string[], approverId: string | null): Promise<void> {
+  await read(api.PATCH(`${BASE}/workspace-terms` as never, { params: { path: { ws } }, body: terms } as never) as never, 'Could not save the workspace default');
+  for (const user of approverFor)
+    await read(api.PATCH(`${BASE}/terms/{user}` as never, { params: { path: { ws, user } }, body: { approver_id: approverId } } as never) as never, 'Could not set the approver');
 }

@@ -90,6 +90,48 @@ export function RequestsPage() {
     });
   };
 
+  const rowOf = (r: (typeof waiting)[number]) => {
+    const also = alsoOff(r);
+    const isDeclining = declining?.id === r.id;
+    return (
+      <li key={r.id} data-testid="waiting-row" className="px-3.5 py-3">
+        <div className="flex flex-wrap items-start gap-3">
+        <Avatar userId={r.user_id} name={r.name} size={26} />
+        <div className="min-w-0 flex-1 basis-56">
+          <p className="text-body font-semibold text-ink">{r.name}</p>
+          <p className="text-label text-ink-secondary">{words(r)} · {kindInSentence(r)}{size(r) && ` · ${size(r)}`}</p>
+          {/* Ticket #1459: what the days are drawn from. The requester's balance is visible here and nowhere else to a member approver; absent = not shown, never a 0. */}
+          {r.days_left !== undefined && <p data-testid="requester-days-left" className="text-label tabular-nums text-ink-secondary">{num(r.days_left)} {r.days_left === 1 ? 'day' : 'days'} left before this request</p>}
+          {r.request_note && <p data-testid="request-note" className="mt-1 text-body text-ink">“{r.request_note}”</p>}
+          <p className="text-label text-muted">{also.length ? `Also off then: ${also.slice(0, 3).join(', ')}${also.length > 3 ? ` and ${also.length - 3} more` : ''}` : 'Also off then: no one'}{r.as === 'admin' && ' · you decide as an admin'}</p>
+        </div>
+        {!isDeclining && (
+          <span className="flex shrink-0 gap-1.5">
+            <Button variant="secondary" onClick={() => { setNote(''); setDeclining(r); }}>Decline</Button>
+            <Button onClick={() => approve(r)} disabled={decide.isPending}>Approve</Button>
+          </span>
+        )}
+        </div>
+        {/* No pop-up: the decline, and the note they will see, open on the row. */}
+        {isDeclining && (
+          <div role="group" aria-label={`Decline ${r.name.split(' ')[0]}'s request`} className="mt-3 rounded-[var(--radius-card)] border border-border-default bg-surface p-3">
+            <label className="text-label font-semibold text-ink">Note to {r.name.split(' ')[0]} <span className="font-normal text-muted">· they see this</span>
+              <Textarea className="mt-1" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" autoFocus />
+            </label>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setDeclining(null)}>Keep waiting</Button>
+              <Button variant="destructive" onClick={sendDecline} disabled={decide.isPending}>Decline request</Button>
+            </div>
+          </div>
+        )}
+      </li>
+    );
+  };
+  // An admin sees every pending request. The ones that wait for somebody else's answer are their own group; a request nobody approves is the admin's to answer.
+  const mine_ = waiting.filter((r) => r.as === 'approver' || !r.approver);
+  const others = waiting.filter((r) => r.as === 'admin' && r.approver);
+  const approvalsOff = (workspace?.settings as Record<string, unknown> | undefined)?.['time_off_approvals'] === false;
+
   return (
     <div className="mx-auto max-w-5xl px-4 pb-10 pt-4 sm:px-8">
       {declined.map((r) => (
@@ -109,53 +151,34 @@ export function RequestsPage() {
         </section>
       ))}
 
-      {isApprover && (
+      {approvalsOff && waiting.length === 0 && (
+        <EmptyState
+          variant="list"
+          title="Approvals are off."
+          body={`Time off counts as soon as someone adds it. ${workspace?.role === 'admin' ? 'Turn approvals on in Setup.' : 'An admin can turn approvals on.'}`}
+          {...(workspace?.role === 'admin' ? { action: { label: 'Open Setup', onClick: () => router.push(`/w/${ws}/time-off/settings`) } } : {})}
+        />
+      )}
+
+      {isApprover && !(approvalsOff && waiting.length === 0) && (
         <section aria-labelledby="waiting-heading">
-          <h2 id="waiting-heading" className="text-body font-semibold text-ink">Waiting for you <span className="font-normal text-muted">{waiting.length > 0 && waiting.length}</span></h2>
+          <h2 id="waiting-heading" className="text-body font-semibold text-ink">Waiting for you <span className="font-normal text-muted">{mine_.length > 0 && mine_.length}</span></h2>
           <p className="mb-2 text-label text-muted">Time off requests you can approve or decline.</p>
-          {waiting.length === 0 ? (
+          {mine_.length === 0 ? (
             <EmptyState variant="list" title="Nothing is waiting for you." body="New requests you can decide show here." />
           ) : (
           <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">
-            {waiting.map((r) => {
-              const also = alsoOff(r);
-              const isDeclining = declining?.id === r.id;
-              return (
-                <li key={r.id} data-testid="waiting-row" className="px-3.5 py-3">
-                  <div className="flex flex-wrap items-start gap-3">
-                  <Avatar userId={r.user_id} name={r.name} size={26} />
-                  <div className="min-w-0 flex-1 basis-56">
-                    <p className="text-body font-semibold text-ink">{r.name}</p>
-                    <p className="text-label text-ink-secondary">{words(r)} · {kindInSentence(r)}{size(r) && ` · ${size(r)}`}</p>
-                    {/* Ticket #1459: what the days are drawn from. The requester's balance is visible here and nowhere else to a member approver; absent = not shown, never a 0. */}
-                    {r.days_left !== undefined && <p data-testid="requester-days-left" className="text-label tabular-nums text-ink-secondary">{num(r.days_left)} {r.days_left === 1 ? 'day' : 'days'} left before this request</p>}
-                    {r.request_note && <p data-testid="request-note" className="mt-1 text-body text-ink">“{r.request_note}”</p>}
-                    <p className="text-label text-muted">{also.length ? `Also off then: ${also.slice(0, 3).join(', ')}${also.length > 3 ? ` and ${also.length - 3} more` : ''}` : 'Also off then: no one'}{r.as === 'admin' && ' · you decide as an admin'}</p>
-                  </div>
-                  {!isDeclining && (
-                    <span className="flex shrink-0 gap-1.5">
-                      <Button variant="secondary" onClick={() => { setNote(''); setDeclining(r); }}>Decline</Button>
-                      <Button onClick={() => approve(r)} disabled={decide.isPending}>Approve</Button>
-                    </span>
-                  )}
-                  </div>
-                  {/* No pop-up: the decline, and the note they will see, open on the row. */}
-                  {isDeclining && (
-                    <div role="group" aria-label={`Decline ${r.name.split(' ')[0]}'s request`} className="mt-3 rounded-[var(--radius-card)] border border-border-default bg-surface p-3">
-                      <label className="text-label font-semibold text-ink">Note to {r.name.split(' ')[0]} <span className="font-normal text-muted">· they see this</span>
-                        <Textarea className="mt-1" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" autoFocus />
-                      </label>
-                      <div className="mt-2 flex justify-end gap-2">
-                        <Button variant="secondary" onClick={() => setDeclining(null)}>Keep waiting</Button>
-                        <Button variant="destructive" onClick={sendDecline} disabled={decide.isPending}>Decline request</Button>
-                      </div>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
+            {mine_.map(rowOf)}
           </ul>
           )}
+        </section>
+      )}
+
+      {isApprover && others.length > 0 && (
+        <section aria-labelledby="others-heading" className="mt-6">
+          <h2 id="others-heading" className="text-body font-semibold text-ink">Waiting for other approvers <span className="font-normal text-muted">{others.length}</span></h2>
+          <p className="mb-2 text-label text-muted">You can answer these as an admin. Each shows who it is waiting for.</p>
+          <ul className="divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-card">{others.map(rowOf)}</ul>
         </section>
       )}
 
