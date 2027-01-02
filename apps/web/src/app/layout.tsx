@@ -83,7 +83,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             built for exactly this "must run before hydration, in <head>" case; it
             still ends up as inline JS in <head> before paint, so the no-flash
             behaviour is unchanged. */}
-        <Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {/* The nonce is passed on purpose: the server put one on this inline script, the browser hides the attribute from the DOM after parsing, and a client render with no nonce prop made React report a hydration mismatch on every page in dev (Next's "1 Issue" badge). Observed by reloading /login with and without the prop. */}
+        <Script id="theme-init" strategy="beforeInteractive" nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="font-sans">
         <Providers nonce={nonce}>{children}</Providers>
