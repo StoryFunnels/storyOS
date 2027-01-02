@@ -122,6 +122,30 @@ describe('off by default: exactly the behaviour of before', () => {
   });
 });
 
+describe('the calendar says whether the caller is an approver for anyone (ticket #1583)', () => {
+  const flag = async (who: Person) => ((await calendar(who)) as unknown as { approves_for_anyone: boolean }).approves_for_anyone;
+
+  it('true for the named approver, false for everyone else, whatever the approvals switch says', async () => {
+    expect((await setTerms(admin, omar.id, { approver_id: approver.id })).statusCode).toBe(200);
+    expect(await flag(approver)).toBe(true);
+    for (const who of [omar, other, admin]) expect(await flag(who), who.email).toBe(false);
+  });
+
+  it('about the caller only: it is a bare yes/no, with nobody named', async () => {
+    const cal = (await calendar(approver)) as unknown as Record<string, unknown>;
+    expect(typeof cal.approves_for_anyone).toBe('boolean');
+    expect(JSON.stringify(cal)).not.toContain(omar.id + '","approver');
+    expect(Object.keys(cal).filter((k) => /approv/.test(k)).sort()).toEqual(['approver_name', 'approves_for_anyone', 'requires_approval']);
+  });
+
+  it('false again once nobody has them as approver', async () => {
+    expect((await setTerms(admin, omar.id, { approver_id: null })).statusCode).toBe(200);
+    expect(await flag(approver)).toBe(false);
+    expect((await setTerms(admin, omar.id, { approver_id: approver.id })).statusCode).toBe(200);
+    expect(await flag(approver)).toBe(true);
+  });
+});
+
 describe('who may switch it on and set approvers', () => {
   it('only an admin switches "Bookings need approval"; a member 403, a guest 403, an outsider 404', async () => {
     for (const who of [approver, other, guest]) expect((await as(who, 'PATCH', `/workspaces/${ws}`, { time_off_approvals: true })).statusCode).toBe(403);
