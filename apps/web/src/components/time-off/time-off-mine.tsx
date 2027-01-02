@@ -107,7 +107,7 @@ function Mine({ ws, entries }: { ws: string; entries: Entry[] }) {
       <section className="rounded-lg border border-border-default bg-card p-5" aria-label="My days">
         <p className="flex items-baseline gap-2"><b className="text-4xl font-semibold text-ink" data-testid="days-left">{halfText(left)}</b><span className="text-body font-medium text-ink">days left this year</span></p>
         <p className="mt-2 text-body text-ink-secondary">{balanceLine({ allowance, carried: self?.carriedOver ?? 0, used, booked, requested, year: YEAR, approver, empty: coming.length + taken.length === 0 })}</p>
-        <Button variant="ghost" className="mt-2 px-0 text-primary-text" aria-expanded={how} onClick={() => setHow(!how)}>{how ? 'Hide how it is counted' : 'How it is counted'}</Button>
+        <button type="button" className="mt-2 text-body font-semibold text-primary-text hover:underline" aria-expanded={how} onClick={() => setHow(!how)}>{how ? 'Hide how it is counted' : 'How it is counted'}</button>
         {how && (
           <>
             <dl className="mt-2 grid max-w-sm grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-body">

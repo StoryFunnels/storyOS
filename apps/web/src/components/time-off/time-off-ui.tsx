@@ -26,14 +26,14 @@ export function Row({ lead, title, meta, note, side, below, className }: { lead?
             {note && <span className="text-label text-ink-secondary">{note}</span>}
           </div>
         </div>
-        {side && <div className="flex flex-wrap items-center gap-2">{side}</div>}
+        {side && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">{side}</div>}
       </div>
       {below}
     </div>
   );
 }
 
-const TONE = { wait: 'text-warning', ok: 'text-success', no: 'text-error', plain: 'text-muted' } as const;
+const TONE = { wait: 'text-warning-text', ok: 'text-success', no: 'text-error', plain: 'text-muted' } as const;
 export const Status = ({ tone = 'plain', children }: { tone?: keyof typeof TONE; children: ReactNode }) => (
   <span className={cn('text-body font-medium', TONE[tone])}>{children}</span>
 );

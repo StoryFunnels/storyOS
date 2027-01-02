@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Avatar } from '@/components/ui/avatar';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { copyToClipboard } from '@/components/settings/copy-box';
@@ -95,7 +96,7 @@ function AwayList({ spans }: { spans: Span[] }) {
               ))}
             </Card>
           ) : (
-            <p className="text-body text-muted">Nobody is away.</p>
+            <EmptyState variant="list" title="Nobody is away." />
           )}
         </section>
       ))}
@@ -148,7 +149,7 @@ function AwayMonth({ spans }: { spans: Span[] }) {
       {on.length ? (
         <Card>{on.map((s) => <Row key={s.id} lead={<Avatar userId={s.person} name={name(s.person)} size={32} />} title={name(s.person)} meta={kind(s)} side={s.pending ? <Status tone="wait">Waiting for approval</Status> : undefined} />)}</Card>
       ) : (
-        <p className="text-body text-muted">Nobody is away.</p>
+        <EmptyState variant="list" title="Nobody is away." />
       )}
     </>
   );
