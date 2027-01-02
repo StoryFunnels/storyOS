@@ -85,3 +85,14 @@ const READ_ONLY_SYSTEM_KEYS = new Set(['time_off']);
 export function isReadOnlySystemDatabase(db: (DatabaseLike & { systemKey?: string | null }) | null | undefined): boolean {
   return Boolean(db?.isSystem) && READ_ONLY_SYSTEM_KEYS.has(db?.systemKey ?? '');
 }
+
+/**
+ * Ticket #1583 — the Time off database is the records behind the Time off pages, and "Time off" in the sidebar twice (the page and
+ * this database) read as one thing. Shown as "Time off records". WEB-ONLY: the API name is unchanged, and it is only replaced while
+ * it still says "Time off" — if anyone renamed it, their name wins. Keyed on the system key, never the name alone.
+ */
+export const TIME_OFF_RECORDS_NAME = 'Time off records';
+
+export function withDisplayName<T extends { name: string; isSystem?: boolean; systemKey?: string | null }>(db: T): T {
+  return db.isSystem && db.systemKey === 'time_off' && db.name === 'Time off' ? { ...db, name: TIME_OFF_RECORDS_NAME } : db;
+}

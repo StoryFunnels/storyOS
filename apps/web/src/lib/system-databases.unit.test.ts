@@ -74,3 +74,16 @@ describe('which space leaves the list (#1058)', () => {
     expect(isSystemOnlySpace([sys('Members')], none)).toBe(false);
   });
 });
+
+import { withDisplayName } from './system-databases';
+
+describe('withDisplayName (ticket #1583)', () => {
+  it('shows the Time off database as Time off records', () => {
+    expect(withDisplayName({ name: 'Time off', isSystem: true, systemKey: 'time_off' }).name).toBe('Time off records');
+  });
+  it('leaves a renamed one and a person\'s own database called Time off alone', () => {
+    expect(withDisplayName({ name: 'Leave log', isSystem: true, systemKey: 'time_off' }).name).toBe('Leave log');
+    expect(withDisplayName({ name: 'Time off', isSystem: false, systemKey: null }).name).toBe('Time off');
+    expect(withDisplayName({ name: 'Time off' }).name).toBe('Time off');
+  });
+});

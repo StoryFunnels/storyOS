@@ -99,3 +99,18 @@ export function useWorkspaceTermsMutation(ws: string) {
     onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: KEY(ws) }), qc.invalidateQueries({ queryKey: ['time-off', ws] })]),
   });
 }
+
+/** Ticket #1583: name a new kind of leave, or delete one no booking uses (the server refuses the rest and says so). */
+export function useLeaveTypeMutations(ws: string) {
+  const qc = useQueryClient();
+  const done = () => Promise.all([qc.invalidateQueries({ queryKey: KEY(ws, 'leave-types') }), qc.invalidateQueries({ queryKey: ['time-off', ws] })]);
+  const create = useMutation({
+    mutationFn: (name: string) => read(api.POST(`${BASE}/leave-types` as never, { params: { path: { ws } }, body: { name } } as never) as never, 'Could not add the kind of leave'),
+    onSuccess: done,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => read(api.DELETE(`${BASE}/leave-types/{type}` as never, { params: { path: { ws, type: id } } } as never) as never, 'Could not remove the kind of leave'),
+    onSuccess: done,
+  });
+  return { create, remove };
+}
